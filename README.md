@@ -78,7 +78,6 @@ This is not a flat Git log. It is a living **Graph of Your Project's Life**.
 * **Time Travel:** Switch tracks to instantly restore the project state to that exact second.
 
 ![Timeline View](media/screenshots/timeline.png)
-*(Placeholder: Timeline/Swimlane view showing Tracks and Heatmaps)*
 
 ---
 
@@ -111,8 +110,6 @@ If you are compiling Chronex from the source code, you need to manually configur
 4.  **Just write code.** Chronex will catch you if you fall.
 
 ---
-
-
 
 ## ⚖️ License & Source Availability
 
