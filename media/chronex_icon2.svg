@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+   id="Layer_2"
+   data-name="Layer 2"
+   viewBox="0 0 15.27 15.43"
+   version="1.1"
+   sodipodi:docname="chronex_icon.svg"
+   inkscape:version="1.4.2 (f4327f4, 2025-05-13)"
+   inkscape:export-filename="chronex_logo.png"
+   inkscape:export-xdpi="796.37067"
+   inkscape:export-ydpi="796.37067"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview3"
+     pagecolor="#505050"
+     bordercolor="#ffffff"
+     borderopacity="1"
+     inkscape:showpageshadow="0"
+     inkscape:pageopacity="0"
+     inkscape:pagecheckerboard="1"
+     inkscape:deskcolor="#505050"
+     inkscape:zoom="45.254834"
+     inkscape:cx="6.2976698"
+     inkscape:cy="7.6566406"
+     inkscape:window-width="1920"
+     inkscape:window-height="1013"
+     inkscape:window-x="-9"
+     inkscape:window-y="-9"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="Layer_2"
+     inkscape:export-bgcolor="#ffffff00" />
+  <defs
+     id="defs1">
+    <style
+       id="style1">
+      .cls-1 {
+        fill: none;
+        stroke: #aaa;
+        stroke-miterlimit: 10;
+        stroke-width: .5px;
+      }
+    </style>
+  </defs>
+  <path
+     sodipodi:type="spiral"
+     style="fill:none;fill-opacity:1;fill-rule:nonzero;stroke:#8b8b8b;stroke-opacity:1"
+     id="path6"
+     sodipodi:cx="7.09375"
+     sodipodi:cy="9.59375"
+     sodipodi:expansion="1"
+     sodipodi:revolution="2.5596807"
+     sodipodi:radius="9.1009092"
+     sodipodi:argument="-16.922056"
+     sodipodi:t0="0.10697159"
+     d="M 6.2423589,9.1216157 C 6.2244355,8.2342631 7.2457077,7.8038278 7.9969579,7.965012 9.3041501,8.2454761 9.8722957,9.7386363 9.499835,10.928031 8.9597034,12.652857 6.9479401,13.372232 5.3283951,12.777182 3.1841897,11.989362 2.3105877,9.4442538 3.1329712,7.3973216 4.1634221,4.8325047 7.2482371,3.8034625 9.7212519,4.8556243 12.707459,6.1261274 13.892583,9.7539636 12.609223,12.652325 11.100154,16.060429 6.9273489,17.402026 3.604101,15.88657 -0.22624288,14.139869 -1.7245693,9.4208519 0.02358356,5.6730275 2.0072919,1.4202011 7.2733638,-0.23503546 11.445546,1.7462366 12.060049,2.03805 12.640947,2.4000372 13.174311,2.8222415"
+     transform="matrix(0.99049607,0,0,0.90159448,1.5277511,-0.06499989)" />
+</svg>

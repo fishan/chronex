@@ -1,0 +1,1077 @@
+{
+	"name": "chronex",
+	"publisher": "fishan",
+	"license": "Proprietary",
+	"displayName": "Chronex",
+	"description": "Advanced evolutionary workspace with Workshop, Notes, and zero-data-loss Chronicle.",
+	"version": "0.0.1",
+	"icon": "media/chronex_logo.png",
+	"engines": {
+		"vscode": "^1.85.0"
+	},
+	"categories": [
+		"Other"
+	],
+	"activationEvents": [
+		"onStartupFinished"
+	],
+	"funding": [
+		{
+		"type": "ko-fi",
+		"url": "https://buymeacoffee.com/fishan"
+		},
+		{
+		"type": "patreon",
+		"url": "https://www.patreon.com/AleksFishan"
+		},
+		{
+		"type": "github",
+		"url": "https://github.com/sponsors/fishan"
+		},
+		{
+		"type": "custom",
+		"url": "https://www.paypal.com/paypalme/aleksfishan"
+		}
+	],
+	"main": "./out/extension.js",
+	"contributes": {
+		"viewsContainers": {
+			"activitybar": [
+				{
+					"id": "chronex-container",
+					"title": "Chronex",
+					"icon": "media/chronex_icon.svg"
+				}
+			]
+		},
+		"views": {
+			"chronex-container": [
+				{
+					"id": "chronex.workshop",
+					"name": "Workshop",
+					"type": "tree",
+					"icon": "$(tools)"
+				},
+				{
+					"id": "chronex",
+					"name": "Explorer",
+					"type": "tree",
+					"icon": "media/chronex_icon.svg"
+				},
+				{
+					"id": "chronex.openEditors",
+					"name": "Open Editors",
+					"type": "tree",
+					"when": "config.chronex.showOpenEditors",
+					"icon": "$(files)"
+				},
+				{
+					"id": "chronex.chronicle",
+					"name": "Chronicle",
+					"type": "tree",
+					"icon": "$(history)"
+				},
+				{
+					"id": "chronex.notesEditor",
+					"name": "Note",
+					"type": "webview",
+					"when": "chronex.notesEditor.isVisible",
+					"icon": "$(note)"
+				}
+			],
+			"explorer": [
+				{
+					"id": "chronex.workshop.native",
+					"name": "Workshop",
+					"type": "tree",
+					"when": "config.chronex.showWorkshopInNativeExplorer",
+					"icon": "$(tools)"
+				},
+				{
+					"id": "chronex.chronicle.native",
+					"name": "Chronicle",
+					"type": "tree",
+					"when": "config.chronex.showChronicleInNativeExplorer",
+					"icon": "$(history)"
+				},
+				{
+					"id": "chronex.notesEditor.native",
+					"name": "Note",
+					"type": "webview",
+					"when": "chronex.notesEditor.isVisible",
+					"icon": "$(note)"
+				}
+			]
+		},
+		"languages": [
+			{
+				"id": "chronex-note",
+				"aliases": [
+					"Chronex Note",
+					"chronex-note"
+				],
+				"extensions": [
+					".md"
+				],
+				"configuration": "./language-configuration.json"
+			}
+		],
+		"configuration": {
+			"title": "Chronicle Explorer",
+			"properties": {
+				"chronex.showOpenEditors": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show the 'Open Editors' view inside the Chronicle Explorer panel."
+				},
+				"chronex.showChronicleInNativeExplorer": {
+					"type": "boolean",
+					"default": false,
+					"description": "Show the 'Chronicle' view inside the native VS Code Explorer."
+				},
+				"chronex.showWorkshopInNativeExplorer": {
+					"type": "boolean",
+					"default": true,
+					"description": "Show the 'Workshop' view inside the native VS Code Explorer."
+				},
+				"chronex.exclude": {
+					"type": "array",
+					"default": [
+						"**/node_modules/**",
+						"**/.git/**",
+						"**/.vscode/**",
+						"**/dist/**",
+						"**/*.log"
+					],
+					"description": "An array of glob patterns to exclude from Chronicle tracking.",
+					"scope": "resource"
+				},
+				"chronex.search.exclude": {
+					"type": "array",
+					"default": [
+						"**/node_modules",
+						"**/.git",
+						"**/.svn",
+						"**/.hg",
+						"**/CVS",
+						"**/.DS_Store",
+						"**/.vscode",
+						"**/out",
+						"**/dist"
+					],
+					"description": "An array of glob patterns for folders to exclude from search.",
+					"scope": "resource"
+				},
+				"chronex.commitDebounceTime": {
+					"type": "number",
+					"default": 10000,
+					"description": "The delay in milliseconds after a file save before a commit is created in the chronicle. Prevents creating too many commits."
+				},
+				"chronex.episodeEndDelay": {
+					"type": "number",
+					"default": 300000,
+					"description": "Delay in ms to finalize an activity episode (default 5 min)."
+				},
+				"chronex.storagePath": {
+					"type": [
+						"string",
+						"null"
+					],
+					"default": null,
+					"description": "Absolute path to the folder where Chronicle data is stored. If null, defaults to workspace root.",
+					"scope": "window"
+				}
+			}
+		},
+		"commands": [
+			{
+				"command": "chronex.newFile",
+				"title": "New File",
+				"icon": "$(new-file)"
+			},
+			{
+				"command": "chronex.newFolder",
+				"title": "New Folder",
+				"icon": "$(new-folder)"
+			},
+			{
+				"command": "chronex.changeRootFolder",
+				"title": "Chronicle Explorer: Change Root Folder",
+				"icon": "$(folder-opened)"
+			},
+			{
+				"command": "chronex.findInExplorer",
+				"title": "Find in Chronicle Explorer",
+				"icon": "$(search)"
+			},
+			{
+				"command": "chronex.openSettings",
+				"title": "Settings",
+				"icon": "$(gear)"
+			},
+			{
+				"command": "chronex.refresh",
+				"title": "Refresh",
+				"icon": "$(refresh)"
+			},
+			{
+				"command": "chronex.refreshWorkshop",
+				"title": "Refresh",
+				"icon": "$(refresh)"
+			},
+			{
+				"command": "chronex.addToWorkshop",
+				"title": "Add/Remove from Workshop",
+				"icon": "$(star-full)"
+			},
+			{
+				"command": "chronex.newWorkbench",
+				"title": "New Workbench",
+				"icon": "media/new_workbench.svg"
+			},
+			{
+				"command": "chronex.removeFromWorkshop",
+				"title": "Remove from Workshop"
+			},
+			{
+				"command": "chronex.cutWorkbench",
+				"title": "Cut Workbench"
+			},
+			{
+				"command": "chronex.copyWorkbench",
+				"title": "Copy Workbench"
+			},
+			{
+				"command": "chronex.pasteWorkbench",
+				"title": "Paste Workbench"
+			},
+			{
+				"command": "chronex.renameWorkbench",
+				"title": "Rename Workbench"
+			},
+			{
+				"command": "chronex.cutWorkshopItem",
+				"title": "Cut Item"
+			},
+			{
+				"command": "chronex.copyWorkshopItem",
+				"title": "Copy Item"
+			},
+			{
+				"command": "chronex.pasteWorkshopItem",
+				"title": "Paste"
+			},
+			{
+				"command": "chronex.deleteWorkbench",
+				"title": "Delete Workbench"
+			},
+			{
+				"command": "chronex.toggleFolderSort",
+				"title": "Toggle Folder Sort"
+			},
+			{
+				"command": "chronex.toggleFileSort",
+				"title": "Toggle File Sort"
+			},
+			{
+				"command": "chronex.revealInOS",
+				"title": "Reveal in OS File Explorer"
+			},
+			{
+				"command": "chronex.workshop.revealInCExplorer",
+				"title": "Reveal in Chronicle Explorer"
+			},
+			{
+				"command": "chronex.openWith",
+				"title": "Open With..."
+			},
+			{
+				"command": "chronex.workshop.openWith",
+				"title": "Open With..."
+			},
+			{
+				"command": "chronex.openInTerminal",
+				"title": "Open in Integrated Terminal"
+			},
+			{
+				"command": "chronex.selectForCompare",
+				"title": "Select for Compare"
+			},
+			{
+				"command": "chronex.compareWithSelected",
+				"title": "Compare with Selected"
+			},
+			{
+				"command": "chronex.cut",
+				"title": "Cut"
+			},
+			{
+				"command": "chronex.copy",
+				"title": "Copy"
+			},
+			{
+				"command": "chronex.paste",
+				"title": "Paste"
+			},
+			{
+				"command": "chronex.rename",
+				"title": "Rename"
+			},
+			{
+				"command": "chronex.copyPath",
+				"title": "Copy Path"
+			},
+			{
+				"command": "chronex.copyRelativePath",
+				"title": "Copy Relative Path"
+			},
+			{
+				"command": "chronex.delete",
+				"title": "Delete"
+			},
+			{
+				"command": "chronex.openToSide",
+				"title": "Open to Side"
+			},
+			{
+				"command": "chronex.workshop.openToSide",
+				"title": "Open to Side"
+			},
+			{
+				"command": "chronex.openEditors.closeEditor",
+				"title": "Close Editor",
+				"icon": "$(close)"
+			},
+			{
+				"command": "chronex.collectLinks",
+				"title": "Explorer: Collect Links",
+				"icon": "$(link)"
+			},
+			{
+				"command": "chronex.removeLinks",
+				"title": "Explorer: Remove Links",
+				"icon": "$(trash)"
+			},
+			{
+				"command": "chronex.resolveAndOpenFile",
+				"title": "Resolve and Open File"
+			},
+			{
+				"command": "chronex.chronicle.showFileCurrentHistory",
+				"title": "Show file history"
+			},
+			{
+				"command": "chronex.chronicle.showFileHistory",
+				"title": "Show file history in a track"
+			},
+			{
+				"command": "chronex.chronicle.showAllHistory",
+				"title": "Show the Structure of History",
+				"icon": "$(history)"
+			},
+			{
+				"command": "chronex.track.showTrackHistory",
+				"title": "Show Track History"
+			},
+			{
+				"command": "chronex.checkpoint.restoreState",
+				"title": "Restore Workspace to this Checkpoint"
+			},
+			{
+				"command": "chronex.showEvolutionMap",
+				"title": "Show Evolution Map",
+				"icon": "media/evo.svg"
+			},
+			{
+				"command": "chronex.chronicle.startTracking",
+				"title": "Start Chronicle Tracking",
+				"icon": "media/start_tracking.svg"
+			},
+			{
+				"command": "chronex.chronicle.stopTracking",
+				"title": "Stop Chronicle Tracking",
+				"icon": "$(debug-stop)"
+			},
+			{
+				"command": "chronex.chronicle.createTrack",
+				"title": "Create New Track",
+				"icon": "$(repo-forked)"
+			},
+			{
+				"command": "chronex.track.switchTrack",
+				"title": "Switch to this Track"
+			},
+			{
+				"command": "chronex.track.renameTrack",
+				"title": "Rename Track"
+			},
+			{
+				"command": "chronex.track.cloneTrack",
+				"title": "Clone Track"
+			},
+			{
+				"command": "chronex.track.archiveTrack",
+				"title": "Archive Track"
+			},
+			{
+				"command": "chronex.track.restoreTrack",
+				"title": "Restore Track"
+			},
+			{
+				"command": "chronex.createCheckpoint",
+				"title": "Create Checkpoint",
+				"icon": "$(git-commit)"
+			},
+			{
+				"command": "chronex.track.openTrackFile",
+				"title": "Open Track File (Internal)"
+			},
+			{
+				"command": "chronex.chronicle.focus",
+				"title": "Focus on Chronicle View"
+			},
+			{
+				"command": "chronex.checkpoint.createTrack",
+				"title": "Create New Track from this Checkpoint"
+			},
+			{
+				"command": "chronex.deleteCheckpoint",
+				"title": "Delete Checkpoint"
+			},
+			{
+				"command": "chronex.trackfile.compare",
+				"title": "Compare with Current Version"
+			},
+			{
+				"command": "chronex.trackfile.selectForCompare",
+				"title": "Select for Compare"
+			},
+			{
+				"command": "chronex.trackfile.compareWithSelected",
+				"title": "Compare with Selected"
+			},
+			{
+				"command": "chronex.trackfile.restore",
+				"title": "Restore file"
+			},
+			{
+				"command": "chronex.chronicle.toggleSortOrder",
+				"title": "Toggle Sort Order",
+				"icon": "./media/sort.svg"
+			},
+			{
+				"command": "chronex.workshop.findInWorkshop",
+				"title": "Find in Workshop",
+				"icon": "$(search)"
+			},
+			{
+				"command": "chronex.chronicle.toggleFilter",
+				"title": "Toggle Filter",
+				"icon": "$(list-filter)"
+			},
+			{
+				"command": "chronex.notes.addNote",
+				"title": "New Note",
+				"icon": "$(new-file)"
+			},
+			{
+				"command": "chronex.notes.renameNote",
+				"title": "Rename Note"
+			},
+			{
+				"command": "chronex.notes.deleteNote",
+				"title": "Delete Note"
+			},
+			{
+				"command": "chronex.notes.openInWorkshopEditor",
+				"title": "Open in Workshop Note Editor"
+			},
+			{
+				"command": "chronex.notes.openInMainEditor",
+				"title": "Open in Main Editor"
+			},
+			{
+				"command": "chronex.notes.closeEditor",
+				"title": "Close Note Editor",
+				"icon": "$(close)"
+			},
+			{
+				"command": "chronex.notes.addChecklistItem",
+				"title": "New To-Do Item",
+				"icon": "$(add)"
+			},
+			{
+				"command": "chronex.notes.toggleCheckbox",
+				"title": "Toggle To-Do State",
+				"icon": "$(check)"
+			},
+			{
+				"command": "chronex.notes.format.bold",
+				"title": "Bold",
+				"icon": "$(bold)"
+			},
+			{
+				"command": "chronex.notes.format.italic",
+				"title": "Italic",
+				"icon": "$(italic)"
+			},
+			{
+				"command": "chronex.notes.format.code",
+				"title": "Inline Code",
+				"icon": "$(code)"
+			},
+			{
+				"command": "chronex.setColor",
+				"title": "Set Color",
+				"icon": "$(symbol-color)"
+			},
+			{
+				"command": "chronex.showRootActions",
+				"title": "More Root Actions...",
+				"icon": "$(more)"
+			},
+			{
+				"command": "chronex.native.addToWorkshop",
+				"title": "Add to Workshop"
+			},
+			{
+				"command": "chronex:evolutionMap.openFile",
+				"title": "Evolution Map: Open File"
+			},
+			{
+				"command": "chronex:evolutionMap.showHistory",
+				"title": "Evolution Map: Show History"
+			},
+			{
+				"command": "chronex.rebuildIndex",
+				"title": "Rebuild Search Index",
+				"category": "Chronex"
+			},
+			{
+				"command": "chronex.chronicle.findInChronicle",
+				"title": "Find in Chronicle Explorer",
+				"icon": "$(search)"
+			},
+			{
+				"command": "chronex.track.export",
+				"title": "Export Track",
+				"icon": "$(export)"
+			},
+			{
+				"command": "chronex.track.import",
+				"title": "Import Track",
+				"icon": "$(cloud-download)"
+			}
+		],
+		"submenus": [
+			{
+				"id": "chronex.notes.formatMenu",
+				"label": "Formatting",
+				"icon": "$(code)"
+			}
+		],
+		"menus": {
+			"chronex.notes.formatMenu": [
+				{
+					"command": "chronex.notes.format.bold",
+					"group": "1_format@1"
+				},
+				{
+					"command": "chronex.notes.format.italic",
+					"group": "1_format@2"
+				},
+				{
+					"command": "chronex.notes.format.code",
+					"group": "1_format@3"
+				}
+			],
+			"explorer/context": [
+				{
+					"command": "chronex.native.addToWorkshop",
+					"when": "resourceSet && !explorerResourceIsFolder",
+					"group": "navigation"
+				},
+				{
+					"command": "chronex.native.addToWorkshop",
+					"when": "explorerResourceIsFolder",
+					"group": "navigation"
+				}
+			],
+			"view/title": [
+				{
+					"submenu": "chronex.notes.formatMenu",
+					"when": "view == chronex.notesEditor || view == chronex.notesEditor.native",
+					"group": "navigation",
+					"icon": "$(code)"
+				},
+				{
+					"command": "chronex.chronicle.startTracking",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && !chronex.isTrackingActive",
+					"group": "navigation@001"
+				},
+				{
+					"command": "chronex.chronicle.stopTracking",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && chronex.isTrackingActive",
+					"group": "navigation@002"
+				},
+				{
+					"command": "chronex.showEvolutionMap",
+					"when": "view == chronex.chronicle || view == chronex.chronicle.native",
+					"group": "navigation@04"
+				},
+				{
+					"command": "chronex.workshop.findInWorkshop",
+					"when": "view == chronex.workshop || view == chronex.workshop.native",
+					"group": "navigation@05"
+				},
+				{
+					"command": "chronex.chronicle.findInChronicle",
+					"when": "view == chronex.chronicle || view == chronex.chronicle.native",
+					"group": "navigation@06"
+				},
+				{
+					"command": "chronex.newFile",
+					"when": "view == chronex",
+					"group": "navigation@01"
+				},
+				{
+					"command": "chronex.newFolder",
+					"when": "view == chronex",
+					"group": "navigation@02"
+				},
+				{
+					"command": "chronex.changeRootFolder",
+					"when": "view == chronex",
+					"group": "navigation@03"
+				},
+				{
+					"command": "chronex.findInExplorer",
+					"when": "view == chronex",
+					"group": "navigation@1"
+				},
+				{
+					"command": "chronex.refresh",
+					"when": "view == chronex",
+					"group": "navigation@2"
+				},
+				{
+					"command": "chronex.openSettings",
+					"when": "view == chronex.chronicle || view == chronex.chronicle.native",
+					"group": "navigation@99"
+				},
+				{
+					"command": "chronex.refreshWorkshop",
+					"when": "view == chronex.workshop || view == chronex.workshop.native",
+					"group": "navigation@0"
+				},
+				{
+					"command": "chronex.newWorkbench",
+					"when": "view == chronex.workshop || view == chronex.workshop.native",
+					"group": "navigation@1"
+				},
+				{
+					"command": "chronex.paste",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && chronex.canPaste",
+					"group": "navigation@2"
+				},
+				{
+					"command": "chronex.chronicle.showAllHistory",
+					"when": "view == chronex.chronicle || view == 'chronex.chronicle.native'",
+					"group": "navigation@05"
+				},
+				{
+					"command": "chronex.track.import",
+					"when": "view == chronex.chronicle || view == 'chronex.chronicle.native'",
+					"group": "navigation@09"
+				},
+				{
+					"command": "chronex.chronicle.createTrack",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && chronex.isTrackingActive",
+					"group": "navigation@7"
+				},
+				{
+					"command": "chronex.createCheckpoint",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && chronex.isTrackingActive",
+					"group": "navigation@8"
+				},
+				{
+					"command": "chronex.chronicle.toggleSortOrder",
+					"when": "view == chronex.chronicle || view == 'chronex.chronicle.native'",
+					"group": "navigation@10"
+				},
+				{
+					"command": "chronex.chronicle.toggleFilter",
+					"when": "view == chronex.chronicle || view == 'chronex.chronicle.native'",
+					"group": "navigation@11"
+				},
+				{
+					"command": "chronex.notes.addNote",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') || view == 'chronex.workshop.native'",
+					"group": "navigation@1"
+				},
+				{
+					"command": "chronex.notes.addChecklistItem",
+					"when": "view == chronex.notesEditor || view == chronex.notesEditor.native",
+					"group": "navigation@021"
+				},
+				{
+					"command": "chronex.notes.toggleCheckbox",
+					"when": "view == chronex.notesEditor || view == chronex.notesEditor.native",
+					"group": "navigation@022"
+				},
+				{
+					"command": "chronex.notes.closeEditor",
+					"when": "view == chronex.notesEditor || view == chronex.notesEditor.native",
+					"group": "navigation@25"
+				},
+				{
+					"command": "chronex.showRootActions",
+					"when": "view == chronex",
+					"group": "navigation@99"
+				}
+			],
+			"view/item/context": [
+				{
+					"command": "chronex.track.switchTrack",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && viewItem == 'track-inactive'",
+					"group": "1_main@1"
+				},
+				{
+					"command": "chronex.track.showTrackHistory",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && (viewItem == 'track-active' || viewItem == 'track-inactive' || viewItem == 'track-main-inactive')",
+					"group": "11_chronicles@3"
+				},
+				{
+					"command": "chronex.track.renameTrack",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && (viewItem == 'track-active' || viewItem == 'track-inactive')",
+					"group": "2_manage@1"
+				},
+				{
+					"command": "chronex.track.cloneTrack",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && (viewItem == 'track-active' || viewItem == 'track-inactive' || viewItem == 'track-main')",
+					"group": "2_manage@2"
+				},
+				{
+					"command": "chronex.track.archiveTrack",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && viewItem == 'track-inactive'",
+					"group": "3_manage@1"
+				},
+				{
+					"command": "chronex.track.restoreTrack",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && viewItem == 'track-archived'",
+					"group": "3_manage@2"
+				},
+				{
+					"command": "chronex.track.export",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && (viewItem == 'track-main' || viewItem == 'track-active' || viewItem == 'track-inactive')",
+					"group": "3_manage@3"
+				},
+				{
+					"command": "chronex.addToWorkshop",
+					"when": "(view == chronex || view == 'chronex.chronicle.native') && (viewItem == 'file' || viewItem == 'folder')",
+					"group": "01_workshop@1"
+				},
+				{
+					"command": "chronex.chronicle.showFileCurrentHistory",
+					"when": "view == chronex && viewItem == 'file'",
+					"group": "011_chronicles@1"
+				},
+				{
+					"command": "chronex.chronicle.showFileHistory",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && (viewItem == 'trackfile-active' || viewItem == 'trackfile-inactive' || viewItem == 'trackfile-deleted-active' || viewItem == 'trackfile-deleted-inactive')",
+					"group": "011_chronicles@2"
+				},
+				{
+					"command": "chronex.checkpoint.restoreState",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && viewItem == 'checkpoint-active'",
+					"group": "011_chronicles@4"
+				},
+				{
+					"command": "chronex.resolveAndOpenFile",
+					"when": "view == chronex && viewItem == 'resolvedLink'",
+					"group": "0101_resolved@1"
+				},
+				{
+					"command": "chronex.collectLinks",
+					"when": "view == chronex && (viewItem == 'file' || viewItem == 'workshopLink')",
+					"group": "0111_links@1"
+				},
+				{
+					"command": "chronex.removeLinks",
+					"when": "view == chronex && viewItem == 'virtualLinkFolder'",
+					"group": "0111_links@2"
+				},
+				{
+					"command": "chronex.toggleFolderSort",
+					"when": "view == chronex && viewItem == 'folder'",
+					"group": "02_sort@1"
+				},
+				{
+					"command": "chronex.toggleFileSort",
+					"when": "view == chronex && viewItem == 'folder'",
+					"group": "02_sort@2"
+				},
+				{
+					"command": "chronex.newFile",
+					"when": "view == chronex && viewItem == 'folder'",
+					"group": "03_create@1"
+				},
+				{
+					"command": "chronex.newFolder",
+					"when": "view == chronex && viewItem == 'folder'",
+					"group": "03_create@2"
+				},
+				{
+					"command": "chronex.openToSide",
+					"when": "view == chronex && viewItem == 'file'",
+					"group": "04_open@1"
+				},
+				{
+					"command": "chronex.openWith",
+					"when": "view == chronex && viewItem == 'file'",
+					"group": "04_open@2"
+				},
+				{
+					"command": "chronex.openInTerminal",
+					"when": "view == chronex && (viewItem == 'file' || viewItem == 'folder' || viewItem == 'workshopLink' || viewItem == 'resolvedLink')",
+					"group": "04_open@3"
+				},
+				{
+					"command": "chronex.revealInOS",
+					"when": "view == chronex && (viewItem == 'file' || viewItem == 'folder' || viewItem == 'workshopLink' || viewItem == 'resolvedLink')",
+					"group": "05_open@2"
+				},
+				{
+					"command": "chronex.selectForCompare",
+					"when": "view == chronex && viewItem == 'file'",
+					"group": "06_compare@1"
+				},
+				{
+					"command": "chronex.compareWithSelected",
+					"when": "view == chronex && viewItem == 'file' && chronex.fileSelectedForCompare",
+					"group": "06_compare@2"
+				},
+				{
+					"command": "chronex.cut",
+					"when": "view == chronex && (viewItem == 'file' || viewItem == 'folder')",
+					"group": "07_clipboard@1"
+				},
+				{
+					"command": "chronex.copy",
+					"when": "view == chronex && (viewItem == 'file' || viewItem == 'folder')",
+					"group": "07_clipboard@2"
+				},
+				{
+					"command": "chronex.paste",
+					"when": "view == chronex && chronex.canPaste && viewItem == 'folder'",
+					"group": "07_clipboard@3"
+				},
+				{
+					"command": "chronex.paste",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && chronex.canPaste && viewItem == 'workbench'",
+					"group": "07_clipboard@3"
+				},
+				{
+					"command": "chronex.rename",
+					"when": "view == chronex && (viewItem == 'file' || viewItem == 'folder')",
+					"group": "07_manage@4"
+				},
+				{
+					"command": "chronex.copyPath",
+					"when": "view == chronex && (viewItem == 'file' || viewItem == 'folder' || viewItem == 'workshopLink' || viewItem == 'resolvedLink')",
+					"group": "08_path@1"
+				},
+				{
+					"command": "chronex.copyRelativePath",
+					"when": "view == chronex && (viewItem == 'file' || viewItem == 'folder' || viewItem == 'workshopLink' || viewItem == 'resolvedLink')",
+					"group": "08_path@2"
+				},
+				{
+					"command": "chronex.delete",
+					"when": "view == chronex && (viewItem == 'file' || viewItem == 'folder')",
+					"group": "09_manage@1"
+				},
+				{
+					"command": "chronex.newWorkbench",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'workbench'",
+					"group": "01_create@2"
+				},
+				{
+					"command": "chronex.cutWorkbench",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'workbench'",
+					"group": "01_manage@1"
+				},
+				{
+					"command": "chronex.copyWorkbench",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'workbench'",
+					"group": "01_manage@2"
+				},
+				{
+					"command": "chronex.pasteWorkbench",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && chronex.canPasteWorkbench && viewItem == 'workbench'",
+					"group": "01_manage@3"
+				},
+				{
+					"command": "chronex.renameWorkbench",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'workbench'",
+					"group": "01_manage@4"
+				},
+				{
+					"command": "chronex.cutWorkshopItem",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'workshopLink'",
+					"group": "01_manage@5"
+				},
+				{
+					"command": "chronex.copyWorkshopItem",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'workshopLink'",
+					"group": "01_manage@6"
+				},
+				{
+					"command": "chronex.pasteWorkshopItem",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && chronex.canPasteWorkshopItem && viewItem == 'workbench'",
+					"group": "02_manage@1"
+				},
+				{
+					"command": "chronex.deleteWorkbench",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'workbench'",
+					"group": "08_manage@1"
+				},
+				{
+					"command": "chronex.removeFromWorkshop",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'workshopLink'",
+					"group": "01_workshop@3"
+				},
+				{
+					"command": "chronex.workshop.revealInCExplorer",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'workshopLink'",
+					"group": "05_open@1"
+				},
+				{
+					"command": "chronex.addToWorkshop",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'resolvedLink'",
+					"group": "01_workshop@2"
+				},
+				{
+					"command": "chronex.workshop.openToSide",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && (viewItem == 'workshopLink' || viewItem == 'note')",
+					"group": "04_open@1"
+				},
+				{
+					"command": "chronex.workshop.openWith",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && (viewItem == 'workshopLink' || viewItem == 'note')",
+					"group": "04_open@2"
+				},
+				{
+					"command": "chronex.openEditors.closeEditor",
+					"when": "view == chronex.openEditors",
+					"group": "inline"
+				},
+				{
+					"command": "chronex.checkpoint.createTrack",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && viewItem == 'checkpoint-active'",
+					"group": "01_actions@2"
+				},
+				{
+					"command": "chronex.trackfile.compare",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && (viewItem == 'trackfile-inactive' || viewItem == 'trackfile-deleted-active' || viewItem == 'trackfile-deleted-inactive')",
+					"group": "01_actions@1"
+				},
+				{
+					"command": "chronex.trackfile.selectForCompare",
+					"when": "(view == 'chronex.chronicle' || view == 'chronex.chronicle.native') && (viewItem == 'trackfile-inactive' || viewItem == 'trackfile-active' || viewItem == 'trackfile-deleted-active' || viewItem == 'trackfile-deleted-inactive')",
+					"group": "01_actions@2"
+				},
+				{
+					"command": "chronex.trackfile.compareWithSelected",
+					"when": "(view == 'chronex.chronicle' || view == 'chronex.chronicle.native') && (viewItem == 'trackfile-inactive' || viewItem == 'trackfile-active'  || viewItem == 'trackfile-deleted-active' || viewItem == 'trackfile-deleted-inactive' ) && chronex.fileSelectedForCompare",
+					"group": "01_actions@3"
+				},
+				{
+					"command": "chronex.trackfile.restore",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && (viewItem == 'trackfile-deleted-active' || viewItem == 'trackfile-deleted-inactive') ",
+					"group": "02_actions@1"
+				},
+				{
+					"command": "chronex.deleteCheckpoint",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && viewItem == 'checkpoint-active' || viewItem == 'checkpoint-inactive'",
+					"group": "03_actions@1"
+				},
+				{
+					"command": "chronex.notes.addNote",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'workbench'",
+					"group": "01_create@3"
+				},
+				{
+					"command": "chronex.notes.renameNote",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'note'",
+					"group": "02_manage@1"
+				},
+				{
+					"command": "chronex.notes.openInWorkshopEditor",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'note'",
+					"group": "04_open@1"
+				},
+				{
+					"command": "chronex.notes.openInMainEditor",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'note'",
+					"group": "04_open@2"
+				},
+				{
+					"command": "chronex.notes.deleteNote",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'note'",
+					"group": "05_manage@1"
+				},
+				{
+					"command": "chronex.setColor",
+					"when": "view == chronex && viewItem == 'folder'",
+					"group": "2_appearance@1"
+				},
+				{
+					"command": "chronex.setColor",
+					"when": "(view == chronex.workshop || view == 'chronex.workshop.native') && viewItem == 'workbench'",
+					"group": "2_appearance@1"
+				},
+				{
+					"command": "chronex.setColor",
+					"when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && (viewItem == 'track-main' || viewItem == 'track-active' || viewItem == 'track-inactive' || viewItem == 'track-archived')",
+					"group": "2_appearance@1"
+				}
+			]
+		}
+	},
+	"scripts": {
+		"vscode:prepublish": "npm run compile",
+		"compile": "tsc -p ./",
+		"watch": "tsc -watch -p ./",
+		"pretest": "npm run compile && npm run lint",
+		"lint": "eslint src",
+		"test": "vscode-test"
+	},
+	"devDependencies": {
+		"@types/micromatch": "^4.0.9",
+		"@types/mocha": "^10.0.10",
+		"@types/mochawesome": "^6.2.4",
+		"@types/node": "20.x",
+		"@types/sinon": "^17.0.4",
+		"@types/vscode": "^1.85.0",
+		"@types/yauzl": "^2.10.3",
+		"@types/yazl": "^3.3.0",
+		"@typescript-eslint/eslint-plugin": "^8.31.1",
+		"@typescript-eslint/parser": "^8.31.1",
+		"@vscode/test-cli": "^0.0.11",
+		"@vscode/test-electron": "^2.5.2",
+		"eslint": "^9.25.1",
+		"mochawesome": "^7.1.3",
+		"monaco-editor": "^0.52.2",
+		"sinon": "^21.0.0",
+		"typescript": "^5.8.3"
+	},
+	"dependencies": {
+		"@fishan/cdiff": "^2.1.1",
+		"@vscode/codicons": "^0.0.39",
+		"highlight.js": "^10.7.3",
+		"micromatch": "^4.0.8",
+		"yauzl": "^3.2.0",
+		"yazl": "^3.3.1"
+	}
+}
