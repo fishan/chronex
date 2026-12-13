@@ -68,8 +68,36 @@ export class ChronicleService {
     private indexingService: IndexingService;
     private pendingHistoryPromises: Map<string, Promise<void>[]> = new Map();
     private isCommitting: boolean = false;
+    private externalEditMode: boolean = false;
+    private externalEditPaths: Set<string> | null = null;
+    private externalEditTimer: NodeJS.Timeout | null = null;
     private lastKnownFileStates: Map<string, string | null> = new Map();
     private commitLock: Promise<void> = Promise.resolve();
+
+    // --- AI mode: commit changes made on disk (by agents, scripts, console) without dialogs ---
+    private aiWatcher?: vscode.FileSystemWatcher;
+    private aiPendingChanges = new Set<string>();
+    private aiPendingDeletes = new Set<string>();
+    private aiFlushTimer: NodeJS.Timeout | null = null;
+    private aiFirstPendingAt = 0;
+    /** Disk events before this moment are echoes of Chronex's own writes (track switch etc.) and are ignored. */
+    private aiSuppressUntil = 0;
+    /**
+     * Saves made by VS Code itself (manual and auto-save). Such disk changes belong to the editor flow,
+     * which keeps batching human edits as before (debounce / interval / manual save), so AI mode skips them.
+     * texts: recent saved texts; willSaveAt: when the last save started (the disk write may precede onDidSave).
+     */
+    private aiEditorSaves = new Map<string, { texts: Array<{ text: string; at: number }>; willSaveAt: number }>();
+    private static readonly AI_EDITOR_SAVE_TTL_MS = 60000;
+    private static readonly AI_SAVE_IN_FLIGHT_MS = 5000;
+    private static readonly AI_SUPPRESS_MS = 5000;
+    private static readonly AI_MAX_WAIT_MS = 10000;
+    private static readonly AI_MAX_FILE_BYTES = 5 * 1024 * 1024;
+    private static readonly AI_BINARY_EXTENSIONS = new Set([
+        '.png', '.jpg', '.jpeg', '.gif', '.ico', '.bin', '.exe', '.dll', '.so', '.dylib',
+        '.zip', '.tar', '.gz', '.7z', '.rar', '.pdf', '.woff', '.woff2', '.ttf', '.eot',
+        '.mp3', '.mp4', '.avi', '.mov', '.dat', '.dict', '.pyc', '.class', '.wasm', '.pak'
+    ]);
 
 
     constructor(
@@ -99,6 +127,25 @@ export class ChronicleService {
                 const relativePath = path.relative(this.workspaceRoot, doc.uri.fsPath);
                 if (this.explicitFileCreations.has(relativePath)) {
                     this.explicitFileCreations.delete(relativePath);
+                }
+            }),
+            vscode.workspace.onDidChangeConfiguration(e => {
+                if (e.affectsConfiguration('chronex.aiMode.enabled')) {
+                    this.syncAiModeWithConfig();
+                }
+            }),
+            vscode.workspace.onDidSaveTextDocument(doc => {
+                if (!this.aiWatcher || doc.uri.scheme !== 'file') { return; }
+                const record = this.getAiEditorSaveRecord(doc.uri);
+                record.texts.push({ text: doc.getText(), at: Date.now() });
+                if (record.texts.length > 20) { record.texts.shift(); }
+            }),
+            new vscode.Disposable(() => {
+                this.aiWatcher?.dispose();
+                this.aiWatcher = undefined;
+                if (this.aiFlushTimer) {
+                    clearTimeout(this.aiFlushTimer);
+                    this.aiFlushTimer = null;
                 }
             })
         );
@@ -207,30 +254,36 @@ export class ChronicleService {
         let isFirstSetup = false;
 
         if (!this.getStoragePathConfig()) {
-            const welcome = await vscode.window.showInformationMessage(
-                "Welcome to Chronicle Explorer!",
-                {
-                    modal: true,
-                    detail: "To start tracking history, let's configure the storage location and exclusion rules."
-                },
-                "Start Setup"
-            );
+            if (this.context.extensionMode === vscode.ExtensionMode.Test) {
+                const defaultStorage = path.join(this.workspaceRoot, '.chronicles');
+                this.initializePaths(defaultStorage);
+                isFirstSetup = true;
+            } else {
+                const welcome = await vscode.window.showInformationMessage(
+                    "Welcome to Chronicle Explorer!",
+                    {
+                        modal: true,
+                        detail: "To start tracking history, let's configure the storage location and exclusion rules."
+                    },
+                    "Start Setup"
+                );
 
-            if (welcome !== "Start Setup") {
-                return;
+                if (welcome !== "Start Setup") {
+                    return;
+                }
+                const success = await this.runStorageSetupWizard();
+                if (!success) {
+                    return;
+                }
+                isFirstSetup = true;
             }
-            const success = await this.runStorageSetupWizard();
-            if (!success) {
-                return;
-            }
-            isFirstSetup = true;
         } else {
             if (!this.chroniclesDir) {
                 this.initializePaths(this.getStoragePathConfig()!);
             }
         }
 
-        if (isFirstSetup) {
+        if (isFirstSetup && this.context.extensionMode !== vscode.ExtensionMode.Test) {
             await this.runExclusionSetupWizard();
         }
 
@@ -271,6 +324,8 @@ export class ChronicleService {
         });
 
         this.context.subscriptions.push(this.openListener, this.changeListener, this.saveListener, this.fileWatcher);
+
+        this.syncAiModeWithConfig();
 
         vscode.window.showInformationMessage('Chronicle Tracking Started.');
         // console.log('[Chronex] Tracking started with new 3-level commit system.');
@@ -377,6 +432,7 @@ export class ChronicleService {
         }
 
         this._isTrackingActive = false;
+        this.syncAiModeWithConfig();
         this.clearFileStateCache();
         this.updateStateFile(false);
         vscode.commands.executeCommand('setContext', 'chronex.isTrackingActive', false);
@@ -404,6 +460,11 @@ export class ChronicleService {
 
     public clearFileStateCache(): void {
         this.lastKnownFileStates.clear();
+        // Called at the end of a track switch (flag still set): disk events right after it
+        // are echoes of the files Chronex has just written, not AI edits.
+        if (this.trackService.getIsSwitchingTrack()) {
+            this.aiSuppressUntil = Date.now() + ChronicleService.AI_SUPPRESS_MS;
+        }
         // console.log('[Chronex Cache] In-memory file state cache cleared.');
     }
 
@@ -529,6 +590,11 @@ export class ChronicleService {
         if (this.isExcluded(relativePath)) {
             return;
         }
+        if (this.externalEditMode) {
+            if (this.externalEditPaths === null || this.externalEditPaths.has(relativePath)) {
+                return;
+            }
+        }
 
         if (this.episodeEndTimers.has(filePath)) {
             clearTimeout(this.episodeEndTimers.get(filePath)!);
@@ -557,6 +623,11 @@ export class ChronicleService {
     }
 
     public handleWillSaveTextDocument(event: vscode.TextDocumentWillSaveEvent): void {
+        // AI mode: note that VS Code is about to write this file (any save reason, incl. auto-save).
+        // Done here and not in a separate will-save listener: will-save listeners share one time budget.
+        if (this.aiWatcher && event.document.uri.scheme === 'file') {
+            this.getAiEditorSaveRecord(event.document.uri).willSaveAt = Date.now();
+        }
         if (!this._isTrackingActive || event.document.uri.scheme !== 'file' || event.reason !== vscode.TextDocumentSaveReason.Manual) {
             return;
         }
@@ -566,6 +637,11 @@ export class ChronicleService {
         const relativePath = normalizePath(path.relative(this.workspaceRoot, filePath));
         if (this.isExcluded(relativePath)) {
             return;
+        }
+        if (this.externalEditMode) {
+            if (this.externalEditPaths === null || this.externalEditPaths.has(relativePath)) {
+                return;
+            }
         }
 
         // console.log(`[Chronex] Manual save detected for: ${path.basename(filePath)}`);
@@ -970,6 +1046,10 @@ export class ChronicleService {
         if (this.isExcluded(relativePath)) {
             return;
         }
+        // External edit mode (MCP begin_external_edit): no dialog, end_external_edit commits the files.
+        if (this.externalEditMode && (this.externalEditPaths === null || this.externalEditPaths.has(relativePath))) {
+            return;
+        }
         if (this.isCheckingForChanges.has(relativePath)) {
             // console.log(`%c${functionCallId} ABORT (LOCKED): A check is already in progress for this file.`, 'color: #FF4500;');
             return;
@@ -983,7 +1063,9 @@ export class ChronicleService {
                 return;
             }
 
-            if (this.debounceTimers.has(relativePath) || this.longIntervalTimers.has(relativePath)) {
+            // Timers are keyed by fsPath in handleChangeTextDocument; relativePath is kept for compatibility.
+            if (this.debounceTimers.has(relativePath) || this.longIntervalTimers.has(relativePath)
+                || this.debounceTimers.has(document.uri.fsPath) || this.longIntervalTimers.has(document.uri.fsPath)) {
                 // console.log(`%c${functionCallId} EXIT: Commit timer is pending. Ignoring external check.`, 'color: #FFA500;');
                 return;
             }
@@ -1010,6 +1092,15 @@ export class ChronicleService {
 
             if (contentInEditor === contentFromHistory) {
                 // console.log(`%c${functionCallId} EXIT: Content in editor matches history.`, 'color: #00BFFF;');
+                return;
+            }
+
+            // AI mode: no dialog. A saved (non-dirty) document equals the file on disk,
+            // so the change is committed through the AI path with the "ai" mark.
+            if (this.isAiModeActive) {
+                if (!document.isDirty && !this.isExcludedForAiMode(relativePath)) {
+                    this.queueAiPath(relativePath, 'change');
+                }
                 return;
             }
 
@@ -1455,6 +1546,8 @@ export class ChronicleService {
     public async flushPendingCommitsForTrack(trackId: string): Promise<void> {
         // console.log(`[Chronex] Flushing pending commits for track: ${trackId}`);
 
+        // Disk changes collected by AI mode belong to the track we are leaving.
+        await this.flushAiDiskChanges();
         await this.waitForCommitCompletion();
 
         const activeTrackId = this.trackService.getActiveTrackId();
@@ -1561,4 +1654,787 @@ export class ChronicleService {
         }
     }
 
+
+    public async getFileContentBeforeTracking(trackId: string, relativePath: string): Promise<string | null> {
+        const rootTrack = this.trackService.getRootTrack();
+        const track = this.trackService.findTrackById(rootTrack, trackId);
+        if (!track) {
+            return null;
+        }
+
+        // 1. Check if the file already has history in this track itself
+        const inTrackState = await this.historyService.reconstructFileState(trackId, relativePath);
+        if (inTrackState !== null) {
+            return inTrackState;
+        }
+
+        // 2. Trace parent lineage (parentId -> parent's parent -> ... -> root)
+        let parentId = track.parentId;
+        while (parentId) {
+            const parentTrack = this.trackService.findTrackById(rootTrack, parentId);
+            if (!parentTrack) { break; }
+            const parentState = await this.historyService.reconstructFileState(parentTrack.id, relativePath);
+            if (parentState !== null) {
+                return parentState;
+            }
+            parentId = parentTrack.parentId;
+        }
+
+        // 3. Check mainstream track if different from parent lineage
+        const msTrack = this.trackService.getMainstreamTrack();
+        if (msTrack && msTrack.id !== trackId) {
+            const msState = await this.historyService.reconstructFileState(msTrack.id, relativePath);
+            if (msState !== null) {
+                return msState;
+            }
+        }
+
+        // 4. Check root track as ultimate fallback
+        if (rootTrack && rootTrack.id !== trackId) {
+            const rootState = await this.historyService.reconstructFileState(rootTrack.id, relativePath);
+            if (rootState !== null) {
+                return rootState;
+            }
+        }
+
+        return null;
+    }
+
+    public async trackFiles(paths: string[]): Promise<{ tracked: string[]; skipped: Array<{ path: string; reason: string }> }> {
+        const tracked: string[] = [];
+        const skipped: Array<{ path: string; reason: string }> = [];
+
+        const activeTrackId = this.trackService.getActiveTrackId();
+        if (!activeTrackId) {
+            throw new Error('No active track found in Chronicle.');
+        }
+
+        const activeTrack = this.trackService.findTrackById(this.trackService.getRootTrack(), activeTrackId);
+        if (!activeTrack) {
+            throw new Error(`Active track "${activeTrackId}" not found.`);
+        }
+
+        const binaryExtensions = new Set([
+            '.png', '.jpg', '.jpeg', '.gif', '.ico', '.bin', '.exe', '.dll', '.so', '.dylib',
+            '.zip', '.tar', '.gz', '.7z', '.rar', '.pdf', '.woff', '.woff2', '.ttf', '.eot',
+            '.mp3', '.mp4', '.avi', '.mov', '.dat', '.dict', '.pyc', '.class', '.wasm', '.pak'
+        ]);
+
+        for (const inputPath of paths) {
+            const absPath = path.isAbsolute(inputPath)
+                ? path.resolve(inputPath)
+                : path.resolve(this.workspaceRoot, inputPath);
+
+            const relFromRoot = path.relative(this.workspaceRoot, absPath);
+            if (relFromRoot.startsWith('..') || path.isAbsolute(relFromRoot)) {
+                skipped.push({ path: inputPath, reason: 'Path is outside of workspace root.' });
+                continue;
+            }
+
+            const relativePath = normalizePath(relFromRoot);
+
+            if (!fs.existsSync(absPath)) {
+                skipped.push({ path: relativePath, reason: 'File does not exist on disk.' });
+                continue;
+            }
+
+            let stat: fs.Stats;
+            try {
+                stat = fs.statSync(absPath);
+            } catch (err: any) {
+                skipped.push({ path: relativePath, reason: err.message || 'Cannot stat file.' });
+                continue;
+            }
+
+            if (!stat.isFile()) {
+                skipped.push({ path: relativePath, reason: 'Target path is not a file.' });
+                continue;
+            }
+
+            if (stat.size > 5 * 1024 * 1024) {
+                skipped.push({ path: relativePath, reason: 'File size exceeds 5MB limit.' });
+                continue;
+            }
+
+            const ext = path.extname(relativePath).toLowerCase();
+            if (binaryExtensions.has(ext)) {
+                skipped.push({ path: relativePath, reason: `Binary extension (${ext}) is excluded.` });
+                continue;
+            }
+
+            if (this.isExcluded(relativePath)) {
+                skipped.push({ path: relativePath, reason: 'Path matches exclusion patterns.' });
+                continue;
+            }
+
+            try {
+                const buffer = fs.readFileSync(absPath);
+                const checkLen = Math.min(buffer.length, 8000);
+                let isBinary = false;
+                for (let b = 0; b < checkLen; b++) {
+                    if (buffer[b] === 0) {
+                        isBinary = true;
+                        break;
+                    }
+                }
+                if (isBinary) {
+                    skipped.push({ path: relativePath, reason: 'File contains binary data.' });
+                    continue;
+                }
+
+                const content = buffer.toString('utf8');
+                const prevContent = await this.getFileContentBeforeTracking(activeTrackId, relativePath);
+                const timestamp = Date.now();
+
+                if (prevContent !== null) {
+                    // File existed in parent / mainstream lineage!
+                    const hasActiveCommits = this.historyService.getCommitsForFileInTrackAfter(activeTrackId, relativePath, 0).length > 0;
+                    if (!hasActiveCommits) {
+                        const baseChunk = this.writeChunk(relativePath, prevContent, false);
+                        const baseTimestamp = Math.min(activeTrack.createdAt, timestamp - 1000);
+                        const baseCommit: TCommitTuple = [baseTimestamp, activeTrackId, [['MODIFY', relativePath, baseChunk[0], baseChunk[1], baseChunk[2]]]];
+                        this.appendCommitToLog(baseCommit);
+                    }
+
+                    if (content !== prevContent) {
+                        const patch = CdiffService.createPatch(prevContent, content, CdiffOptions);
+                        const chunkData = this.writeChunk(relativePath, patch, true);
+                        const changes: TChangeTuple[] = [['MODIFY', relativePath, chunkData[0], chunkData[1], chunkData[2]]];
+                        const commit: TCommitTuple = [timestamp + 1, activeTrackId, changes];
+                        this.appendCommitToLog(commit);
+                        this.trackService.updateFileManifest(activeTrackId, relativePath, timestamp + 1, 'modify');
+                        this.lastKnownFileStates.set(relativePath, content);
+                    } else {
+                        this.trackService.updateFileManifest(activeTrackId, relativePath, timestamp, 'modify');
+                        this.lastKnownFileStates.set(relativePath, prevContent);
+                    }
+                } else {
+                    // Truly new file: full content commit
+                    const chunkData = this.writeChunk(relativePath, content, false);
+                    const changes: TChangeTuple[] = [['MODIFY', relativePath, chunkData[0], chunkData[1], chunkData[2]]];
+                    const commit: TCommitTuple = [timestamp, activeTrackId, changes];
+                    this.appendCommitToLog(commit);
+                    this.trackService.updateFileManifest(activeTrackId, relativePath, timestamp, 'create');
+                    this.lastKnownFileStates.set(relativePath, content);
+                }
+
+                tracked.push(relativePath);
+            } catch (err: any) {
+                skipped.push({ path: relativePath, reason: err.message || String(err) });
+            }
+        }
+
+        if (tracked.length > 0) {
+            this._onDidCommit.fire();
+            this.startTrackEpisodeEndTimer(activeTrackId);
+        }
+
+        return { tracked, skipped };
+    }
+
+    public async commitChanges(params: {
+        paths?: string[];
+        message?: string;
+        source?: 'ai' | 'human';
+    }): Promise<{
+        committed: Array<{ path: string; bytesBefore: number; bytesAfter: number }>;
+        skipped: Array<{ path: string; reason: string }>;
+        commitId: string | null;
+        trackId: string;
+    }> {
+        const activeTrackId = this.trackService.getActiveTrackId();
+        if (!activeTrackId) {
+            throw new Error('No active track found in Chronicle.');
+        }
+        const rootTrack = this.trackService.getRootTrack();
+        const activeTrack = this.trackService.findTrackById(rootTrack, activeTrackId);
+        if (!activeTrack) {
+            throw new Error(`Active track "${activeTrackId}" not found.`);
+        }
+
+        const committed: Array<{ path: string; bytesBefore: number; bytesAfter: number }> = [];
+        const skipped: Array<{ path: string; reason: string }> = [];
+
+        let targetPaths: string[];
+        if (params.paths && params.paths.length > 0) {
+            targetPaths = [];
+            for (const p of params.paths) {
+                const abs = path.isAbsolute(p) ? path.resolve(p) : path.resolve(this.workspaceRoot, p);
+                const rel = normalizePath(path.relative(this.workspaceRoot, abs));
+                targetPaths.push(rel);
+            }
+        } else {
+            targetPaths = (activeTrack.files || []).filter(f => f.status !== 'deleted').map(f => f.path);
+        }
+
+        const dirtyDocs = new Set<string>();
+        for (const doc of vscode.workspace.textDocuments) {
+            if (doc.isDirty && doc.uri.scheme === 'file') {
+                const rel = normalizePath(path.relative(this.workspaceRoot, doc.uri.fsPath));
+                dirtyDocs.add(rel);
+            }
+        }
+
+        const changes: TChangeTuple[] = [];
+        const now = Date.now();
+
+        for (const relPath of targetPaths) {
+            if (dirtyDocs.has(relPath)) {
+                skipped.push({ path: relPath, reason: 'unsaved_editor_changes' });
+                continue;
+            }
+
+            if (this.debounceTimers.has(relPath)) {
+                clearTimeout(this.debounceTimers.get(relPath)!);
+                this.debounceTimers.delete(relPath);
+            }
+            if (this.longIntervalTimers.has(relPath)) {
+                clearTimeout(this.longIntervalTimers.get(relPath)!);
+                this.longIntervalTimers.delete(relPath);
+            }
+
+            const absPath = path.join(this.workspaceRoot, relPath);
+            const fileExists = fs.existsSync(absPath);
+            const prevContent = this.lastKnownFileStates.get(relPath) ?? await this.historyService.reconstructFileState(activeTrackId, relPath);
+
+            if (!fileExists) {
+                if (prevContent !== null) {
+                    changes.push(['DELETE', relPath, 0, 0, 0]);
+                    const bytesBefore = Buffer.byteLength(prevContent, 'utf8');
+                    committed.push({ path: relPath, bytesBefore, bytesAfter: 0 });
+                    this.lastKnownFileStates.delete(relPath);
+                    this.trackService.updateFileManifest(activeTrackId, relPath, now, 'delete');
+                } else {
+                    skipped.push({ path: relPath, reason: 'file_not_found_on_disk' });
+                }
+                continue;
+            }
+
+            if (this.isExcluded(relPath)) {
+                skipped.push({ path: relPath, reason: 'path_excluded' });
+                continue;
+            }
+
+            let buffer: Buffer;
+            try {
+                buffer = fs.readFileSync(absPath);
+            } catch (e: any) {
+                skipped.push({ path: relPath, reason: `read_error: ${e.message}` });
+                continue;
+            }
+
+            if (buffer.length > 5 * 1024 * 1024) {
+                skipped.push({ path: relPath, reason: 'file_too_large (>5MB)' });
+                continue;
+            }
+
+            const contentOnDisk = buffer.toString('utf8');
+
+            if (prevContent === contentOnDisk) {
+                skipped.push({ path: relPath, reason: 'no_changes' });
+                continue;
+            }
+
+            const bytesBefore = prevContent ? Buffer.byteLength(prevContent, 'utf8') : 0;
+            const bytesAfter = buffer.length;
+
+            let chunkData: [number, number, number];
+            if (prevContent === null) {
+                chunkData = this.writeChunk(relPath, contentOnDisk, false);
+            } else {
+                const patch = CdiffService.createPatch(prevContent, contentOnDisk, CdiffOptions);
+                if (patch.length === 0) {
+                    skipped.push({ path: relPath, reason: 'no_changes' });
+                    continue;
+                }
+                chunkData = this.writeChunk(relPath, patch, true);
+            }
+            changes.push(['MODIFY', relPath, chunkData[0], chunkData[1], chunkData[2]]);
+
+            committed.push({ path: relPath, bytesBefore, bytesAfter });
+            this.lastKnownFileStates.set(relPath, contentOnDisk);
+            this.trackService.updateFileManifest(activeTrackId, relPath, now, prevContent !== null ? 'modify' : 'create');
+        }
+
+        let commitId: string | null = null;
+        if (changes.length > 0) {
+            commitId = `${now}`;
+            const commitMetadata: any = {
+                source: params.source || 'ai',
+                message: params.message || (params.source === 'human' ? 'Manual commit' : 'AI commit')
+            };
+            const commit: any = [now, activeTrackId, changes, commitMetadata];
+            this.appendCommitToLog(commit);
+            this._onDidCommit.fire();
+            this.startTrackEpisodeEndTimer(activeTrackId);
+        }
+
+        return {
+            committed,
+            skipped,
+            commitId,
+            trackId: activeTrackId
+        };
+    }
+
+    // =====================================================================
+    // AI mode
+    // Watches the workspace on disk and commits what changed there (source: 'ai'),
+    // so edits made by agents from the console reach the history without MCP calls
+    // and without the "modified outside of VS Code" dialog.
+    // Filters: chronex.exclude + chronex.aiMode.exclude, optional chronex.aiMode.include.
+    // =====================================================================
+
+    public get isAiModeActive(): boolean {
+        return !!this.aiWatcher;
+    }
+
+    private isAiModeEnabledInConfig(): boolean {
+        return vscode.workspace.getConfiguration('chronex').get<boolean>('aiMode.enabled', false) === true;
+    }
+
+    /** Starts or stops the disk watcher so that it runs only when tracking is on and the setting is on. */
+    public syncAiModeWithConfig(): void {
+        const shouldRun = this._isTrackingActive && this.isAiModeEnabledInConfig();
+        if (shouldRun && !this.aiWatcher) {
+            this.startAiMode();
+        } else if (!shouldRun && this.aiWatcher) {
+            this.stopAiMode();
+        }
+        vscode.commands.executeCommand('setContext', 'chronex.aiModeActive', this.isAiModeActive);
+    }
+
+    private startAiMode(): void {
+        const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(this.workspaceRoot, '**/*'));
+        watcher.onDidCreate(uri => this.handleAiDiskEvent(uri, 'change'));
+        watcher.onDidChange(uri => this.handleAiDiskEvent(uri, 'change'));
+        watcher.onDidDelete(uri => this.handleAiDiskEvent(uri, 'delete'));
+        this.aiWatcher = watcher;
+    }
+
+    private stopAiMode(): void {
+        this.aiWatcher?.dispose();
+        this.aiWatcher = undefined;
+        // Changes already collected happened while the mode was on: record them.
+        this.flushAiDiskChanges().catch(err => console.error('[Chronex AI mode] Final flush failed:', err));
+    }
+
+    public isExcludedForAiMode(relativePath: string): boolean {
+        if (this.isExcluded(relativePath)) {
+            return true;
+        }
+        if (relativePath === '.git' || relativePath.startsWith('.git/')) {
+            return true;
+        }
+        const config = vscode.workspace.getConfiguration('chronex');
+        const aiExclude = config.get<string[]>('aiMode.exclude', []);
+        if (aiExclude.length > 0 && micromatch.isMatch(relativePath, aiExclude, { dot: true })) {
+            return true;
+        }
+        const aiInclude = config.get<string[]>('aiMode.include', []);
+        if (aiInclude.length > 0 && !micromatch.isMatch(relativePath, aiInclude, { dot: true })) {
+            return true;
+        }
+        return false;
+    }
+
+    private isInsideChroniclesDir(absPath: string): boolean {
+        if (!this.chroniclesDir) { return false; }
+        const norm = (p: string) => {
+            const r = path.resolve(p);
+            return process.platform === 'win32' ? r.toLowerCase() : r;
+        };
+        const dir = norm(this.chroniclesDir);
+        const target = norm(absPath);
+        return target === dir || target.startsWith(dir + path.sep);
+    }
+
+    private handleAiDiskEvent(uri: vscode.Uri, kind: 'change' | 'delete'): void {
+        if (uri.scheme !== 'file' || !this._isTrackingActive) {
+            return;
+        }
+        // Chronex itself is rewriting the workspace (track switch, revert): these are not AI edits.
+        if (this.trackService.getIsSwitchingTrack() || this.isApplyingProgrammaticChange) {
+            this.aiSuppressUntil = Date.now() + ChronicleService.AI_SUPPRESS_MS;
+            return;
+        }
+        if (Date.now() < this.aiSuppressUntil) {
+            return;
+        }
+        if (this.isInsideChroniclesDir(uri.fsPath)) {
+            return;
+        }
+        const relRaw = path.relative(this.workspaceRoot, uri.fsPath);
+        if (!relRaw || relRaw.startsWith('..') || path.isAbsolute(relRaw)) {
+            return;
+        }
+        const relativePath = normalizePath(relRaw);
+        if (this.isExcludedForAiMode(relativePath)) {
+            return;
+        }
+        this.queueAiPath(relativePath, kind);
+    }
+
+    private queueAiPath(relativePath: string, kind: 'change' | 'delete'): void {
+        if (kind === 'delete') {
+            this.aiPendingChanges.delete(relativePath);
+            this.aiPendingDeletes.add(relativePath);
+        } else {
+            this.aiPendingDeletes.delete(relativePath);
+            this.aiPendingChanges.add(relativePath);
+        }
+
+        const now = Date.now();
+        if (this.aiFirstPendingAt === 0) {
+            this.aiFirstPendingAt = now;
+        }
+        if (this.aiFlushTimer) {
+            clearTimeout(this.aiFlushTimer);
+        }
+        const debounce = Math.max(200, vscode.workspace.getConfiguration('chronex').get<number>('aiMode.debounce', 1500));
+        // Continuous writes must not postpone the commit forever.
+        const waited = now - this.aiFirstPendingAt;
+        const delay = Math.max(0, Math.min(debounce, ChronicleService.AI_MAX_WAIT_MS - waited));
+        this.aiFlushTimer = setTimeout(() => {
+            this.aiFlushTimer = null;
+            this.flushAiDiskChanges().catch(err => console.error('[Chronex AI mode] Flush failed:', err));
+        }, delay);
+    }
+
+    /** Commits everything AI mode has collected. Runs in the same queue as editor commits. */
+    public flushAiDiskChanges(): Promise<void> {
+        if (this.aiFlushTimer) {
+            clearTimeout(this.aiFlushTimer);
+            this.aiFlushTimer = null;
+        }
+        this.aiFirstPendingAt = 0;
+        const changed = Array.from(this.aiPendingChanges);
+        const deleted = Array.from(this.aiPendingDeletes);
+        this.aiPendingChanges.clear();
+        this.aiPendingDeletes.clear();
+        if (changed.length === 0 && deleted.length === 0) {
+            return Promise.resolve();
+        }
+
+        const run = async () => {
+            const activeTrackId = this.trackService.getActiveTrackId();
+            if (!activeTrackId) { return; }
+
+            const toCheck = new Set(changed);
+            for (const rel of deleted) {
+                if (fs.existsSync(path.join(this.workspaceRoot, rel))) {
+                    toCheck.add(rel); // deleted and written again (editors and scripts often do this)
+                } else {
+                    await this.commitAiDelete(activeTrackId, rel);
+                }
+            }
+
+            this.pruneAiEditorSaves();
+
+            const toCommit: string[] = [];
+            for (const rel of toCheck) {
+                if (this.isWrittenByEditorSave(rel)) {
+                    continue; // human edit saved by VS Code: the editor flow batches and records it
+                }
+                if (this.isAiCommittableFile(rel)) {
+                    // Compare against the history itself, not the in-memory cache: the base may have
+                    // changed without the cache knowing (restore, revert from history).
+                    this.lastKnownFileStates.delete(rel);
+                    toCommit.push(rel);
+                }
+            }
+            if (toCommit.length === 0) { return; }
+
+            const result = await this.commitChanges({
+                paths: toCommit,
+                source: 'ai',
+                message: `AI mode: ${toCommit.length} file(s) changed on disk`
+            });
+            const realSkips = result.skipped.filter(s => s.reason !== 'no_changes');
+            if (realSkips.length > 0) {
+                console.warn('[Chronex AI mode] Skipped:', realSkips);
+            }
+        };
+
+        this.commitLock = this.commitLock.then(run).catch(err => {
+            console.error('[Chronex AI mode] Commit failed:', err);
+        });
+        return this.commitLock;
+    }
+
+    private getAiEditorSaveRecord(uri: vscode.Uri): { texts: Array<{ text: string; at: number }>; willSaveAt: number } {
+        const rel = normalizePath(path.relative(this.workspaceRoot, uri.fsPath));
+        let record = this.aiEditorSaves.get(rel);
+        if (!record) {
+            record = { texts: [], willSaveAt: 0 };
+            this.aiEditorSaves.set(rel, record);
+        }
+        return record;
+    }
+
+    private pruneAiEditorSaves(): void {
+        const now = Date.now();
+        for (const [rel, record] of this.aiEditorSaves) {
+            record.texts = record.texts.filter(t => now - t.at <= ChronicleService.AI_EDITOR_SAVE_TTL_MS);
+            if (record.texts.length === 0 && now - record.willSaveAt > ChronicleService.AI_SAVE_IN_FLIGHT_MS) {
+                this.aiEditorSaves.delete(rel);
+            }
+        }
+    }
+
+    /**
+     * True when the file on disk is what VS Code itself saved (manual or auto-save), i.e. a human edit.
+     * Such files stay with the editor flow, so human edits are batched exactly as without AI mode.
+     */
+    private isWrittenByEditorSave(relativePath: string): boolean {
+        const record = this.aiEditorSaves.get(relativePath);
+        if (!record) { return false; }
+
+        let diskContent: string;
+        try {
+            diskContent = fs.readFileSync(path.join(this.workspaceRoot, relativePath), 'utf8');
+        } catch {
+            return false;
+        }
+        if (record.texts.some(t => t.text === diskContent)) {
+            return true;
+        }
+        // A save has started but onDidSave has not arrived yet: the open document is what is being written.
+        if (Date.now() - record.willSaveAt <= ChronicleService.AI_SAVE_IN_FLIGHT_MS) {
+            const doc = vscode.workspace.textDocuments.find(d =>
+                d.uri.scheme === 'file' && normalizePath(path.relative(this.workspaceRoot, d.uri.fsPath)) === relativePath);
+            if (doc && doc.getText() === diskContent) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** A regular text file within limits. Directories, binaries and big files are not committed. */
+    private isAiCommittableFile(relativePath: string): boolean {
+        const absPath = path.join(this.workspaceRoot, relativePath);
+        let stat: fs.Stats;
+        try {
+            stat = fs.statSync(absPath);
+        } catch {
+            return false;
+        }
+        if (!stat.isFile() || stat.size > ChronicleService.AI_MAX_FILE_BYTES) {
+            return false;
+        }
+        if (ChronicleService.AI_BINARY_EXTENSIONS.has(path.extname(relativePath).toLowerCase())) {
+            return false;
+        }
+        try {
+            const fd = fs.openSync(absPath, 'r');
+            try {
+                const probe = Buffer.alloc(Math.min(stat.size, 8000));
+                const read = fs.readSync(fd, probe, 0, probe.length, 0);
+                for (let i = 0; i < read; i++) {
+                    if (probe[i] === 0) { return false; }
+                }
+            } finally {
+                fs.closeSync(fd);
+            }
+        } catch {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Records the deletion of a file, or of every tracked file under a deleted folder.
+     * Uses handleFileDelete so that the DELETE entry keeps delta params and the file can be restored.
+     */
+    private async commitAiDelete(activeTrackId: string, relativePath: string): Promise<void> {
+        const activeTrack = this.trackService.findTrackById(this.trackService.getRootTrack(), activeTrackId);
+        if (!activeTrack) { return; }
+
+        const candidates = new Set<string>();
+        for (const track of this.trackService.getTrackLineage(activeTrackId)) {
+            for (const f of track.files || []) {
+                if (f.path === relativePath || f.path.startsWith(relativePath + '/')) {
+                    candidates.add(f.path);
+                }
+            }
+        }
+
+        for (const filePath of candidates) {
+            if (fs.existsSync(path.join(this.workspaceRoot, filePath))) { continue; }
+            if (this.isExcludedForAiMode(filePath)) { continue; }
+            const entry = (activeTrack.files || []).find(f => f.path === filePath);
+            if (entry && entry.status === 'deleted') { continue; } // already recorded (e.g. deleted from VS Code UI)
+            await this.handleFileDelete(vscode.Uri.file(path.join(this.workspaceRoot, filePath)));
+            this.lastKnownFileStates.delete(filePath);
+        }
+    }
+
+    public beginExternalEdit(paths?: string[]): { active: boolean; paths: string[] | null; timeoutMinutes: number } {
+        this.externalEditMode = true;
+        if (paths && paths.length > 0) {
+            this.externalEditPaths = new Set(paths.map(p => normalizePath(p)));
+        } else {
+            this.externalEditPaths = null;
+        }
+
+        if (this.externalEditTimer) {
+            clearTimeout(this.externalEditTimer);
+        }
+        this.externalEditTimer = setTimeout(() => {
+            this.endExternalEdit();
+        }, 30 * 60 * 1000);
+
+        return {
+            active: true,
+            paths: paths || null,
+            timeoutMinutes: 30
+        };
+    }
+
+    public async endExternalEdit(): Promise<any> {
+        if (!this.externalEditMode) {
+            return { active: false, message: 'External edit mode was not active.' };
+        }
+        if (this.externalEditTimer) {
+            clearTimeout(this.externalEditTimer);
+            this.externalEditTimer = null;
+        }
+        const pathsToCommit = this.externalEditPaths ? Array.from(this.externalEditPaths) : undefined;
+        this.externalEditMode = false;
+        this.externalEditPaths = null;
+
+        return await this.commitChanges({ paths: pathsToCommit, source: 'ai', message: 'End external edit auto-commit' });
+    }
+
+    public async createFile(relPath: string, content: string): Promise<{ success: boolean; path: string; bytesWritten: number; trackingResult: any }> {
+        const absPath = path.isAbsolute(relPath)
+            ? path.resolve(relPath)
+            : path.resolve(this.workspaceRoot, relPath);
+
+        const relFromRoot = path.relative(this.workspaceRoot, absPath);
+        if (relFromRoot.startsWith('..') || path.isAbsolute(relFromRoot)) {
+            throw new Error('Path is outside of workspace root.');
+        }
+
+        const relativePath = normalizePath(relFromRoot);
+        fs.mkdirSync(path.dirname(absPath), { recursive: true });
+        fs.writeFileSync(absPath, content, 'utf8');
+
+        const trackingResult = await this.trackFiles([relativePath]);
+
+        return {
+            success: true,
+            path: relativePath,
+            bytesWritten: Buffer.byteLength(content, 'utf8'),
+            trackingResult
+        };
+    }
+
+    public async untrackFiles(paths: string[]): Promise<{ untracked: string[]; notFound: string[] }> {
+        const untracked: string[] = [];
+        const notFound: string[] = [];
+
+        const activeTrackId = this.trackService.getActiveTrackId();
+        if (!activeTrackId) {
+            throw new Error('No active track found in Chronicle.');
+        }
+
+        for (const inputPath of paths) {
+            const absPath = path.isAbsolute(inputPath)
+                ? path.resolve(inputPath)
+                : path.resolve(this.workspaceRoot, inputPath);
+            const relativePath = normalizePath(path.relative(this.workspaceRoot, absPath));
+
+            const removed = this.trackService.untrackFile(activeTrackId, relativePath);
+            if (removed) {
+                this.lastKnownFileStates.delete(relativePath);
+                untracked.push(relativePath);
+            } else {
+                notFound.push(relativePath);
+            }
+        }
+
+        if (untracked.length > 0) {
+            this._onDidCommit.fire();
+        }
+
+        return { untracked, notFound };
+    }
+
+    public async listUntrackedFiles(params?: { limit?: number; offset?: number; pathPrefix?: string }): Promise<{
+        total: number;
+        limit: number;
+        offset: number;
+        hasMore: boolean;
+        untracked: Array<{ path: string; size: number; mtime: number }>;
+    }> {
+        const limit = typeof params?.limit === 'number' && params.limit > 0 ? Math.min(params.limit, 200) : 50;
+        const offset = typeof params?.offset === 'number' && params.offset >= 0 ? params.offset : 0;
+        const prefix = params?.pathPrefix ? normalizePath(params.pathPrefix) : null;
+
+        const activeTrackId = this.trackService.getActiveTrackId();
+        const activeTrack = activeTrackId
+            ? this.trackService.findTrackById(this.trackService.getRootTrack(), activeTrackId)
+            : null;
+
+        const trackedSet = new Set(
+            activeTrack ? activeTrack.files.filter(f => f.status !== 'deleted').map(f => f.path) : []
+        );
+
+        const binaryExtensions = new Set([
+            '.png', '.jpg', '.jpeg', '.gif', '.ico', '.bin', '.exe', '.dll', '.so', '.dylib',
+            '.zip', '.tar', '.gz', '.7z', '.rar', '.pdf', '.woff', '.woff2', '.ttf', '.eot',
+            '.mp3', '.mp4', '.avi', '.mov', '.dat', '.dict', '.pyc', '.class', '.wasm', '.pak'
+        ]);
+
+        const allResults: Array<{ path: string; size: number; mtime: number }> = [];
+
+        const scan = (dir: string) => {
+            try {
+                const entries = fs.readdirSync(dir, { withFileTypes: true });
+                for (const entry of entries) {
+                    const full = path.join(dir, entry.name);
+                    const rel = normalizePath(path.relative(this.workspaceRoot, full));
+
+                    if (this.isExcluded(rel) || entry.name.startsWith('.')) {
+                        continue;
+                    }
+
+                    if (entry.isDirectory()) {
+                        scan(full);
+                    } else if (entry.isFile()) {
+                        const ext = path.extname(entry.name).toLowerCase();
+                        if (binaryExtensions.has(ext)) {
+                            continue;
+                        }
+                        if (prefix && !rel.startsWith(prefix) && !rel.includes(prefix)) {
+                            continue;
+                        }
+                        if (!trackedSet.has(rel)) {
+                            try {
+                                const st = fs.statSync(full);
+                                if (st.size <= 5 * 1024 * 1024) {
+                                    allResults.push({ path: rel, size: st.size, mtime: Math.round(st.mtimeMs) });
+                                }
+                            } catch {}
+                        }
+                    }
+                }
+            } catch {}
+        };
+
+        scan(this.workspaceRoot);
+
+        const total = allResults.length;
+        const paginated = allResults.slice(offset, offset + limit);
+        const hasMore = offset + limit < total;
+
+        return {
+            total,
+            limit,
+            offset,
+            hasMore,
+            untracked: paginated
+        };
+    }
 }

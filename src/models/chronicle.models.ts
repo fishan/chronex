@@ -47,6 +47,12 @@ export const ITrackColors = [
 ];
 
 
+export interface IPinnedTrack {
+    trackId: string;
+    aliasName?: string;
+    createdAt: number;
+}
+
 export interface ITrack {
     /** Smart ID in the format `timestamp-random`. */
     id: string;
@@ -64,6 +70,8 @@ export interface ITrack {
     trackCommitId?: string;
     /** Color for visualization. */
     color?: string;
+    /** Whether this track is the head of the mainstream lineage. */
+    isMainstream?: boolean;
     /** Nested child tracks. */
     tracks: ITrack[];
     /** Checkpoints belonging to this track. */
@@ -85,6 +93,8 @@ export interface ITrack {
             x?: number;
         }
     };
+    /** Pinned tracks for Quick Access section in Explorer. */
+    quickAccess?: IPinnedTrack[];
 }
 
 export interface IHistoryEvent {
@@ -141,7 +151,12 @@ export class ChronicleTreeItem extends vscode.TreeItem {
         collapsibleState: vscode.TreeItemCollapsibleState,
         public readonly itemType:
             | 'placeholder'
+            | 'mainstream-info'
             | 'not-initialized'
+            | 'quick-access-folder'
+            | 'pinned-track'
+            | 'pinned-track-active'
+            | 'pinned-track-inactive'
             | 'track-main'
             | 'track-active'
             | 'track-inactive'
@@ -220,6 +235,7 @@ export interface IGarlandEvent {
     timestamp: number;
     type: 'checkpoint' | 'track';
     label: string;      // e.g., "Checkpoint: 'Initial Setup'" or "Branch: 'new-feature'"
+    name?: string;      // entity name
     entityId: string;   // Checkpoint ID or the child Track ID
 }
 
@@ -257,6 +273,9 @@ export interface IEpisodeFile {
     contentBefore?: string;
     previousFilePath?: string;
     lastModified?: number;
+    /** Файл в этом эпизоде не менялся: содержимое и сущности не дублируются,
+     *  карта берёт их из ближайшего предыдущего эпизода, где файл менялся. */
+    slim?: boolean;
 }
 
 export interface IWorkEpisode {
@@ -275,6 +294,8 @@ export interface IEvolutionMapNode {
     trackId: string;
     label: string;
     parentId?: string | null;
+    /** Цвет трека (ключ темы VS Code, напр. "charts.blue") — совпадает с цветом в проводнике Chronex. */
+    color?: string;
     data?: any;
     activityPeriods?: Array<{ startTime: number; endTime?: number }>;
 }
@@ -285,6 +306,26 @@ export interface IEpisodeMetadata {
     endTime: number;
     trackId: string;
     type?: 'delta' | 'keyframe' | 'virtual' | 'split';
+}
+
+/** Запись файла в манифесте карты: только путь и характер изменения, без текста и разбора. */
+export interface IEpisodeManifestFile {
+    filePath: string;
+    trackId: string;
+    changeType: 'added' | 'modified' | 'deleted' | 'renamed' | 'restored' | 'unchanged';
+    previousFilePath?: string;
+}
+
+/** Эпизод в манифесте: то, что нужно навигации, без содержимого. */
+export interface IEpisodeManifest {
+    /** Порядковый номер эпизода на карте (по времени начала). */
+    index: number;
+    /** Номер эпизода в индексе трека — по нему находится файл дельты. */
+    sourceEpisodeId: number;
+    trackId: string;
+    startTime: number;
+    endTime: number;
+    files: IEpisodeManifestFile[];
 }
 
 export interface ITrackEpisodesMetadata {

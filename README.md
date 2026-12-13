@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.0.1-blue.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/version-0.0.3-blue.svg" alt="Version" />
   <img src="https://img.shields.io/badge/license-Source_Available-orange.svg" alt="License" />
   <img src="https://img.shields.io/badge/platform-VS%20Code-007ACC.svg" alt="Platform" />
 </p>
@@ -43,41 +43,87 @@ You know the feeling. You wrote a perfect function three days ago, deleted it, a
 
 The standard File Explorer is dumb. It shows you the file system. **The Workshop** shows you your *mindset*.
 
-* **✨ Contextual Collections:** Forget folder structures. Group files by *feature*, *task*, or *idea*. Drag & drop files from anywhere into your personal "Workbench". Whether the files are in `/src`, `/tests`, or `/legacy` — in the Workshop, they sit side-by-side, exactly where you need them.
-* **🎨 Independent Coloring:** Paint your collections. Create a visual language for your workspace. These colors are separate from the file system — they are your personal markers for focus.
-* **📓 The Handy Notebook:** A built-in, glitch-free Markdown notebook right in your explorer. Don't switch windows to write down an idea, a snippet, or a Todo list. It's always there, instantly accessible, saving your thoughts before they vanish.
+* **✨ Contextual Workbenches:** Forget rigid folder structures. Group files by *feature*, *task*, or *idea*. Drag & drop files from anywhere into your personal Workbench. Whether the files live in `/src`, `/tests`, or `/legacy` — in the Workshop, they sit side-by-side, exactly where you need them.
+* **📊 Rich Workbench Telemetry:** Hover over any Workbench, Note, or File Link to see its creation timestamp, associated Track (`[main]`, `[feature/...]`), last modification time, file/note counts, and live checklist completion progress (`checked / total (%)`).
+* **🧹 Clean Up Files, Keep the Knowledge:** Since switching tracks reconstructs workspace files to that track's state, once a task is finished you can run **"Clear Workbench Files (Keep Notes)"** in one click — removing temporary file links from the workbench while preserving all architectural notes and checklists inside it.
+* **🎨 Independent Coloring:** Paint your collections (`Green`, `Blue`, `Purple`, `Orange`, `Red`, `Grey`) with optional color inheritance to nested items.
+* **📓 The Handy Notebook:** A built-in Markdown & interactive Checklist (`- [ ]` / `- [x]`) notebook right in your explorer. Write down ideas, code snippets, or task plans without switching windows.
 
-> **Native Integration:** Love the native VS Code explorer? Chronex can inject its superpowers directly into it with one click. Your colors and markers will sync, turning the standard grey list into a vibrant dashboard.
+> **Native Integration:** Love the native VS Code explorer? Chronex can inject its Workshop and Chronicle views directly into it with one click.
 
 ![Workshop Preview](media/screenshots/workshop.png)
 
 ---
 
-## 🧭 Pro Explorer: Navigation Evolved
+## 🧭 Pro Explorer: File Navigation Evolved
 
-We didn't just color the folders; we gave them intelligence.
+We didn't just replace the standard file tree — we gave every folder and file local intelligence stored cleanly in `.chronex`.
 
-* **🔍 Import Scanner:** Navigating complex dependencies is a nightmare. Chronex analyzes your active file and builds a **live tree of all imports**. Jump instantly to any related file without searching.
-* **Smart Sorting:** Files arrange themselves by relevance and activity. The code you are working on is always at the top.
-* **Visual Markers:** Highlight critical zones (e.g., `Core`, `API`, `Dangerous`). Navigate massive codebases visually, not by reading text labels.
+* **⇅ Independent Folder & File Sorting (`Toggle Folder Sort` / `Toggle File Sort`):** Every directory has its own independent sorting mode for **subfolders** and **files** — switch between **Alphabetical (By Name)** and **Activity (By Last Modified Time)** on a per-folder basis. Keep your active `/src` files sorted by recent activity at the very top while keeping `/docs` or `/configs` sorted alphabetically.
+* **🎨 Visual Color Zones & Inheritance (`Set Color`):** Highlight critical architectural folders (`Core`, `API`, `Experimental`, `Legacy`) in `Green`, `Blue`, `Purple`, `Orange`, `Red`, or `Grey`. Choose whether to color **only the folder itself** or **inherit the color across all nested subfolders and files**.
+* **⭐ Live Workshop Badges:** Files that belong to one or more Workshop Workbenches are automatically badged with `⭐` right in Pro Explorer, with a hover card listing every Workbench they belong to.
+* **🔗 Live Import Link Collector (`Collect Links`):** Right-click any source file and select **Collect Links**. Chronex parses `import`, `from`, `require`, `@import`, and `#include` statements and attaches a virtual `<filename>.` dependency folder directly underneath the file. Jump to any imported module in one click, or automatically resolve moved/renamed imports.
+* **📁 Dynamic Root Switching & Fast Scoped Search:** Temporarily re-root the Explorer into any deep sub-package (`Change Root Folder`) to eliminate visual noise, or filter the tree in real time with `Find in Chronicle Explorer`.
+
+![Pro Explorer Preview](media/screenshots/explorer.png)
 
 ---
 
-## 🧬 The Chronicle: Zero Data Loss
+## 🧬 The Chronicle: Zero Data Loss & Visual Time Travel
 
-Chronex solves the ultimate developer fear: **"I broke it, and I don't remember how to fix it."**
+Chronex solves the ultimate developer fear: **"I broke it, and I don't remember how to fix it."**  
+Every save is recorded as a compact delta in `.chronicles`, powering **four specialized visual laboratories**:
 
-### 🗺️ The Evolution Map
-This is not a flat Git log. It is a living **Graph of Your Project's Life**.
-* **Micro-Versioning:** Every save is a checkpoint. Every experiment is recorded.
-* **Intelligent Aggregation:** The system tracks methods and functions across different tracks. It knows where that logic went, even if you moved it.
-* **Activity Heatmaps:** See the pulse of your project. Know exactly where the hard work happened.
+### 1. 🗺️ The Evolution Map
+This is not a flat Git log. It is a living **Architectural Canvas of Your Project's Life** across work episodes and tracks.
+* **Episode-by-Episode Visual State:** Navigate along the vertical timeline of episodes and track branches. Files and code entities (functions, classes, methods, imports) are highlighted by what happened in that exact episode:
+  * 🟢 **Green (`added`):** Files and functions introduced in the selected episode.
+  * 🟠 **Orange (`modified`):** Files and functions edited in the selected episode, with built-in inline/side-by-side diffs (`contentBefore` ↔ `contentAfter`).
+  * 🟣 **Purple (`renamed`):** Renamed symbols tracked across episodes.
+* **Hierarchical Display Modes with Inheritance:** Configure how code is rendered globally, per folder, per file, or per element type (signatures only, full code, or changed code only), complete with visual checkmarks (`✓`) in every menu.
+* **Cross-Track Element Version Collector:** Right-click any function or class on the canvas to collect and compare **all historical versions of that single element** across every track in the project.
+* **Collapsible & Resizable Episode Details:** Click the episode details header in the navigator sidebar to collapse it downward into a compact status bar, keeping the metro-style branch map completely unobstructed even when an episode touches dozens of files. Drag the top edge of the details container to dynamically resize its height with persistent memory.
 
-### 🧪 Fearless Experimentation (Tracks)
-* **Parallel Realities:** Want to rewrite the entire core? Create a **Track**. It's a local sandbox. If it works, merge it. If it fails, switch back instantly. The failed attempt is saved forever — you might need those snippets later.
-* **Time Travel:** Switch tracks to instantly restore the project state to that exact second.
+![Evolution Map Preview](media/screenshots/evolution_map.png)
 
-![Timeline View](media/screenshots/timeline.png)
+---
+
+### 2. 🕸️ Structure of History (Project Graph)
+A bird's-eye interactive network graph of your entire repository's branching evolution.
+* **Tracks, Checkpoints & Branched Files:** Visualize how idea tracks fork from `main`, where checkpoints were pinned, and which files belong to each branch.
+* **★ Mainstream Lineage Path:** Clearly highlights the accepted **Mainstream** path (`main → ...`) from the root track to the current Mainstream tip, both on the graph nodes and in the interactive header bar.
+* **Direct Graph Context Menu:** Right-click any track or file node directly on the graph to switch tracks, open a track's timeline, clone/rename/archive a branch, or compare a historical file against your current workspace.
+
+![Structure of History Preview](media/screenshots/structure_of_history.png)
+
+---
+
+### 3. ⏱️ Track History (Track Timeline)
+Dive inside any single Track to inspect its chronological rhythm and activity sessions.
+* **Activity Heat-Bars & Idle Gap Compression:** Automatically compresses long idle breaks (e.g. overnight or weekend gaps) so active coding sessions sit side-by-side on an interactive 2D timeline.
+* **Interactive Time Ruler:** Drag the vertical time cursor to any moment in the track's life, inspect the exact state of files at the start or end of an activity block, or **branch a brand-new Track from any exact timestamp**.
+
+![Track History Preview](media/screenshots/track_history.png)
+
+---
+
+### 4. 📜 File History (File History & Diff Time-Machine)
+A dedicated Monaco-powered time machine for any individual file (in the current track or across its entire lineage).
+* **Commit & Change Stepping:** Step backward and forward through every micro-save and checkpoint, jumping directly from diff hunk to diff hunk.
+* **Arbitrary Two-Point Comparison:** Select any historical version (`Select for Compare`) and compare it side-by-side against any other commit or checkpoint on the timeline.
+* **Custom Syntax Highlighting & Instant Restore:** Includes custom syntax palettes (`Chronex`, `Monokai`, `VS Dark`, `VS Light`), one-click file export (`Save As`), and instant **Create Track from This Version**.
+
+![File History Preview](media/screenshots/file_history.png)
+
+---
+
+### 5. 🧪 Fearless Experimentation in Chronicle Explorer
+* **Parallel Realities (Tracks):** Want to test a risky refactoring? Create a **Track**. Switching tracks automatically reconstructs your workspace files to the exact state of that track.
+* **★ Mainstream Marker:** Mark the winning experimental branch as **Mainstream** (`Set as Mainstream`) right from the Chronicle Explorer context menu — no need to manually copy code back and forth between folders.
+* **📌 Quick Access (Root Shortcuts):** Deeply nested experimental tracks can be pinned directly to the root of the explorer as shortcuts (`Pin to Quick Access`). They mirror the underlying track with full subfolders (`Files`, `Checkpoints`), custom display aliases, and rich lineage tooltips without messy physical branch merges.
+* **🧰 Workshop Track Links:** Attach direct shortcuts to specific tracks into your Workshop workbenches for seamless cross-branch navigation while organizing research and tasks.
+
+![Chronicle Explorer View](media/screenshots/timeline.png)
 
 ---
 
@@ -87,7 +133,145 @@ Chronex features a proprietary **Patching Engine** designed for extreme efficien
 
 * **🚀 Compact Compression:** Our custom compressor generates the smallest possible patch files in the industry. Share entire project histories in kilobytes.
 * **Full Context Export:** Don't just send the final code; send the *journey*. Export a Track and send it to a colleague.
+* **🔄 Track Merge & Sync on Import:** When importing an exported `.chronex` track file where the track already exists in your workspace, choose **Merge (Update Track)**. Chronex calculates the full delta between the local state and the imported state (`generateDeltaBetweenStates`), merges the changes, updates your workspace, and records a synthetic merge episode in the track's evolution log.
+* **⚖️ Cross-Track & Workspace File Diffs:** Select any file via **Select for Compare** (`chronex.selectForCompare` / `chronex.trackfile.selectForCompare`) and compare it side-by-side with another file or version using **Compare with Selected**. Right-click any historical track file in Chronicle Explorer to run **Compare with Current Workspace** using native VS Code diff views.
 * **👨‍🏫 The "Replay" Mode:** Perfect for Education and Code Review. Teachers can import a student's track and **replay their thought process step-by-step**. Verify authentic work, see how the solution evolved, and grade the *logic*, not just the result.
+
+---
+
+## 🤖 Chronex for AI Agents (Model Context Protocol)
+
+As autonomous AI coding assistants (such as **Claude Code**, **Gemini Antigravity**, **Cursor**, **Roo-Code**, and **Cline**) become central to software development, **Chronex serves as the ultimate local safety net and experimentation workspace**.
+
+### 🌟 Why Chronex is the Ideal Companion for AI Agents
+
+* **🧪 Fearless Micro-Iterations without Git Clutter:** AI agents frequently test aggressive hypotheses and touch dozens of files. Standard Git branches are too heavy, risk dirty working trees, and create stash conflicts. Chronex provides instant, zero-overhead **Tracks** (idea sandboxes) where agents can experiment freely without touching Git branches.
+* **🔀 Instant Multi-Branch Explorations:** Prompt an agent to generate multiple alternative solutions (e.g. `ai/fast-fix` vs. `ai/clean-architecture`). The agent can spawn both tracks independently, allowing you to switch between them in one click.
+* **⏪ One-Shot Instant Rollback:** If an agent's code breaks unit tests or produces regressions, a single tool call (`chronex_switch_track` or checkpoint restore) reverts the workspace to an exact known good state in milliseconds.
+* **⭐ Dynamic Mainstream Lineage:** In the Chronicle Explorer, you can mark any track as the accepted **Mainstream** (`main → ...`). When the accepted direction of the project forks into an experimental branch, there is no need to manually copy files between branches — simply mark that track as Mainstream. Both the UI (Chronicle Explorer, Evolution Map, Structure of History) and AI agents automatically trace the full Mainstream path from root to tip.
+* **⚡ Token-Efficient Entity & Caller Search:** Instead of opening and reading hundreds of lines across whole files, agents can query functions, classes, and methods directly (`chronex_find_entity`), locate all functions that call a given symbol (`chronex_find_callers`), compare an entity's implementation across `mainstream`, `active`, or all tracks (`chronex_compare_entity_across_tracks`), and inspect every historical version of an element (`chronex_get_entity_history`).
+* **🏛️ Shared Workshop & Live Notes for Human-AI Collaboration:** Agents can create task **Workbenches** (`chronex_workshop_create_workbench`), populate them with the files under active work (`chronex_workshop_manage_files`), create, update and delete live Markdown notes and interactive checklists (`- [ ]` / `- [x]`) for the user (`chronex_workshop_create_note`, `chronex_workshop_create_or_update_note`, `chronex_workshop_delete_note`), and clean up file links from the workbench once work is finished while preserving the notes (`action: "clear_files"`).
+* **🤖 AI Mode — History Without Extra Calls:** Turn on AI mode and every change an agent writes to disk (console, scripts, any tool) lands in the Chronicle automatically, marked `ai`, without the "modified outside of VS Code" dialog. See [AI Mode](#-ai-mode-automatic-history-for-agent-edits) below.
+* **🗺️ Human-in-the-Loop Visual Evolution:** While the agent runs, you can watch changes evolve live in the **Evolution Map** and trace how functions migrate across the project over time.
+
+---
+
+### 🤖 AI Mode: Automatic History for Agent Edits
+
+Agents usually edit files from the console, not in the VS Code editor. Without AI mode Chronex sees such changes only when you open the file, and then asks what to do with them in a modal dialog. AI mode removes that step.
+
+**How to use it.** Start Chronicle tracking, then press the **robot button (Turn On AI Mode)** in the Chronicle panel toolbar. The same place turns it off. The state is stored in the workspace setting `chronex.aiMode.enabled`, so it survives a restart.
+
+**What it does while on:**
+* Watches the workspace on disk. 1.5 s after the last change (and at least every 10 s during continuous writes) it makes **one commit for all changed files**, marked `source: "ai"`.
+* Deleting a file or a folder is recorded as a deletion, so the file can be restored from history.
+* No "modified outside of VS Code" dialog: a changed file you open is committed silently.
+* **Your own editing works exactly as before.** Typing in the editor is still batched by the debounce / interval timers and manual save, and is not marked `ai`. Files saved by VS Code (including auto-save) are left to that normal flow. Files with unsaved editor changes are skipped by AI mode.
+* Track switches, reverts and restores made by Chronex itself are not mistaken for agent edits.
+
+**Filters (Settings → Chronex):**
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `chronex.aiMode.enabled` | `false` | AI mode on/off (the toolbar button sets it). |
+| `chronex.aiMode.exclude` | `_backup_deleted_*`, `_wip_*`, `_check`, `graphify-out`, `__pycache__`, `holo_data` | Glob patterns AI mode ignores, in addition to `chronex.exclude`. |
+| `chronex.aiMode.include` | `[]` | If not empty, only matching paths are watched (e.g. `src/**`). Empty = whole workspace. |
+| `chronex.aiMode.debounce` | `1500` | Milliseconds of quiet before the batch commit. |
+
+Binary files and files over 5 MB are skipped. A rename on disk is recorded as delete + create. Changes made while AI mode was off are not scanned; they are picked up on the next change or when the file is opened. `chronex_status` reports `aiModeActive`, so an agent can check whether it still needs `chronex_commit_changes`.
+
+---
+
+### 🔌 Connecting via Model Context Protocol (MCP)
+
+Chronex includes a built-in **Model Context Protocol (MCP)** server over standard I/O (`stdio`). It features a hybrid dual-layer engine:
+* **Live VS Code Bridge:** When VS Code is open, agent actions (creating tracks, switching branches, creating checkpoints, managing Workshop workbenches and notes) update workspace files, editor tabs, and UI graphs in real time.
+* **Headless Disk Fallback:** When VS Code is closed, the MCP server reads `.chronicles` and `.chronex` directly from disk so agents can inspect history, tracks, code entities, workbenches, and notes offline.
+
+#### One-Click Configuration
+Inside VS Code, open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and run:  
+**`Chronex: Copy MCP Server Config for AI Agents`**  
+This automatically copies the ready-to-use JSON configuration snippet to your clipboard.
+
+#### 1. Claude Code (CLI)
+Add Chronex to your Claude Code setup:
+```bash
+claude mcp add chronex -- node <path-to-chronex>/out/mcp/server.js --workspace <path-to-your-project>
+```
+
+#### 2. Gemini Antigravity / Cursor / Claude Desktop
+Add Chronex to your `mcp.json` or `claude_desktop_config.json`:
+```json
+{
+  "mcpServers": {
+    "chronex": {
+      "command": "node",
+      "args": [
+        "<path-to-chronex>/out/mcp/server.js",
+        "--workspace",
+        "${workspaceFolder}"
+      ]
+    }
+  }
+}
+```
+
+#### Available MCP Tools for Agents (31 Tools)
+
+##### 1. Tracks, Mainstream & History
+| Tool | Parameters | Description |
+|---|---|---|
+| `chronex_status` | *(none)* | Get active track, Mainstream track & lineage path (`main → ...`), workspace root, tracking summary, and whether AI mode is on (`aiModeActive`). |
+| `chronex_list_tracks` | *(none)* | List all tracks (idea branches) with hierarchy, status, `isMainstream`, `inMainstreamLineage`, and creation timestamps. |
+| `chronex_create_track` | `name` (required) | Create a new isolated track for an agent experiment or feature branch. |
+| `chronex_switch_track` | `trackId` (required) | Switch workspace files to an existing track (reconstructing file state for that track). |
+| `chronex_set_mainstream` | `trackId` (required) | Mark an existing track as the accepted Mainstream (by ID or name), updating the accepted project direction path (`main → ...`). |
+| `chronex_create_checkpoint` | `name` (required), `comment` | Save a milestone snapshot with a title and optional comment. |
+| `chronex_list_checkpoints` | *(none)* | List checkpoints across project tracks. |
+| `chronex_get_file_history` | `filePath` (or `path`) | Read granular commit deltas and historical versions for a file or the whole workspace. |
+| `chronex_get_recent_episodes` | `limit`, `offset`, `pathPrefix`, `scope` (`active`/`mainstream`/`track`/`all`), `trackId` | Get grouped editing episodes with added/modified/deleted files and element-level changes, supporting pagination and path filtering. |
+
+##### 2. Quick Access & Pinned Track Shortcuts
+| Tool | Parameters | Description |
+|---|---|---|
+| `chronex_pin_track` | `trackId` (required), `aliasName` | Pin a track to Quick Access (root shortcuts) for immediate one-click visibility and access from the root tree, without restructuring or merging physical track history. |
+| `chronex_unpin_track` | `trackId` (required) | Remove a pinned track shortcut from Quick Access. |
+| `chronex_list_pinned_tracks` | *(none)* | List all tracks currently pinned in Quick Access (root shortcuts). |
+
+##### 3. Code Entities & Cross-Track Intelligence (Token-Saving AST Search)
+| Tool | Parameters | Description |
+|---|---|---|
+| `chronex_find_entity` | `query` (required), `type`, `filePath`, `scope` (`active`/`mainstream`/`track`/`all`), `trackId`, `includeContent` | Fast search for functions, methods, classes, interfaces, or variables. Returns exact code bodies and line ranges without opening entire files. |
+| `chronex_find_callers` | `symbol` (required), `filePath`, `scope` (`active`/`mainstream`/`track`/`all`), `trackId`, `includeCallerContent` | Find all functions/methods that call or reference a target symbol, returning the caller function signature, call lines, or full caller body. |
+| `chronex_compare_entity_across_tracks` | `entityName` (required), `filePath`, `baseTrackId`, `targetTrackId` | Compare an entity (function/class) across tracks (defaults to Mainstream vs target or all), grouping identical implementations by normalized hash. |
+| `chronex_get_entity_history` | `filePath` (required), `entityName` (required), `occurrenceIndex` | Collect all historical versions of a code element across commits and tracks (equivalent to *"Show Element Versions"* in the Evolution Map). |
+| `chronex_read_track_file_or_entity` | `filePath` (required), `entityName`, `scope` (`mainstream`/`active`/`track`), `trackId` | Read a file or a specific function/class from any track without switching workspace files on disk. |
+
+##### 4. Workshop & Notes (Human-AI Collaboration)
+| Tool | Parameters | Description |
+|---|---|---|
+| `chronex_workshop_list` | *(none)* | List all Workbenches, attached project files, creation/track metadata, and Markdown notes with checklist progress (`checked / total`). |
+| `chronex_workshop_create_workbench` | `name` (required), `parentWorkbenchId`, `description`, `color`, `trackId`, `filePaths` | Create a new Workbench in the Workshop (optionally at root or nested, recording the track and attaching project files). |
+| `chronex_workshop_manage_files` | `action` (`add`/`remove`/`set`/`clear_files`) (required), `workbenchId`, `workbenchName`, `filePaths` | Add, remove, replace (`set`), or clear (`clear_files`) project file links in a Workbench while keeping all notes inside intact. |
+| `chronex_workshop_create_note` | `title` (required), `content`, `workbenchId`, `workbenchName` | Create a **new** Markdown note (always new, even if a note with the same title exists) at the Workshop root or in a Workbench. Returns its `noteId`. |
+| `chronex_workshop_create_or_update_note` | `title`, `noteId`, `workbenchId`, `workbenchName`, `content`, `mode` (`replace`/`append`/`toggle_checklist`), `checklistItemText`, `checked` | Create or update a Markdown note inside a Workbench (`replace`, `append`, or `toggle_checklist` to check/uncheck `- [ ]` task items). |
+| `chronex_workshop_read_note` | `noteId`, `title`, `workbenchId` | Read the full Markdown content and parsed checklist items of any Workshop note. |
+| `chronex_workshop_delete_note` | `noteId` or `title`, `workbenchId` | Delete a note: removes it from its Workbench and moves its `.md` file to the system trash. By title it deletes only when exactly one note matches; otherwise the error lists the matching IDs. |
+
+##### 5. File Tracking & Workspace Discovery
+| Tool | Parameters | Description |
+|---|---|---|
+| `chronex_list_untracked` | `limit`, `offset`, `pathPrefix` | Find modified or newly created files in the workspace that are currently untracked by Chronex, with pagination and path prefix filtering. |
+| `chronex_create_file` | `path` (required), `content` (required) | Create a new file in the workspace and immediately place it under Chronex tracking and versioning. |
+| `chronex_track_files` | `paths` (required) | Explicitly bring existing untracked workspace files under Chronex tracking. Automatically reconstructs baseline from parent lineage or main if present. |
+| `chronex_untrack` | `paths` (required) | Remove files from Chronex active track monitoring without deleting them from the filesystem. |
+
+##### 6. AI Agent Editing & Atomic Commits
+| Tool | Parameters | Description |
+|---|---|---|
+| `chronex_commit_changes` | `paths`, `message`, `source` (`ai`/`human`) | Immediately reads modified tracked files from disk and creates an atomic Chronex commit without debounce delay or UI modal prompts. Recommended after AI agents finish file edits when [AI mode](#-ai-mode-automatic-history-for-agent-edits) is off (with AI mode on, commits happen automatically). |
+| `chronex_begin_external_edit` | `paths` | Activates external edit mode to suppress VS Code modal dialogs ("file modified outside VS Code") while an AI agent edits files via console or scripts. Auto-expires after 30 minutes. |
+| `chronex_end_external_edit` | *(none)* | Deactivates external edit mode and automatically creates a commit for all modified tracked files. |
 
 ---
 
@@ -141,14 +325,15 @@ For full details, credits, and license texts, please refer to [THIRD_PARTY_NOTIC
 
 1.  Install **Chronex** from the VS Code Marketplace.
 2.  Click the **Chronex** icon in the Activity Bar.
-3.  **Just write code.** Chronex will catch you if you fall.
+3.  **Start tracking.** Chronex will start watching and recording the history of changes.
+4.  **Just write code.** Chronex will catch you if you fall.
 
 ---
 
 ## 🤝 Feedback & Support
 
 * **Contact:** chronexplorer@gmail.com
-* **Issues:** Report on [GitHub](https://github.com/your-username/chronex/issues).
+* **Issues:** Report on [GitHub](https://github.com/fishan/chronex/issues).
 
 <p align="center">
   Made with ❤️ by Aleks Fishan

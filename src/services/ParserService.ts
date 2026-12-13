@@ -71,7 +71,7 @@ export class ParserService {
             "functions": {
                 "displayName": "Functions & Methods",
                 "rules": [
-                    { "id": "js-function-keyword", "regex": "^\\s*(async\\s+)?function\\s*\\*?\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*\\(", "labelCaptureGroup": 2 },
+                    { "id": "js-function-keyword", "regex": "^\\s*(?:export\\s+)?(?:default\\s+)?(async\\s+)?function\\s*\\*?\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*\\(", "labelCaptureGroup": 2 },
                     { "id": "js-arrow-function-const", "regex": "^\\s*(?:export\\s+)?(?:const|let|var)\\s+([a-zA-Z_$][a-zA-Z0-9_$]+)\\s*=\\s*(?:async)?\\s*\\(.*\\)\\s*=>", "labelCaptureGroup": 1 },
                     { "id": "js-class-method", "regex": "^\\s*(?:public\\s+|private\\s+|protected\\s+)?(?:static\\s+|get\\s+|set\\s+)?(async\\s+)?\\*?\\s*([a-zA-Z_$][a-zA-Z0-9_$]+)\\s*\\(.*\\)\\s*\\{?", "labelCaptureGroup": 2 },
                     { "id": "python-def", "regex": "^\\s*(async\\s+)?def\\s+([a-zA-Z_][a-zA-Z0-9_]+)\\s*\\(", "labelCaptureGroup": 2 },

@@ -16,7 +16,7 @@ import { CdiffService } from '@fishan/cdiff';
 import { ChronicleService } from './ChronicleService';
 import { HistoryService } from './HistoryService';
 import { getLanguageFromFile } from '../webview/utils';
-import { ITrack, ICheckpoint, ITrackFile, ITrackColors, TCommitTuple, TChangeTuple, IOperation, IGarlandEvent, IHistoryEvent } from '../models/chronicle.models';
+import { ITrack, ICheckpoint, ITrackFile, ITrackColors, TCommitTuple, TChangeTuple, IOperation, IGarlandEvent, IHistoryEvent, IPinnedTrack } from '../models/chronicle.models';
 
 export class TrackService {
     [x: string]: any;
@@ -70,6 +70,9 @@ export class TrackService {
                     this.rootTrack = JSON.parse(rawData);
                     const activeTrack = this.findTrackByStatus(this.rootTrack, 'active');
                     this.activeTrackId = activeTrack ? activeTrack.id : null;
+                    if (this.rootTrack && !this.getAllTracksAsFlatList().some(t => t.isMainstream && t.status !== 'archived')) {
+                        this.rootTrack.isMainstream = true;
+                    }
                 } else {
                     this.rootTrack = null;
                     this.activeTrackId = null;
@@ -93,6 +96,7 @@ export class TrackService {
             name: 'main',
             createdAt: now,
             color: ITrackColors[0],
+            isMainstream: true,
             status: 'active',
             type: 'standard',
             tracks: [],
@@ -252,6 +256,19 @@ export class TrackService {
         }
         this.addHistoryEvent(track, 'file_delete', { path: normalizedFilePath });
         this.saveIndex();
+    }
+
+    public untrackFile(trackId: string, filePath: string): boolean {
+        const track = this.findTrackById(this.rootTrack, trackId);
+        if (!track || !track.files) { return false; }
+        const normalizedFilePath = normalizePath(filePath);
+        const idx = track.files.findIndex(f => normalizePath(f.path) === normalizedFilePath);
+        if (idx !== -1) {
+            track.files.splice(idx, 1);
+            this.saveIndex();
+            return true;
+        }
+        return false;
     }
 
     public findTrackById(node: ITrack | null, trackId: string): ITrack | null {
@@ -576,7 +593,7 @@ export class TrackService {
             this.saveIndex();
             vscode.commands.executeCommand('setContext', 'chronex.activeTrackId', this.activeTrackId);
             this.chronicleService.clearFileStateCache();
-            vscode.window.showInformationMessage(`Switched to track: ${targetTrack.name}`);
+            vscode.window.showInformationMessage(vscode.l10n.t('Switched to track: {0}', targetTrack.name));
 
         } catch (error: any) {
             vscode.window.showErrorMessage(`Failed to switch tracks: ${error.message}`);
@@ -729,17 +746,17 @@ export class TrackService {
         return count;
     }
 
-    public async createTrack(focusedFileUri?: vscode.Uri): Promise<void> {
-        if (!this.tracksDir) { return; }
+    public async createTrack(focusedFileUri?: vscode.Uri, customTrackName?: string): Promise<ITrack | null> {
+        if (!this.tracksDir) { return null; }
         const currentActiveId = this.getActiveTrackId();
         if (!currentActiveId) {
             vscode.window.showErrorMessage('Cannot start a new track: No track is currently active.');
-            return;
+            return null;
         }
         const parentTrack = this.findTrackById(this.rootTrack, currentActiveId);
         if (!parentTrack) {
             vscode.window.showErrorMessage('Error: Could not find the active parent track.');
-            return;
+            return null;
         }
 
         // console.log("parentTrack.id", parentTrack.id);
@@ -764,7 +781,7 @@ export class TrackService {
         if (parentCommits.length === 0) {
             console.error(`[CHRONEX DEBUG | createTrack] ==> CRITICAL: No commits found for parent track. Aborting track creation.`);
             vscode.window.showErrorMessage('Cannot track: Parent track has no history yet. Make a change and save a file first.');
-            return;
+            return null;
         }
         parentCommits.sort((a, b) => b[0] - a[0]);
         const latestCommit = parentCommits[0];
@@ -779,11 +796,11 @@ export class TrackService {
         }
         // console.log(`[CHRONEX DEBUG | createTrack] ==> Calculated parentCommitId for new track: ${parentCommitId}`);
 
-        const newTrackName = await vscode.window.showInputBox({
+        const newTrackName = customTrackName || await vscode.window.showInputBox({
             prompt: `Enter a name for the new track (tracking from '${parentTrack.name}')`,
             value: 'New-Feature',
         });
-        if (!newTrackName) { return; }
+        if (!newTrackName) { return null; }
 
         await new Promise(resolve => setTimeout(resolve, 1000));
 
@@ -830,7 +847,8 @@ export class TrackService {
             }
         }
         this.saveIndex();
-        vscode.window.showInformationMessage(`Track '${newTrackName}' created and is now active.`);
+        vscode.window.showInformationMessage(vscode.l10n.t("Track '{0}' created and is now active.", newTrackName));
+        return newTrack;
     }
 
     public async createTrackFromHistory(parentTrackId: string, commitId: string, relativePath?: string): Promise<void> {
@@ -1020,29 +1038,29 @@ export class TrackService {
     }
 
 
-    public async createCheckpoint(): Promise<void> {
-        if (!this.attachmentsDir) { return; }
+    public async createCheckpoint(customName?: string, customComment?: string): Promise<ICheckpoint | null> {
+        if (!this.attachmentsDir) { return null; }
         if (!this.activeTrackId) {
             vscode.window.showErrorMessage("Cannot create checkpoint: No track is currently active.");
-            return;
+            return null;
         }
 
         const activeTrack = this.findTrackById(this.rootTrack, this.activeTrackId);
         if (!activeTrack) {
             vscode.window.showErrorMessage("Error: Could not find the active track data.");
-            return;
+            return null;
         }
 
         const latestCommitId = this.chronicleService.getLatestCommitId(activeTrack.id);
         if (!latestCommitId) {
             vscode.window.showErrorMessage("Cannot create checkpoint: The active track has no history yet.");
-            return;
+            return null;
         }
 
-        const name = await vscode.window.showInputBox({ prompt: `Enter a name for the checkpoint in track '${activeTrack.name}'` });
-        if (!name) { return; }
+        const name = customName || await vscode.window.showInputBox({ prompt: `Enter a name for the checkpoint in track '${activeTrack.name}'` });
+        if (!name) { return null; }
 
-        const comment = await vscode.window.showInputBox({ prompt: "Enter a comment (optional)" });
+        const comment = customComment !== undefined ? customComment : (await vscode.window.showInputBox({ prompt: "Enter a comment (optional)" }) || "");
 
         const newCheckpoint: ICheckpoint = {
             id: `${Date.now()}-${randomUUID().substring(0, 6)}`,
@@ -1054,11 +1072,12 @@ export class TrackService {
             attachments: []
         };
 
-        const attachFiles = await vscode.window.showQuickPick(["Yes", "No"], {
-            title: "Attach files to this checkpoint?"
-        });
+        if (!customName) {
+            const attachFiles = await vscode.window.showQuickPick(["Yes", "No"], {
+                title: "Attach files to this checkpoint?"
+            });
 
-        if (attachFiles === "Yes") {
+            if (attachFiles === "Yes") {
             const uris = await vscode.window.showOpenDialog({ canSelectMany: true, title: "Select files to attach" });
             if (uris) {
                 const checkpointAttachmentsDir = path.join(this.attachmentsDir, newCheckpoint.id);
@@ -1076,10 +1095,13 @@ export class TrackService {
             }
         }
 
+        }
+
         activeTrack.checkpoints.push(newCheckpoint);
         activeTrack.checkpoints.sort((a, b) => b.createdAt - a.createdAt);
         this.saveIndex();
-        vscode.window.showInformationMessage(`Checkpoint '${name}' created in track '${activeTrack.name}'.`);
+        vscode.window.showInformationMessage(vscode.l10n.t("Checkpoint '{0}' created in track '{1}'.", name, activeTrack.name));
+        return newCheckpoint;
     }
 
     public async renameCheckpoint(checkpointId: string): Promise<void> {
@@ -1187,11 +1209,25 @@ export class TrackService {
         }
 
         track.status = 'archived';
+        if (track.isMainstream) {
+            track.isMainstream = false;
+            const parent = track.parentId ? this.findTrackById(this.rootTrack, track.parentId) : this.rootTrack;
+            if (parent) {
+                parent.isMainstream = true;
+            }
+        }
 
         if (archiveChoice === 'all-children') {
             children.forEach(child => {
                 this.addHistoryEvent(child, 'track_archive');
                 child.status = 'archived';
+                if (child.isMainstream) {
+                    child.isMainstream = false;
+                    const parent = track.parentId ? this.findTrackById(this.rootTrack, track.parentId) : this.rootTrack;
+                    if (parent) {
+                        parent.isMainstream = true;
+                    }
+                }
             });
         }
 
@@ -1473,6 +1509,58 @@ export class TrackService {
         return lineage.map(track => track.id);
     }
 
+    public getMainstreamTrackId(): string | null {
+        if (!this.rootTrack) {
+            return null;
+        }
+        const allTracks = this.getAllTracksAsFlatList();
+        const explicitMainstream = allTracks.find(t => t.isMainstream && t.status !== 'archived');
+        return explicitMainstream ? explicitMainstream.id : this.rootTrack.id;
+    }
+
+    public getMainstreamTrack(): ITrack | null {
+        const mainstreamId = this.getMainstreamTrackId();
+        if (!mainstreamId) {
+            return null;
+        }
+        return this.findTrackById(this.rootTrack, mainstreamId);
+    }
+
+    public getMainstreamLineage(): ITrack[] {
+        const mainstreamId = this.getMainstreamTrackId();
+        if (!mainstreamId) {
+            return [];
+        }
+        return this.getTrackLineage(mainstreamId);
+    }
+
+    public getMainstreamLineageIds(): string[] {
+        return this.getMainstreamLineage().map(track => track.id);
+    }
+
+    public setMainstreamTrack(trackId: string): boolean {
+        if (!this.rootTrack) {
+            return false;
+        }
+        const target = this.findTrackById(this.rootTrack, trackId);
+        if (!target || target.status === 'archived') {
+            return false;
+        }
+        const allTracks = this.getAllTracksAsFlatList();
+        for (const t of allTracks) {
+            t.isMainstream = false;
+        }
+        target.isMainstream = true;
+        this.saveIndex();
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+        vscode.window.showInformationMessage(
+            isRu
+                ? `Трек '${target.name}' назначен основным потоком (Mainstream).`
+                : vscode.l10n.t("Track '{0}' is now set as Mainstream.", target.name)
+        );
+        return true;
+    }
+
     public saveTrackHorizontalPosition(trackId: string, x: number): void {
         if (!this.indexPath) { return; }
         const track = this.findTrackById(this.rootTrack, trackId);
@@ -1545,6 +1633,7 @@ export class TrackService {
                         timestamp: child.createdAt,
                         type: 'track',
                         label: `Track Created: '${child.name}'`,
+                        name: child.name,
                         entityId: child.id
                     });
                 }
@@ -1558,6 +1647,7 @@ export class TrackService {
                         timestamp: checkpoint.createdAt,
                         type: 'checkpoint',
                         label: `Checkpoint: '${checkpoint.name}'`,
+                        name: checkpoint.name,
                         entityId: checkpoint.id
                     });
                 }
@@ -1565,6 +1655,78 @@ export class TrackService {
         }
         return events.sort((a, b) => a.timestamp - b.timestamp);
     }
+
+    public getQuickAccessTracks(): IPinnedTrack[] {
+        if (!this.rootTrack) {
+            return [];
+        }
+        if (!Array.isArray(this.rootTrack.quickAccess)) {
+            this.rootTrack.quickAccess = [];
+        }
+        return this.rootTrack.quickAccess.filter(p => {
+            const track = this.findTrackById(this.rootTrack, p.trackId);
+            return track && track.status !== 'archived';
+        });
+    }
+
+    public pinTrack(trackId: string, aliasName?: string): boolean {
+        if (!this.rootTrack) {
+            return false;
+        }
+        const target = this.findTrackById(this.rootTrack, trackId);
+        if (!target || target.status === 'archived') {
+            return false;
+        }
+        if (!Array.isArray(this.rootTrack.quickAccess)) {
+            this.rootTrack.quickAccess = [];
+        }
+        const existing = this.rootTrack.quickAccess.find(p => p.trackId === trackId);
+        if (existing) {
+            if (aliasName) {
+                existing.aliasName = aliasName.trim();
+            }
+            this.saveIndex();
+            return true;
+        }
+        this.rootTrack.quickAccess.push({
+            trackId,
+            aliasName: aliasName ? aliasName.trim() : undefined,
+            createdAt: Date.now()
+        });
+        this.saveIndex();
+        return true;
+    }
+
+    public unpinTrack(trackId: string): boolean {
+        if (!this.rootTrack || !Array.isArray(this.rootTrack.quickAccess)) {
+            return false;
+        }
+        const index = this.rootTrack.quickAccess.findIndex(p => p.trackId === trackId);
+        if (index === -1) {
+            return false;
+        }
+        this.rootTrack.quickAccess.splice(index, 1);
+        this.saveIndex();
+        return true;
+    }
+
+    public renamePinnedTrack(trackId: string, aliasName: string): boolean {
+        if (!this.rootTrack || !Array.isArray(this.rootTrack.quickAccess)) {
+            return false;
+        }
+        const item = this.rootTrack.quickAccess.find(p => p.trackId === trackId);
+        if (!item) {
+            return false;
+        }
+        item.aliasName = aliasName.trim();
+        this.saveIndex();
+        return true;
+    }
+
+    public isPinnedTrack(trackId: string): boolean {
+        if (!this.rootTrack || !Array.isArray(this.rootTrack.quickAccess)) {
+            return false;
+        }
+        return this.rootTrack.quickAccess.some(p => p.trackId === trackId);
+    }
 }
-
-

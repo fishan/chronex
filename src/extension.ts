@@ -29,6 +29,7 @@ import { WebViewProvider } from './webview/WebViewProvider';
 import { ParserService } from './services/ParserService';
 import { IndexingService } from './services/IndexingService';
 import { TransferService } from './services/TransferService';
+import { McpBridgeService } from './mcp/bridge';
 
 export function activate(context: vscode.ExtensionContext) {
     // console.log('[Chronicle Explorer] Activating extension...');
@@ -68,9 +69,9 @@ export function initializeExtension(context: vscode.ExtensionContext) {
         historyService.setDependencies(chronicleService, trackService, indexingService, parserService);
         trackService.setDependencies(chronicleService);
         notesFileSystemProvider.setNotesEditorProvider(notesEditorViewProvider);
-        // console.log('[Chronicle Explorer] Services wired.');
 
         const workshopProvider = new WorkshopProvider();
+        workshopProvider.setTrackService(trackService);
         const openEditorsProvider = new OpenEditorsProvider();
         const chroniclesProvider = new ChroniclesProvider(
             chronicleService,
@@ -80,6 +81,23 @@ export function initializeExtension(context: vscode.ExtensionContext) {
         const chronexFileExplorerProvider = new ChronexFileExplorerProvider(chronicleService, trackService, workshopProvider);
         workshopProvider.setChronexExplorerProvider(chronexFileExplorerProvider);
         const readOnlyProvider = new ReadOnlyContentProvider(historyService);
+
+        const workspaceRoot = vscode.workspace.workspaceFolders![0].uri.fsPath;
+        const chroniclesDir = chronicleService.chroniclesDir || path.join(workspaceRoot, '.chronicles');
+        const mcpBridge = new McpBridgeService(
+            workspaceRoot,
+            chroniclesDir,
+            trackService,
+            historyService,
+            chronicleService,
+            parserService,
+            indexingService,
+            workshopProvider,
+            notesEditorViewProvider
+        );
+        mcpBridge.start();
+        context.subscriptions.push({ dispose: () => mcpBridge.stop() });
+
         // console.log('[Chronicle Explorer] Providers initialized.');
 
         const statusBarItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
@@ -324,7 +342,7 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                     if (activeTrack.id === rootTrack.id) { type = 'track-main'; }
                     else { type = 'track-active'; }
 
-                    const trackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', path: `/${activeTrack.id}` });
+                    const trackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', authority: activeTrack.id, path: `/${activeTrack.name}` });
 
                     const itemToReveal = new ChronicleTreeItem(
                         activeTrack.name,
@@ -408,112 +426,126 @@ export function initializeExtension(context: vscode.ExtensionContext) {
 
 
         context.subscriptions.push(vscode.commands.registerCommand('chronex.openSettings', async () => {
+            const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
             const config = vscode.workspace.getConfiguration('chronex');
             const currentDebounce = config.get('commitDebounceTime');
             const currentEpisode = config.get('episodeEndDelay');
-            const currentStorage = config.get('storagePath') || 'Default (Project Folder)';
-            const showWorkshop = config.get('showWorkshopInNativeExplorer') ? 'Visible' : 'Hidden';
-            const showChronicle = config.get('showChronicleInNativeExplorer') ? 'Visible' : 'Hidden';
+            const currentStorage = config.get('storagePath') || (isRu ? 'По умолчанию (корень проекта)' : 'Default (Project Folder)');
+            const showWorkshop = config.get('showWorkshopInNativeExplorer') ? (isRu ? 'Виден' : 'Visible') : (isRu ? 'Скрыт' : 'Hidden');
+            const showChronicle = config.get('showChronicleInNativeExplorer') ? (isRu ? 'Виден' : 'Visible') : (isRu ? 'Скрыт' : 'Hidden');
 
-            const items: vscode.QuickPickItem[] = [
-                { label: '--- Tracking Parameters ---', kind: vscode.QuickPickItemKind.Separator },
+            type SettingsItem = vscode.QuickPickItem & { actionId?: string };
+            const items: SettingsItem[] = [
+                { label: isRu ? '--- Параметры отслеживания ---' : '--- Tracking Parameters ---', kind: vscode.QuickPickItemKind.Separator },
                 {
-                    label: '$(watch) Commit Debounce Time',
+                    actionId: 'debounce',
+                    label: isRu ? '$(watch) Задержка коммита (Commit Debounce)' : '$(watch) Commit Debounce Time',
                     description: `${currentDebounce}ms`,
-                    detail: 'Delay after typing before a history version is saved.',
+                    detail: isRu ? 'Задержка после сохранения файла перед записью версии в историю.' : 'Delay after typing before a history version is saved.',
                     alwaysShow: true
                 },
                 {
-                    label: '$(history) Episode Delay',
+                    actionId: 'episode',
+                    label: isRu ? '$(history) Задержка завершения эпизода' : '$(history) Episode Delay',
                     description: `${currentEpisode}ms`,
-                    detail: 'Time of inactivity to group commits into a new episode.',
+                    detail: isRu ? 'Время неактивности для группировки коммитов в новый эпизод.' : 'Time of inactivity to group commits into a new episode.',
                     alwaysShow: true
                 },
                 {
-                    label: '$(exclude) Exclude Patterns',
-                    description: 'Configure ignored files/folders',
-                    detail: 'Glob patterns (e.g. **/node_modules/**)',
+                    actionId: 'exclude',
+                    label: isRu ? '$(exclude) Шаблоны исключений' : '$(exclude) Exclude Patterns',
+                    description: isRu ? 'Настроить игнорируемые файлы и папки' : 'Configure ignored files/folders',
+                    detail: isRu ? 'Glob-шаблоны (например, **/node_modules/**)' : 'Glob patterns (e.g. **/node_modules/**)',
                     alwaysShow: true
                 },
                 {
-                    label: '$(database) Storage Location',
+                    actionId: 'storage',
+                    label: isRu ? '$(database) Папка хранения истории' : '$(database) Storage Location',
                     description: String(currentStorage),
-                    detail: 'Where history data is stored. Click to verify or move.',
+                    detail: isRu ? 'Где хранятся данные истории. Нажмите для проверки или переноса.' : 'Where history data is stored. Click to verify or move.',
                     alwaysShow: true
                 },
 
-                { label: '--- Native Explorer Integration ---', kind: vscode.QuickPickItemKind.Separator },
+                { label: isRu ? '--- Интеграция со стандартным проводником ---' : '--- Native Explorer Integration ---', kind: vscode.QuickPickItemKind.Separator },
                 {
-                    label: '$(tools) Workshop View',
+                    actionId: 'workshopView',
+                    label: isRu ? '$(tools) Панель Мастерской (Workshop)' : '$(tools) Workshop View',
                     description: showWorkshop,
-                    detail: 'Toggle Workshop visibility in VS Code Explorer',
+                    detail: isRu ? 'Показать/скрыть Мастерскую в стандартном проводнике VS Code' : 'Toggle Workshop visibility in VS Code Explorer',
                     alwaysShow: true
                 },
                 {
-                    label: '$(history) Chronicle View',
+                    actionId: 'chronicleView',
+                    label: isRu ? '$(history) Панель Хроники (Chronicle)' : '$(history) Chronicle View',
                     description: showChronicle,
-                    detail: 'Toggle Chronicle visibility in VS Code Explorer',
+                    detail: isRu ? 'Показать/скрыть Хронику в стандартном проводнике VS Code' : 'Toggle Chronicle visibility in VS Code Explorer',
                     alwaysShow: true
                 },
 
-                { label: '--- Danger Zone ---', kind: vscode.QuickPickItemKind.Separator },
+                { label: isRu ? '--- Опасная зона ---' : '--- Danger Zone ---', kind: vscode.QuickPickItemKind.Separator },
                 {
-                    label: '$(trash) Reset Chronicle',
-                    description: 'Reset settings and/or delete history',
-                    detail: 'Completely reset Chronicle state for this workspace.',
+                    actionId: 'reset',
+                    label: isRu ? '$(trash) Сбросить Хронику' : '$(trash) Reset Chronicle',
+                    description: isRu ? 'Сбросить настройки и/или удалить историю' : 'Reset settings and/or delete history',
+                    detail: isRu ? 'Полный сброс состояния Хроники для этой рабочей области.' : 'Completely reset Chronicle state for this workspace.',
                     alwaysShow: true
                 },
 
-                { label: '--- System ---', kind: vscode.QuickPickItemKind.Separator },
+                { label: isRu ? '--- Система ---' : '--- System ---', kind: vscode.QuickPickItemKind.Separator },
                 {
-                    label: '$(settings-gear) Open All Settings',
-                    description: 'Open VS Code Settings UI',
+                    actionId: 'allSettings',
+                    label: isRu ? '$(settings-gear) Открыть все настройки' : '$(settings-gear) Open All Settings',
+                    description: isRu ? 'Открыть интерфейс настроек VS Code' : 'Open VS Code Settings UI',
                     alwaysShow: true
                 }
             ];
 
             const choice = await vscode.window.showQuickPick(items, {
-                placeHolder: 'Chronicle Explorer Settings'
+                placeHolder: isRu ? 'Настройки Chronex' : 'Chronicle Explorer Settings'
             });
 
-            if (!choice) { return; }
+            if (!choice || !choice.actionId) { return; }
 
-            if (choice.label.includes('Commit Debounce')) {
+            if (choice.actionId === 'debounce') {
                 const val = await vscode.window.showInputBox({
                     value: String(currentDebounce),
-                    prompt: 'Enter debounce time in milliseconds (e.g., 5000)'
+                    prompt: isRu ? 'Введите задержку коммита в миллисекундах (например, 5000)' : 'Enter debounce time in milliseconds (e.g., 5000)'
                 });
                 if (val) { config.update('commitDebounceTime', parseInt(val), vscode.ConfigurationTarget.Global); }
             }
-            else if (choice.label.includes('Episode Delay')) {
+            else if (choice.actionId === 'episode') {
                 const val = await vscode.window.showInputBox({
                     value: String(currentEpisode),
-                    prompt: 'Enter episode delay in milliseconds (e.g., 300000 for 5 min)'
+                    prompt: isRu ? 'Введите задержку эпизода в миллисекундах (например, 300000 для 5 мин)' : 'Enter episode delay in milliseconds (e.g., 300000 for 5 min)'
                 });
                 if (val) { config.update('episodeEndDelay', parseInt(val), vscode.ConfigurationTarget.Global); }
             }
-            else if (choice.label.includes('Exclude Patterns')) {
+            else if (choice.actionId === 'exclude') {
                 const currentExcludes = config.get<string[]>('exclude', []);
                 const val = await vscode.window.showInputBox({
                     value: currentExcludes.join(', '),
-                    prompt: 'Comma-separated patterns (e.g. **/dist/**, **/*.log)'
+                    prompt: isRu ? 'Шаблоны через запятую (например: **/dist/**, **/*.log)' : 'Comma-separated patterns (e.g. **/dist/**, **/*.log)'
                 });
                 if (val !== undefined) {
                     const arr = val.split(',').map(s => s.trim()).filter(Boolean);
                     config.update('exclude', arr, vscode.ConfigurationTarget.Workspace);
                 }
             }
-            else if (choice.label.includes('Storage Location')) {
-                const warningMessage = 'Changing the storage location will switch the history context. Your existing history will remain in the old folder but will not be visible in the new location.\n\nRecommendation: Export important tracks before changing location if you need to migrate them.';
+            else if (choice.actionId === 'storage') {
+                const changeBtn = isRu ? 'Изменить расположение' : 'Change Location';
+                const cancelBtn = isRu ? 'Отмена' : 'Cancel';
+                const warningMessage = isRu
+                    ? 'Изменение папки хранения переключит контекст истории. Существующая история останется в старой папке, но не будет видна в новом месте.\n\nРекомендация: экспортируйте важные треки перед сменой расположения.'
+                    : 'Changing the storage location will switch the history context. Your existing history will remain in the old folder but will not be visible in the new location.\n\nRecommendation: Export important tracks before changing location if you need to migrate them.';
 
                 const action = await vscode.window.showWarningMessage(
                     warningMessage,
                     { modal: true },
-                    'Change Location',
-                    'Cancel'
+                    changeBtn,
+                    cancelBtn
                 );
 
-                if (action !== 'Change Location') {
+                if (action !== changeBtn) {
                     return;
                 }
 
@@ -524,32 +556,38 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                 const success = await chronicleService.runStorageSetupWizard();
 
                 if (success) {
+                    const yesBtn = isRu ? 'Да' : 'Yes';
+                    const noBtn = isRu ? 'Нет' : 'No';
                     const startNow = await vscode.window.showInformationMessage(
-                        'Storage location updated. Start tracking in the new location?',
-                        'Yes', 'No'
+                        isRu ? 'Расположение хранилища обновлено. Запустить отслеживание в новом месте?' : 'Storage location updated. Start tracking in the new location?',
+                        yesBtn, noBtn
                     );
 
-                    if (startNow === 'Yes') {
+                    if (startNow === yesBtn) {
                         await vscode.commands.executeCommand('chronex.chronicle.startTracking');
                     } else {
                         chroniclesProvider.refresh();
                     }
                 }
             }
-            else if (choice.label.includes('Workshop View')) {
+            else if (choice.actionId === 'workshopView') {
                 const current = config.get('showWorkshopInNativeExplorer');
                 config.update('showWorkshopInNativeExplorer', !current, vscode.ConfigurationTarget.Global);
             }
-            else if (choice.label.includes('Chronicle View')) {
+            else if (choice.actionId === 'chronicleView') {
                 const current = config.get('showChronicleInNativeExplorer');
                 config.update('showChronicleInNativeExplorer', !current, vscode.ConfigurationTarget.Global);
             }
-            else if (choice.label.includes('Reset Chronicle')) {
+            else if (choice.actionId === 'reset') {
+                const resetOnlyBtn = isRu ? 'Только сбросить настройки' : 'Reset Settings Only';
+                const resetDeleteBtn = isRu ? 'Сбросить и удалить данные' : 'Reset & Delete Data';
                 const action = await vscode.window.showWarningMessage(
-                    'This will stop tracking and reset Chronicle configuration. Do you also want to DELETE the history files from the disk?',
+                    isRu
+                        ? 'Это остановит отслеживание и сбросит конфигурацию Хроники. Вы также хотите УДАЛИТЬ файлы истории с диска?'
+                        : 'This will stop tracking and reset Chronicle configuration. Do you also want to DELETE the history files from the disk?',
                     { modal: true },
-                    'Reset Settings Only',
-                    'Reset & Delete Data'
+                    resetOnlyBtn,
+                    resetDeleteBtn
                 );
 
                 if (!action) { return; }
@@ -558,7 +596,7 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                     await vscode.commands.executeCommand('chronex.chronicle.stopTracking');
                 }
 
-                if (action === 'Reset & Delete Data') {
+                if (action === resetDeleteBtn) {
                     let targetPath = config.get<string>('storagePath');
                     if (!targetPath && vscode.workspace.workspaceFolders?.[0]) {
                         targetPath = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, '.chronicles');
@@ -567,12 +605,12 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                     if (targetPath && fs.existsSync(targetPath)) {
                         try {
                             fs.rmSync(targetPath, { recursive: true, force: true });
-                            vscode.window.showInformationMessage(`Deleted history data at: ${targetPath}`);
+                            vscode.window.showInformationMessage(isRu ? `Данные истории удалены: ${targetPath}` : `Deleted history data at: ${targetPath}`);
                         } catch (e) {
-                            vscode.window.showErrorMessage(`Failed to delete data: ${e}`);
+                            vscode.window.showErrorMessage(isRu ? `Не удалось удалить данные: ${e}` : `Failed to delete data: ${e}`);
                         }
                     } else {
-                        vscode.window.showInformationMessage('No history folder found to delete.');
+                        vscode.window.showInformationMessage(isRu ? 'Папка истории для удаления не найдена.' : 'No history folder found to delete.');
                     }
                 }
 
@@ -582,15 +620,17 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                 trackService.resetState();
                 chroniclesProvider.refresh();
 
+                const reloadBtn = isRu ? 'Перезагрузить окно' : 'Reload Window';
+                const laterBtn = isRu ? 'Позже' : 'Later';
                 const reload = await vscode.window.showInformationMessage(
-                    'Chronicle has been reset. Reload window to apply changes cleanly?',
-                    'Reload Window', 'Later'
+                    isRu ? 'Хроника сброшена. Перезагрузить окно для применения изменений?' : 'Chronicle has been reset. Reload window to apply changes cleanly?',
+                    reloadBtn, laterBtn
                 );
-                if (reload === 'Reload Window') {
+                if (reload === reloadBtn) {
                     vscode.commands.executeCommand('workbench.action.reloadWindow');
                 }
             }
-            else if (choice.label.includes('Open All Settings')) {
+            else if (choice.actionId === 'allSettings') {
                 vscode.commands.executeCommand('workbench.action.openSettings', '@ext:fishan.chronex');
             }
         }));
@@ -649,30 +689,31 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                 }
             }),
             vscode.commands.registerCommand('chronex.showRootActions', async () => {
+                const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
                 type CustomQuickPickItem = vscode.QuickPickItem & { id?: string };
                 const items: (CustomQuickPickItem | { kind: vscode.QuickPickItemKind.Separator })[] = [
-                    { id: 'newFile', label: '$(new-file) New File' },
-                    { id: 'newFolder', label: '$(new-folder) New Folder' },
+                    { id: 'newFile', label: isRu ? '$(new-file) Создать файл' : '$(new-file) New File' },
+                    { id: 'newFolder', label: isRu ? '$(new-folder) Создать папку' : '$(new-folder) New Folder' },
                 ];
 
                 const clipboardContent = await vscode.env.clipboard.readText();
                 if (clipboardContent) {
-                    items.push({ id: 'paste', label: '$(clippy) Paste' });
+                    items.push({ id: 'paste', label: isRu ? '$(clippy) Вставить' : '$(clippy) Paste' });
                 }
 
                 items.push(
-                    { kind: vscode.QuickPickItemKind.Separator, label: 'Actions' },
+                    { kind: vscode.QuickPickItemKind.Separator, label: isRu ? 'Действия' : 'Actions' },
                     {
                         id: 'toggleFolderSort',
-                        label: 'Toggle Folder Sort',
+                        label: isRu ? 'Переключить сортировку папок' : 'Toggle Folder Sort',
                         iconPath: vscode.Uri.file(path.join(context.extensionUri.fsPath, 'media', 'sort.svg')),
                     },
-                    { id: 'toggleFileSort', label: '$(list-ordered) Toggle File Sort' },
-                    { id: 'setColor', label: '$(symbol-color) Set Color' }
+                    { id: 'toggleFileSort', label: isRu ? '$(list-ordered) Переключить сортировку файлов' : '$(list-ordered) Toggle File Sort' },
+                    { id: 'setColor', label: isRu ? '$(symbol-color) Выбрать цвет' : '$(symbol-color) Set Color' }
                 );
 
                 const selected = await vscode.window.showQuickPick(items as vscode.QuickPickItem[], {
-                    placeHolder: 'Select an action for the root folder',
+                    placeHolder: isRu ? 'Выберите действие для корневой папки' : 'Select an action for the root folder',
                 });
 
                 if (selected && 'id' in selected && selected.id) {
@@ -765,6 +806,7 @@ export function initializeExtension(context: vscode.ExtensionContext) {
             vscode.commands.registerCommand('chronex.pasteWorkshopItem', (item) => workshopProvider.pasteWorkshopItem(item)),
 
             vscode.commands.registerCommand('chronex.deleteWorkbench', (item) => workshopProvider.deleteWorkbench(item)),
+            vscode.commands.registerCommand('chronex.workshop.clearWorkbenchFiles', (item) => workshopProvider.clearWorkbenchFiles(item)),
 
 
             vscode.commands.registerCommand('chronex.toggleFolderSort', (item) => chronexFileExplorerProvider.toggleFolderSort(item || getRootFileItem())),
@@ -847,6 +889,22 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                 disposeListeners();
                 await chronicleService.stopTracking();
                 chroniclesProvider.updateTrackingStatus(false);
+            }),
+
+            vscode.commands.registerCommand('chronex.aiMode.enable', async () => {
+                if (!chronicleService.isTrackingActive) {
+                    vscode.window.showWarningMessage(vscode.l10n.t('Start Chronicle tracking first, then turn on AI mode.'));
+                    return;
+                }
+                await vscode.workspace.getConfiguration('chronex').update('aiMode.enabled', true, vscode.ConfigurationTarget.Workspace);
+                chronicleService.syncAiModeWithConfig();
+                vscode.window.showInformationMessage(vscode.l10n.t('AI mode is on: changes made to files on disk are committed automatically, without dialogs.'));
+            }),
+
+            vscode.commands.registerCommand('chronex.aiMode.disable', async () => {
+                await vscode.workspace.getConfiguration('chronex').update('aiMode.enabled', false, vscode.ConfigurationTarget.Workspace);
+                chronicleService.syncAiModeWithConfig();
+                vscode.window.showInformationMessage(vscode.l10n.t('AI mode is off.'));
             }),
 
             vscode.commands.registerCommand('chronex.rebuildIndex', async () => {
@@ -998,9 +1056,123 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                 }
             }),
 
-            vscode.commands.registerCommand('chronex.track.switchTrack', async (item: ChronicleTreeItem) => {
+            vscode.commands.registerCommand('chronex.track.switchTrack', async (item: ChronicleTreeItem | string) => {
+                const trackId = typeof item === 'string' ? item : item?.entityId;
+                if (trackId) {
+                    await trackService.switchTrack(trackId);
+                    chroniclesProvider.refresh();
+                    updateStatusBar(trackService, statusBarItem);
+                }
+            }),
+
+            vscode.commands.registerCommand('chronex.quickAccess.pin', async (item?: ChronicleTreeItem) => {
+                const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                let targetTrackId = item?.entityId;
+                if (!targetTrackId) {
+                    const allTracks = trackService.getAllTracksAsFlatList().filter(t => t.status !== 'archived');
+                    const picks = allTracks.map(t => ({
+                        label: t.name,
+                        description: t.id,
+                        track: t
+                    }));
+                    const selected = await vscode.window.showQuickPick(picks, {
+                        placeHolder: isRu ? 'Выберите трек для закрепления в быстром доступе' : 'Select track to pin to Quick Access'
+                    });
+                    if (!selected) {return;}
+                    targetTrackId = selected.track.id;
+                }
+
+                const track = trackService.findTrackById(trackService.getRootTrack(), targetTrackId);
+                if (!track) {return;}
+
+                const aliasInput = await vscode.window.showInputBox({
+                    prompt: isRu ? 'Псевдоним для быстрого доступа (оставьте пустым для оригинального имени)' : 'Alias for quick access (leave blank to use track name)',
+                    value: track.name
+                });
+                const alias = aliasInput && aliasInput.trim() !== track.name ? aliasInput.trim() : undefined;
+                trackService.pinTrack(targetTrackId, alias);
+                chroniclesProvider.refresh();
+                vscode.window.showInformationMessage(
+                    isRu
+                        ? `Трек '${track.name}' закреплён в быстром доступе.`
+                        : `Track '${track.name}' pinned to Quick Access.`
+                );
+            }),
+
+            vscode.commands.registerCommand('chronex.quickAccess.unpin', async (item?: ChronicleTreeItem) => {
+                const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                const trackId = item?.entityId;
+                if (!trackId) {return;}
+                const track = trackService.findTrackById(trackService.getRootTrack(), trackId);
+                trackService.unpinTrack(trackId);
+                chroniclesProvider.refresh();
+                vscode.window.showInformationMessage(
+                    isRu
+                        ? `Ярлык трека '${track?.name || trackId}' убран из быстрого доступа.`
+                        : `Track shortcut '${track?.name || trackId}' removed from Quick Access.`
+                );
+            }),
+
+            vscode.commands.registerCommand('chronex.quickAccess.renameAlias', async (item?: ChronicleTreeItem) => {
+                const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                const trackId = item?.entityId;
+                if (!trackId) {return;}
+                const pinned = trackService.getQuickAccessTracks().find(p => p.trackId === trackId);
+                const track = trackService.findTrackById(trackService.getRootTrack(), trackId);
+                const currentName = pinned?.aliasName || track?.name || '';
+                const input = await vscode.window.showInputBox({
+                    prompt: isRu ? 'Новое имя ярлыка' : 'New shortcut name',
+                    value: currentName
+                });
+                if (input !== undefined && input.trim()) {
+                    trackService.renamePinnedTrack(trackId, input.trim());
+                    chroniclesProvider.refresh();
+                }
+            }),
+
+            vscode.commands.registerCommand('chronex.quickAccess.revealInTree', async (item?: ChronicleTreeItem) => {
+                const trackId = item?.entityId;
+                if (!trackId) {return;}
+                const treeItem = chroniclesProvider.getTrackTreeItem(trackId);
+                if (treeItem && chronicleTreeView) {
+                    try {
+                        await chronicleTreeView.reveal(treeItem, { select: true, focus: true, expand: true });
+                    } catch {}
+                }
+            }),
+
+            vscode.commands.registerCommand('chronex.workshop.attachTrackLink', async (item?: ChronicleTreeItem) => {
+                const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                const trackId = item?.entityId;
+                if (!trackId) {return;}
+                const track = trackService.findTrackById(trackService.getRootTrack(), trackId);
+                if (!track) {return;}
+
+                const workbenches = workshopProvider.getAllWorkbenchesFlat();
+                const items = workbenches.map(wb => ({
+                    label: `$(briefcase) ${wb.name}`,
+                    description: wb.id,
+                    workbench: wb
+                }));
+                const selectedWb = await vscode.window.showQuickPick(items, {
+                    placeHolder: isRu ? 'Выберите верстак для прикрепления ссылки на трек' : 'Select workbench to attach track link to'
+                });
+                if (!selectedWb) {return;}
+
+                workshopProvider.attachTrackLinkToWorkbench(selectedWb.workbench.id, {
+                    trackId: track.id,
+                    trackName: track.name
+                });
+                vscode.window.showInformationMessage(
+                    isRu
+                        ? `Ссылка на трек '${track.name}' добавлена в верстак '${selectedWb.workbench.name}'.`
+                        : `Track link for '${track.name}' added to workbench '${selectedWb.workbench.name}'.`
+                );
+            }),
+
+            vscode.commands.registerCommand('chronex.track.setMainstream', async (item: ChronicleTreeItem) => {
                 if (item && item.entityId) {
-                    await trackService.switchTrack(item.entityId);
+                    trackService.setMainstreamTrack(item.entityId);
                     chroniclesProvider.refresh();
                     updateStatusBar(trackService, statusBarItem);
                 }
@@ -1097,6 +1269,31 @@ export function initializeExtension(context: vscode.ExtensionContext) {
             vscode.commands.registerCommand('chronex.createCheckpoint', async () => {
                 await trackService.createCheckpoint();
                 chroniclesProvider.refresh();
+            }),
+
+            vscode.commands.registerCommand('chronex.copyMcpConfig', async () => {
+                const serverPath = path.join(context.extensionPath, 'out', 'mcp', 'server.js');
+                const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
+                const configSnippet = {
+                    mcpServers: {
+                        chronex: {
+                            command: "node",
+                            args: [serverPath, "--workspace", workspaceRoot]
+                        }
+                    }
+                };
+                const jsonStr = JSON.stringify(configSnippet, null, 2);
+                await vscode.env.clipboard.writeText(jsonStr);
+                vscode.window.showInformationMessage(vscode.l10n.t('Chronex MCP Server config copied to clipboard! Ready to paste into Claude Code, Antigravity, or Cursor settings.'));
+            }),
+
+            vscode.commands.registerCommand('chronex.openWalkthrough', async () => {
+                const extId = context.extension?.id || 'fishan.chronex';
+                try {
+                    await vscode.commands.executeCommand('workbench.action.openWalkthrough', { category: `${extId}#chronex.welcome` }, false);
+                } catch {
+                    await vscode.commands.executeCommand('workbench.action.openWalkthrough', `${extId}#chronex.welcome`, false);
+                }
             }),
 
             vscode.commands.registerCommand('chronex.chronicle.focus', () => {
@@ -1334,17 +1531,18 @@ export function initializeExtension(context: vscode.ExtensionContext) {
             vscode.commands.registerCommand('chronex.notes.format.code', () => wrapSelection('`')),
 
             vscode.commands.registerCommand('chronex.setColor', async (item: FileItem | ChronicleTreeItem) => {
+                const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
                 const effectiveItem = item || getRootFileItem();
                 if (!effectiveItem) { return; }
 
                 let colors = [
-                    { label: 'Green', colorId: 'charts.green' },
-                    { label: 'Blue', colorId: 'charts.blue' },
-                    { label: 'Purple', colorId: 'charts.purple' },
-                    { label: 'Orange', colorId: 'charts.orange' },
-                    { label: 'Red', colorId: 'charts.red' },
-                    { label: 'Grey', colorId: 'charts.gray' },
-                    { label: 'None (Reset)', colorId: undefined }
+                    { label: isRu ? 'Зелёный' : 'Green', colorId: 'charts.green' },
+                    { label: isRu ? 'Синий' : 'Blue', colorId: 'charts.blue' },
+                    { label: isRu ? 'Фиолетовый' : 'Purple', colorId: 'charts.purple' },
+                    { label: isRu ? 'Оранжевый' : 'Orange', colorId: 'charts.orange' },
+                    { label: isRu ? 'Красный' : 'Red', colorId: 'charts.red' },
+                    { label: isRu ? 'Серый' : 'Grey', colorId: 'charts.gray' },
+                    { label: isRu ? 'Нет (Сбросить)' : 'None (Reset)', colorId: undefined }
                 ];
 
                 if (effectiveItem instanceof ChronicleTreeItem && effectiveItem.itemType.startsWith('track')) {
@@ -1352,7 +1550,7 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                 }
 
                 const selectedOption = await vscode.window.showQuickPick(colors, {
-                    placeHolder: `Select a color for "${effectiveItem.label}"`
+                    placeHolder: isRu ? `Выберите цвет для "${effectiveItem.label}"` : `Select a color for "${effectiveItem.label}"`
                 });
 
                 if (!selectedOption) { return; }
@@ -1366,7 +1564,7 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                             trackService.saveIndex();
                             chroniclesProvider.updateDecorationsForUris([effectiveItem.resourceUri]);
                             chroniclesProvider.refresh();
-                            vscode.window.showInformationMessage(`Color set for track '${track.name}'.`);
+                            vscode.window.showInformationMessage(isRu ? `Цвет установлен для трека '${track.name}'.` : `Color set for track '${track.name}'.`);
                         }
                     }
                     else if (effectiveItem.itemType === 'workbench') {
@@ -1378,9 +1576,9 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                                 let inherit = false;
                                 if (selectedColorId) {
                                     const choice = await vscode.window.showQuickPick([
-                                        { label: 'This workbench only', value: false },
-                                        { label: 'Workbench and its contents', value: true }
-                                    ], { placeHolder: 'Apply color to:' });
+                                        { label: isRu ? 'Только этот верстак' : 'This workbench only', value: false },
+                                        { label: isRu ? 'Верстак и его содержимое' : 'Workbench and its contents', value: true }
+                                    ], { placeHolder: isRu ? 'Применить цвет к:' : 'Apply color to:' });
                                     if (choice === undefined) { return; }
                                     inherit = choice.value;
                                 }
@@ -1391,7 +1589,7 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                                 const urisToUpdate = workshopProvider.getAllDescendantUrisForWorkbench(workbench);
                                 workshopProvider.updateDecorationsForUris(urisToUpdate);
                                 chronexFileExplorerProvider.refresh();
-                                vscode.window.showInformationMessage(`Color set for workbench '${workbench.name}'.`);
+                                vscode.window.showInformationMessage(isRu ? `Цвет установлен для верстака '${workbench.name}'.` : `Color set for workbench '${workbench.name}'.`);
                             }
                         }
                     }
@@ -1399,9 +1597,9 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                         let inherit = false;
                         if (selectedColorId) {
                             const choice = await vscode.window.showQuickPick([
-                                { label: 'This folder only', value: false },
-                                { label: 'Folder and its contents', value: true }
-                            ], { placeHolder: 'Apply color to:' });
+                                { label: isRu ? 'Только эта папка' : 'This folder only', value: false },
+                                { label: isRu ? 'Папка и её содержимое' : 'Folder and its contents', value: true }
+                            ], { placeHolder: isRu ? 'Применить цвет к:' : 'Apply color to:' });
                             if (choice === undefined) { return; }
                             inherit = choice.value;
                         }
@@ -1423,13 +1621,13 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                         chronexFileExplorerProvider.updateDecorationsForUris(urisToUpdate);
                         workshopProvider.refresh();
 
-                        vscode.window.showInformationMessage(`Color set for folder '${effectiveItem.label}'.`);
+                        vscode.window.showInformationMessage(isRu ? `Цвет установлен для папки '${effectiveItem.label}'.` : `Color set for folder '${effectiveItem.label}'.`);
                     }
                     else {
-                        vscode.window.showWarningMessage('Color can only be set for folders, workbenches, or tracks.');
+                        vscode.window.showWarningMessage(isRu ? 'Цвет можно задать только для папок, верстаков или треков.' : 'Color can only be set for folders, workbenches, or tracks.');
                     }
                 } catch (e: any) {
-                    vscode.window.showErrorMessage(`Failed to set color: ${e.message}`);
+                    vscode.window.showErrorMessage(isRu ? `Не удалось установить цвет: ${e.message}` : `Failed to set color: ${e.message}`);
                     console.error('[Chronex setColor] CRITICAL FAILURE:', e);
                 }
             }),
@@ -1439,17 +1637,21 @@ export function initializeExtension(context: vscode.ExtensionContext) {
             }),
 
 
-            vscode.commands.registerCommand('chronex:evolutionMap.openFile', async (payload: { filePath: string, trackId: string, episodeIndex: number, side: boolean }) => {
+            vscode.commands.registerCommand('chronex:evolutionMap.openFile', async (payload: { filePath: string, trackId: string, episodeIndex: number, side: boolean, timestamp?: number }) => {
                 try {
                     const { filePath, trackId, episodeIndex, side } = payload;
-                    const episodes = await historyService.getWorkEpisodes();
-                    const episode = episodes[episodeIndex];
-                    if (!episode) {
+                    let endTime = payload.timestamp;
+                    if (!endTime) {
+                        const evoData = await historyService.getEvolutionMapData();
+                        const episode = evoData.episodes[episodeIndex] || (await historyService.getWorkEpisodes())[episodeIndex];
+                        if (episode) {
+                            endTime = episode.endTime;
+                        }
+                    }
+                    if (!endTime) {
                         vscode.window.showErrorMessage('Could not find the specified episode.');
                         return;
                     }
-
-                    const endTime = episode.endTime;
 
                     const normalizedPath = filePath.replace(/\\/g, '/');
                     const query = new URLSearchParams({
@@ -1529,6 +1731,7 @@ export function initializeExtension(context: vscode.ExtensionContext) {
         });
         updateStatusBar(trackService, statusBarItem);
         vscode.commands.executeCommand('setContext', 'chronex.isTrackingActive', chronicleService.isTrackingActive);
+        vscode.commands.executeCommand('setContext', 'chronex.aiModeActive', chronicleService.isAiModeActive);
         vscode.commands.executeCommand('setContext', 'chronex.activeTrackId', trackService.getActiveTrackId());
 
     } catch (error) {

@@ -6,3 +6,6 @@ monaco-editor
 .vscode-test/
 *.vsix
 test-reports
+
+# local backups made before edits
+.backup_*/

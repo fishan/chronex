@@ -13,7 +13,7 @@ import * as fs from 'fs';
 import { CdiffService, CdiffOptions } from '@fishan/cdiff';
 import { HistoryService } from '../../services/HistoryService';
 import { TrackService } from '../../services/TrackService';
-import { IWorkEpisode, IEvolutionMapNode } from '../../models/chronicle.models';
+import { IWorkEpisode, IEvolutionMapNode, IEpisodeFile, IEpisodeManifest } from '../../models/chronicle.models';
 import { getNonce } from '../utils';
 
 const CdiffOptions: CdiffOptions = {
@@ -28,17 +28,79 @@ const CdiffOptions: CdiffOptions = {
 
 export class EvolutionMapManager {
 
+    /** Манифест последней сборки: нужен, чтобы знать границы эпизода при подгрузке по клику. */
+    private manifestEpisodes: IEpisodeManifest[] | null = null;
+
     constructor(
         private readonly context: vscode.ExtensionContext,
         private readonly historyService: HistoryService,
         private readonly trackService: TrackService
     ) { }
 
+    /**
+     * Уточнение сущностей добавленных файлов по записям индекса — та же логика, что раньше
+     * считалась для всей карты сразу, теперь только для открытого эпизода.
+     */
+    private async enrichEpisodeFiles(files: IEpisodeFile[], episodeTrackId: string, episodeStart: number, episodeEnd: number): Promise<void> {
+        const recordsCache = new Map<string, any[]>();
+        for (const file of files) {
+            if (file.changeType !== 'added') { continue; }
+
+            let fileHistoryRecords: any[] = [];
+            if (recordsCache.has(file.filePath)) {
+                fileHistoryRecords = recordsCache.get(file.filePath)!;
+            } else {
+                try {
+                    fileHistoryRecords = await this.historyService.getRecordsForFile(file.filePath);
+                    recordsCache.set(file.filePath, fileHistoryRecords);
+                } catch (e) {
+                    console.error(`[EvolutionMapManager] Failed to load records for file ${file.filePath}`, e);
+                }
+            }
+            if (fileHistoryRecords.length === 0) { continue; }
+
+            const labelCounts = new Map<string, number>();
+            for (const entity of file.entities) {
+                const currentCount = labelCounts.get(entity.label) || 0;
+                labelCounts.set(entity.label, currentCount + 1);
+
+                if (entity.changeType === 'modified' || entity.changeType === 'renamed' || entity.type === 'plaintext') { continue; }
+
+                const matchedRecords = fileHistoryRecords.filter((rec: any) =>
+                    rec.names.some((n: any) => n.name === entity.label)
+                ).sort((a: any, b: any) => {
+                    const lastA = a.versions[a.versions.length - 1];
+                    const lastB = b.versions[b.versions.length - 1];
+                    return (lastA?.startLine || 0) - (lastB?.startLine || 0);
+                });
+
+                const record = matchedRecords[currentCount];
+                if (!record || !record.versions) { continue; }
+
+                const versionsInEpisode = record.versions.filter((v: any) =>
+                    v.trackId === episodeTrackId && v.timestamp >= episodeStart && v.timestamp <= episodeEnd
+                );
+                if (versionsInEpisode.length > 1) {
+                    const lastVersion = versionsInEpisode[versionsInEpisode.length - 1];
+                    const firstVersionTimestamp = versionsInEpisode[0].timestamp;
+                    if (lastVersion.changeType === 'modified') {
+                        entity.changeType = 'modified';
+                        const originalVersion = versionsInEpisode.find((v: any) => v.timestamp === firstVersionTimestamp);
+                        entity.contentBefore = originalVersion?.content || '';
+                    } else if (lastVersion.changeType === 'renamed') {
+                        entity.changeType = 'renamed';
+                    }
+                }
+            }
+        }
+    }
+
     public async show(): Promise<void> {
         try {
+            const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
             const panel = vscode.window.createWebviewPanel(
                 'chronexEvolutionMap',
-                'Evolution Map',
+                isRu ? 'Карта Эволюции' : 'Evolution Map',
                 vscode.ViewColumn.One,
                 {
                     enableScripts: true,
@@ -49,79 +111,57 @@ export class EvolutionMapManager {
                 }
             );
 
+            const savedSettings = this.context.workspaceState.get('evolutionMapSettings', {});
+
+            // Сообщения в вебвью копятся, пока он не сказал «готов»: всё, что отправлено раньше,
+            // теряется — страница ещё не загрузилась и слушателя нет.
+            let webviewReady = false;
+            const pendingMessages: unknown[] = [];
+            // последние данные панели: если «готов» потеряется, они уйдут повторно по сигналу страницы
+            let lastDataMessage: unknown = null;
+            const flushPending = () => {
+                webviewReady = true;
+                while (pendingMessages.length > 0) {
+                    panel.webview.postMessage(pendingMessages.shift());
+                }
+                if (lastDataMessage) {
+                    panel.webview.postMessage(lastDataMessage);
+                    lastDataMessage = null;
+                }
+            };
+            const post = (message: unknown) => {
+                if (webviewReady) { panel.webview.postMessage(message); }
+                else { pendingMessages.push(message); }
+            };
+
+            const startedAt = Date.now();
+            const report = (stage: string, done: number, total: number) => {
+                post({ command: 'loadingProgress', payload: { stage, done, total, elapsedMs: Date.now() - startedAt } });
+            };
+
+            // Слушатель «страница готова» вешается ДО тяжёлой сборки: страница загружается за доли секунды,
+            // её сообщение приходит, пока хост занят, а основной обработчик регистрируется только после сборки —
+            // без этого слушателя сообщение терялось и очередь не отправлялась никогда.
+            panel.webview.onDidReceiveMessage(message => {
+                if (message && message.command === 'evolutionMap:ready') {
+                    flushPending();
+                }
+            });
+
             const fetchFreshData = async () => {
+                // отдать очередь событий: страница успевает загрузиться и сказать «готов» до блокирующей сборки
+                await new Promise(resolve => setTimeout(resolve, 0));
                 console.log('[EvolutionMapManager] fetchFreshData: Starting...');
+                report('index', 0, 1);
                 this.trackService.loadIndex();
                 this.historyService.clearBranchDeltaCache();
-                const { episodes, mapNodes } = await this.historyService.getEvolutionMapData();
-
-                for (const episode of episodes) {
-                    for (const file of episode.files) {
-                        if (file.changeType === 'added') {
-
-                            let fileHistoryRecords: any[] = [];
-                            try {
-                                fileHistoryRecords = await this.historyService.getRecordsForFile(file.filePath);
-                            } catch (e) {
-                                console.error(`[EvolutionMapManager] Failed to load records for file ${file.filePath}`, e);
-                            }
-
-                            if (fileHistoryRecords.length === 0) { continue; }
-
-                            const labelCounts = new Map<string, number>();
-
-                            for (const entity of file.entities) {
-                                const currentCount = labelCounts.get(entity.label) || 0;
-                                labelCounts.set(entity.label, currentCount + 1);
-
-                                if (entity.changeType === 'modified' || entity.changeType === 'renamed' || entity.type === 'plaintext') {
-                                    continue;
-                                }
-                                const matchedRecords = fileHistoryRecords.filter((rec: any) =>
-                                    rec.names.some((n: any) => n.name === entity.label)
-                                ).sort((a: any, b: any) => {
-                                    const lastA = a.versions[a.versions.length - 1];
-                                    const lastB = b.versions[b.versions.length - 1];
-                                    return (lastA?.startLine || 0) - (lastB?.startLine || 0);
-                                });
-
-                                const record = matchedRecords[currentCount];
-
-                                if (!record || !record.versions) { continue; }
-
-                                const versionsInEpisode = record.versions.filter((v: any) =>
-                                    v.trackId === episode.trackId &&
-                                    v.timestamp >= episode.startTime &&
-                                    v.timestamp <= episode.endTime
-                                );
-
-                                if (versionsInEpisode.length > 1) {
-                                    const lastVersion = versionsInEpisode[versionsInEpisode.length - 1];
-                                    const firstVersionTimestamp = versionsInEpisode[0].timestamp;
-
-                                    console.log(`[EvolutionMapManager] Detected change for "${entity.label}". Type: ${lastVersion.changeType}`);
-
-                                    if (lastVersion.changeType === 'renamed') {
-                                        entity.changeType = 'renamed';
-                                    } else {
-                                        entity.changeType = 'modified';
-                                    }
-
-                                    try {
-                                        const history = await this.historyService.getElementHistory(file.filePath, entity.label, currentCount);
-                                        const firstHistVer = history.find(v => v.timestamp === firstVersionTimestamp);
-
-                                        if (firstHistVer) {
-                                            entity.contentBefore = firstHistVer.content;
-                                        }
-                                    } catch (e) {
-                                        console.error(`   - Failed to fetch contentBefore for ${entity.label}:`, e);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                report('manifest', 0, 1);
+                // Только манифест: пути и характер изменений. Текст файлов и разбор сущностей
+                // считаются по клику на эпизод (getEpisodeFiles) — иначе хост встаёт на секунды.
+                const { episodes: manifestEpisodes, mapNodes } = this.historyService.getEvolutionManifest(
+                    (stage, done, total) => report(stage, done, total)
+                );
+                this.manifestEpisodes = manifestEpisodes;
 
                 const activeTrackId = this.trackService.getActiveTrackId();
                 const activeTrackLineage = activeTrackId
@@ -129,20 +169,108 @@ export class EvolutionMapManager {
                     : [];
                 const activeTrackLineageIds = activeTrackLineage.map(track => track.id);
 
-                console.log('[EvolutionMapManager] fetchFreshData: Done.');
-                return { episodes, mapNodes, activeTrackId, activeTrackLineageIds };
+                const mainstreamTrackId = this.trackService.getMainstreamTrackId();
+                const mainstreamLineage = this.trackService.getMainstreamLineage();
+                const mainstreamLineageIds = mainstreamLineage.map(track => track.id);
+                const mainstreamPath = mainstreamLineage.map(track => ({ id: track.id, name: track.name }));
+
+                return { manifestEpisodes, mapNodes, activeTrackId, activeTrackLineageIds, mainstreamTrackId, mainstreamLineageIds, mainstreamPath };
             };
 
-            const initialData = await fetchFreshData();
-            const savedSettings = this.context.workspaceState.get('evolutionMapSettings', {});
+            // Оболочка с индикатором выводится сразу: иначе окно стоит пустым всё время сборки,
+            // а на большой истории сборка идёт секундами и выглядит как зависание.
+            panel.webview.html = this.getEvolutionMapWebviewContent(
+                panel, [], [], savedSettings, null, [], null, [], [], true
+            );
 
-            if (initialData.episodes.length === 0) {
-                vscode.window.showWarningMessage('No history episodes found for evolution map');
+            // Сбой сборки не должен оставлять панель молча висеть на индикаторе:
+            // ошибка уходит в страницу и видна в статусе вместо «Сбор истории…».
+            let fetchError: string | null = null;
+            let freshData;
+            try {
+                freshData = await fetchFreshData();
+            } catch (error: any) {
+                fetchError = error instanceof Error ? error.message : String(error);
+                console.error('[EvolutionMapManager] fetchFreshData failed:', error);
+                freshData = {
+                    episodes: [] as IWorkEpisode[], manifestEpisodes: [] as any[], mapNodes: [] as IEvolutionMapNode[],
+                    activeTrackId: null, activeTrackLineageIds: [] as string[],
+                    mainstreamTrackId: null, mainstreamLineageIds: [] as string[], mainstreamPath: [] as Array<{ id: string; name: string }>
+                };
+            }
+
+            if (fetchError) {
+                flushPending();
+                panel.webview.postMessage({ command: 'loadingError', payload: { message: fetchError } });
+            }
+
+            const dataMessage = {
+                command: 'updateData',
+                payload: {
+                    mapNodes: freshData.mapNodes,
+                    episodes: freshData.manifestEpisodes,
+                    activeTrackId: freshData.activeTrackId,
+                    activeTrackLineageIds: freshData.activeTrackLineageIds,
+                    mainstreamTrackId: freshData.mainstreamTrackId,
+                    mainstreamLineageIds: freshData.mainstreamLineageIds,
+                    mainstreamPath: freshData.mainstreamPath
+                }
+            };
+            if (!fetchError) {
+                if (webviewReady) { panel.webview.postMessage(dataMessage); }
+                else { lastDataMessage = dataMessage; }   // очередь прогресса + данные уйдут одним залпом по «готов»
+            }
+
+            // страховка: если сигнал «готов» почему-то не дошёл, данные всё равно уйдут
+            setTimeout(() => { if (!webviewReady) { flushPending(); } }, 1500);
+
+            const tracksChangeSub = this.trackService.onDidTracksChange(async () => {
+                if (panel.visible) {
+                    const freshData = await fetchFreshData();
+                    panel.webview.postMessage({
+                        command: 'updateData',
+                        payload: {
+                            mapNodes: freshData.mapNodes,
+                            episodes: freshData.manifestEpisodes,
+                            activeTrackId: freshData.activeTrackId,
+                            activeTrackLineageIds: freshData.activeTrackLineageIds,
+                            mainstreamTrackId: freshData.mainstreamTrackId,
+                            mainstreamLineageIds: freshData.mainstreamLineageIds,
+                            mainstreamPath: freshData.mainstreamPath
+                        }
+                    });
+                }
+            });
+            panel.onDidDispose(() => {
+                tracksChangeSub.dispose();
+                this.manifestEpisodes = null;
+            });
+
+            if (freshData.manifestEpisodes.length === 0) {
+                vscode.window.showInformationMessage(isRu ? 'Нет данных об эпизодах для отображения на карте.' : 'No episode data to display on the map.');
             }
 
             panel.webview.onDidReceiveMessage(
                 async message => {
                     switch (message.command) {
+                        case 'evolutionMap:loadEpisode': {
+                            // клик по эпизоду: состояние трека проигрывается до него, файлы разбираются
+                            const index = message.payload?.index;
+                            const onlyChanges = message.payload?.onlyChanges !== false;
+                            if (!Number.isInteger(index)) { break; }
+                            try {
+                                const files = await this.historyService.getEpisodeFiles(index, onlyChanges);
+                                const manifestEpisode = this.manifestEpisodes?.[index];
+                                if (manifestEpisode) {
+                                    await this.enrichEpisodeFiles(files, manifestEpisode.trackId, manifestEpisode.startTime, manifestEpisode.endTime);
+                                }
+                                post({ command: 'episodeData', payload: { index, files, entities: [] } });
+                            } catch (error: any) {
+                                console.error('[EvolutionMapManager] loadEpisode failed:', error);
+                                post({ command: 'episodeData', payload: { index, files: [], error: String(error?.message || error) } });
+                            }
+                            break;
+                        }
                         case 'evolutionMap:refresh': {
                             // console.log('[EvolutionMap] Refresh requested. Fetching fresh data...');
 
@@ -152,9 +280,12 @@ export class EvolutionMapManager {
                                 command: 'updateData',
                                 payload: {
                                     mapNodes: freshData.mapNodes,
-                                    episodes: freshData.episodes,
+                                    episodes: freshData.manifestEpisodes,
                                     activeTrackId: freshData.activeTrackId,
-                                    activeTrackLineageIds: freshData.activeTrackLineageIds
+                                    activeTrackLineageIds: freshData.activeTrackLineageIds,
+                                    mainstreamTrackId: freshData.mainstreamTrackId,
+                                    mainstreamLineageIds: freshData.mainstreamLineageIds,
+                                    mainstreamPath: freshData.mainstreamPath
                                 }
                             });
                             break;
@@ -305,14 +436,7 @@ export class EvolutionMapManager {
                 this.context.subscriptions
             );
 
-            panel.webview.html = this.getEvolutionMapWebviewContent(
-                panel,
-                initialData.episodes,
-                initialData.mapNodes,
-                savedSettings,
-                initialData.activeTrackId,
-                initialData.activeTrackLineageIds
-            );
+
 
         } catch (error: any) {
             vscode.window.showErrorMessage(`Failed to show evolution map: ${error.message}`);
@@ -343,12 +467,26 @@ export class EvolutionMapManager {
         }
     }
 
-    private getEvolutionMapWebviewContent(panel: vscode.WebviewPanel, episodes: IWorkEpisode[], mapNodes: IEvolutionMapNode[], settings: any, activeTrackId: string | null, activeTrackLineageIds: string[]): string {
+    private getEvolutionMapWebviewContent(
+        panel: vscode.WebviewPanel,
+        episodes: IWorkEpisode[],
+        mapNodes: IEvolutionMapNode[],
+        settings: any,
+        activeTrackId: string | null,
+        activeTrackLineageIds: string[],
+        mainstreamTrackId: string | null = null,
+        mainstreamLineageIds: string[] = [],
+        mainstreamPath: Array<{ id: string; name: string }> = [],
+        isLoading: boolean = false
+    ): string {
         const nonce = getNonce();
         const episodesJson = JSON.stringify(episodes).replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$');
         const mapNodesJson = JSON.stringify(mapNodes).replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$');
         const activeTrackIdJson = JSON.stringify(activeTrackId);
         const activeTrackLineageIdsJson = JSON.stringify(activeTrackLineageIds);
+        const mainstreamTrackIdJson = JSON.stringify(mainstreamTrackId);
+        const mainstreamLineageIdsJson = JSON.stringify(mainstreamLineageIds);
+        const mainstreamPathJson = JSON.stringify(mainstreamPath).replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$');
         const evoIconUri = panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'evo.svg'));
         const panZoomUri = panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'panzoom.min.js'));
         const highlightJsUri = panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'highlight.min.js'));
@@ -381,6 +519,133 @@ export class EvolutionMapManager {
         const activeThemeUri = themeUris[activeThemeName];
         const themeUrisJson = JSON.stringify(themeUris);
         const availableThemesJson = JSON.stringify(availableThemes);
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+        const i18n = {
+            evolutionMap: isRu ? 'Карта эволюции' : 'Evolution Map',
+            searchEvolution: isRu ? 'Поиск по эволюции...' : 'Search evolution...',
+            supportChronex: isRu ? 'Поддержать Chronex' : 'Support Chronex',
+            refreshData: isRu ? 'Обновить данные' : 'Refresh Data',
+            functionalSettings: isRu ? 'Функциональные настройки' : 'Functional Settings',
+            initialEpisodePosition: isRu ? 'Начальная позиция эпизода' : 'Initial Episode Position',
+            startFromFirst: isRu ? 'Начать с первого' : 'Start from First',
+            startFromLast: isRu ? 'Начать с последнего' : 'Start from Last',
+            defocusBehavior: isRu ? 'Поведение при снятии фокуса (со списка)' : 'Defocus Behavior (from Elements List)',
+            keepAsPreview: isRu ? 'Оставлять предпросмотр' : 'Keep as Preview',
+            returnToHeaderOnly: isRu ? 'Только заголовок' : 'Return to Header Only',
+            autoDisplayContent: isRu ? 'Автопоказ содержимого' : 'Auto-Display Content',
+            showForAddedFiles: isRu ? 'Показывать для добавленных файлов' : 'Show for Added Files',
+            showForModifiedFiles: isRu ? 'Показывать для измененных файлов' : 'Show for Modified Files',
+            titleOnlyClickAction: isRu ? 'Действие по клику на заголовок' : 'Title-Only Click Action',
+            expandToElements: isRu ? 'Развернуть в список элементов' : 'Expand to Elements List',
+            expandToPreview: isRu ? 'Развернуть в предпросмотр' : 'Expand to Preview',
+            expandToFull: isRu ? 'Развернуть в полный текст' : 'Expand to Full Content',
+            globalSettings: isRu ? 'Глобальные настройки' : 'Global Settings',
+            syntaxTheme: isRu ? 'Тема подсветки синтаксиса' : 'Syntax Highlight Theme',
+            displayMode: isRu ? 'Режим отображения' : 'Display Mode',
+            titleOnly: isRu ? 'Только заголовок' : 'Title Only',
+            elementsList: isRu ? 'Список элементов' : 'Elements List',
+            preview: isRu ? 'Предпросмотр' : 'Preview',
+            fullContent: isRu ? 'Полный текст' : 'Full Content',
+            inheritFromFolder: isRu ? 'Наследовать от папки' : 'Inherit from Folder',
+            inheritFromGlobal: isRu ? 'Наследовать от глобальных' : 'Inherit from Global',
+            fileSortingGlobal: isRu ? 'Сортировка файлов (глобальная)' : 'File Sorting (Global)',
+            byTimeAdded: isRu ? 'По времени добавления' : 'By Time Added',
+            byTimeModified: isRu ? 'По времени изменения' : 'By Time Modified',
+            byName: isRu ? 'По имени' : 'By Name',
+            elementsSorting: isRu ? 'Сортировка элементов (в файле)' : 'Elements Sorting (Inside File)',
+            byPositionDefault: isRu ? 'По позиции (по умолчанию)' : 'By Position (Default)',
+            byStatusLastChanged: isRu ? 'По статусу (последние измененные)' : 'By Status (Last Changed)',
+            groupByType: isRu ? 'Группировать по типу' : 'Group by Type',
+            prevEvent: isRu ? 'Предыдущее событие' : 'Previous Event',
+            nextEvent: isRu ? 'Следующее событие' : 'Next Event',
+            toggleNavigator: isRu ? 'Свернуть/развернуть навигатор' : 'Toggle Navigator',
+            toggleDetails: isRu ? 'Свернуть/развернуть детали' : 'Toggle Details',
+            episodeDetails: isRu ? 'Детали эпизода' : 'Episode Details',
+            resetView: isRu ? 'Сбросить вид' : 'Reset View',
+            elementDetails: isRu ? 'Детали элемента' : 'Element Details',
+            elementActions: isRu ? 'Действия с элементом' : 'Element Actions',
+            copyContent: isRu ? 'Копировать содержимое' : 'Copy Content',
+            openAtElement: isRu ? 'Открыть файл на элементе' : 'Open at Element',
+            collectVersions: isRu ? 'Собрать версии элемента' : 'Collect Versions',
+            focusRelated: isRu ? 'Фокус на связанных элементах' : 'Focus Related Elements',
+            fileActions: isRu ? 'Действия с файлом' : 'File Actions',
+            openInEditor: isRu ? 'Открыть в редакторе' : 'Open in Editor',
+            openToSide: isRu ? 'Открыть сбоку' : 'Open to the Side',
+            showFileHistory: isRu ? 'История файла' : 'Show File History',
+            filterElements: isRu ? 'Фильтр элементов' : 'Filter Elements',
+            showElements: isRu ? 'Показывать элементы' : 'Show Elements',
+            cardSettings: isRu ? 'Настройки карточки' : 'Card Settings',
+            folderSettings: isRu ? 'Настройки папки' : 'Folder Settings',
+            projectRoot: isRu ? 'Корень проекта' : 'Project Root',
+            sorting: isRu ? 'Сортировка' : 'Sorting',
+            centerOnFile: isRu ? 'Перейти к файлу' : 'Center on File',
+            actions: isRu ? 'Действия' : 'Actions',
+            noFilesChangedInEpisode: isRu ? 'В этом эпизоде нет измененных файлов' : 'No files changed in this episode',
+            noHistoryAvailable: isRu ? 'История эволюции недоступна' : 'No evolution history available.',
+            noActiveTrack: isRu ? 'Активный трек не выбран' : 'No active track',
+            loadingDiff: isRu ? 'Загрузка изменений...' : 'Loading diff...',
+            errorLoadingDiff: isRu ? 'Ошибка при загрузке изменений' : 'Error loading diff',
+            noRecordedHistory: isRu ? 'История для этого элемента не найдена.' : 'No recorded history for this element.',
+            showChanges: isRu ? 'Показать изменения' : 'Show Changes',
+            diffNoChanges: isRu ? 'Нет различий' : 'No differences',
+            filesModeChanges: isRu ? 'Только изменения' : 'Changes only',
+            filesModeAll: isRu ? 'Все файлы' : 'All files',
+            filesModeTooltip: isRu
+                ? 'Режим показа файлов эпизода: только изменённые/добавленные/удалённые либо все файлы'
+                : 'Episode file view: changed/added/deleted files only, or all files',
+            track: isRu ? 'Трек' : 'Track',
+            period: isRu ? 'Период' : 'Period',
+            event: isRu ? 'Событие' : 'Event',
+            time: isRu ? 'Время' : 'Time',
+            episodeWord: isRu ? 'Эпизод' : 'Episode',
+            badgeAdded: isRu ? 'добавлен' : 'added',
+            badgeModified: isRu ? 'изменён' : 'modified',
+            badgeDeleted: isRu ? 'удалён' : 'deleted',
+            badgeRenamed: isRu ? 'переименован' : 'renamed',
+            badgeRestored: isRu ? 'восстановлен' : 'restored',
+            badgeUnchanged: isRu ? 'без изменений' : 'unchanged',
+            attachments: isRu ? 'Вложения' : 'Attachments',
+            openAttachmentsFolder: isRu ? 'Открыть папку с вложениями' : 'Open Attachments Folder',
+            noAttachments: isRu ? 'Нет вложений.' : 'No attachments.',
+            checkpoint: isRu ? 'Контрольная точка' : 'Checkpoint',
+            createdAt: isRu ? 'Создано' : 'Created at',
+            comment: isRu ? 'Комментарий' : 'Comment',
+            noComment: isRu ? 'Нет комментария.' : 'No comment.',
+            history: isRu ? 'История' : 'History',
+            unknownTrack: isRu ? 'Неизвестный трек' : 'Unknown Track',
+            welcomeTitle: isRu ? 'Добро пожаловать на Карту эволюции' : 'Welcome to the Evolution Map',
+            welcomeSubtitle: isRu ? 'В этой начальной точке трек только создан и файлы ещё не были добавлены. Выберите рабочий эпизод на шкале навигации слева, чтобы увидеть файлы и их изменения на канвасе.' : 'At this starting point, the track has just been created and no files have been added yet. Select a work episode on the navigation timeline on the left to view files and their changes on the canvas.',
+            welcomeColorsTitle: isRu ? 'Цветовая индикация на канвасе' : 'Canvas Color Coding',
+            welcomeAddedTitle: isRu ? 'Зелёная обводка — Добавлено' : 'Green Border — Added',
+            welcomeAddedDesc: isRu ? 'Файлы и элементы кода, созданные именно в текущем выбранном эпизоде.' : 'Files and code elements created specifically in the currently selected episode.',
+            welcomeModifiedTitle: isRu ? 'Оранжевая обводка — Изменено' : 'Orange Border — Modified',
+            welcomeModifiedDesc: isRu ? 'Файлы и элементы, отредактированные в этом эпизоде. Иконка сравнения открывает построчный diff.' : 'Files and elements edited in this episode. The diff icon opens a line-by-line comparison.',
+            welcomeDeletedTitle: isRu ? 'Красная обводка — Удалено' : 'Red Border — Deleted',
+            welcomeDeletedDesc: isRu ? 'Файлы и зачёркнутые элементы, удалённые в выбранном эпизоде.' : 'Files and struck-through elements removed in the selected episode.',
+            welcomeUnchangedTitle: isRu ? 'Нейтральная обводка — Без изменений' : 'Neutral Border — Unchanged',
+            welcomeUnchangedDesc: isRu ? 'Файлы и элементы, добавленные в прошлых эпизодах и не менявшиеся на текущем шаге.' : 'Files and elements added in previous episodes that were not modified in the current step.',
+            welcomeFeaturesTitle: isRu ? 'Функции и управление на канвасе' : 'Canvas Features & Controls',
+            welcomeNavTitle: isRu ? 'Навигатор («Метро»-шкала)' : 'Timeline Navigator',
+            welcomeNavDesc: isRu ? 'Переключайтесь между созданием треков, рабочими эпизодами и контрольными точками во времени.' : 'Switch between track starts, work episodes, and checkpoints across time.',
+            welcomeModesTitle: isRu ? 'Иерархия режимов отображения' : 'Display Mode Hierarchy',
+            welcomeModesDesc: isRu ? 'Управляйте детализацией карточек (Только заголовок, Список элементов, Предпросмотр, Полный текст) на трёх уровнях: Глобально → Папка → Файл.' : 'Control card detail levels (Title Only, Elements List, Preview, Full Content) across three levels: Global → Folder → File.',
+            welcomeFocusTitle: isRu ? 'Фокус на связанных элементах' : 'Focus on Related Elements',
+            welcomeFocusDesc: isRu ? 'Нажмите на иконку прицела ◎ у элемента, чтобы подсветить все связанные с ним вызовы и импорты на канвасе (активный фокус выделяется жёлтым цветом).' : 'Click the target icon ◎ on an element to highlight all related calls and imports on the canvas (active focus is highlighted in yellow).',
+            welcomeHistoryTitle: isRu ? 'Фильтры и история версий' : 'Filters & Version History',
+            welcomeHistoryDesc: isRu ? 'Фильтруйте типы элементов внутри карточек и собирайте полную историю изменений любой функции или класса через меню ⋮.' : 'Filter element types inside cards and collect the full modification history of any function or class via the ⋮ menu.',
+            goToFirstEpisode: isRu ? 'Перейти к первому эпизоду' : 'Go to First Episode',
+            mainstreamLabel: isRu ? 'Основной поток' : 'Mainstream',
+            mainstreamTooltip: isRu ? 'Путь от корня к текущей ветке Mainstream (изменяется в проводнике Хроники)' : 'Path from root to current Mainstream branch (editable in Chronicle Explorer)',
+            filterNames: {
+                imports: isRu ? 'Импорты' : 'Imports',
+                classes: isRu ? 'Классы' : 'Classes',
+                functions: isRu ? 'Функции' : 'Functions',
+                variables: isRu ? 'Переменные' : 'Variables',
+                comments: isRu ? 'Комментарии' : 'Comments',
+                logs: isRu ? 'Логи' : 'Logs',
+                markdown_headers: isRu ? 'Заголовки Markdown' : 'Markdown Headers'
+            }
+        };
         return `
         <!DOCTYPE HTML>
         <html>
@@ -458,6 +723,55 @@ export class EvolutionMapManager {
                 #navigator-panel.collapsed #navigator-header {
                     justify-content: center;
                 }
+                #mainstream-path-bar {
+                    padding: 6px 10px;
+                    border-bottom: 1px solid var(--vscode-panel-border);
+                    background: rgba(255, 215, 0, 0.06);
+                    font-size: 11px;
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    gap: 4px;
+                    flex-shrink: 0;
+                }
+                #navigator-panel.collapsed #mainstream-path-bar {
+                    display: none;
+                }
+                .mainstream-bar-title {
+                    color: #ffd700;
+                    font-weight: 600;
+                    margin-right: 4px;
+                    white-space: nowrap;
+                }
+                .mainstream-step {
+                    background: rgba(255, 215, 0, 0.14);
+                    color: var(--vscode-editor-foreground);
+                    border: 1px solid rgba(255, 215, 0, 0.35);
+                    border-radius: 3px;
+                    padding: 1px 5px;
+                    cursor: pointer;
+                    font-size: 11px;
+                    transition: background 0.15s ease;
+                }
+                .mainstream-step:hover {
+                    background: rgba(255, 215, 0, 0.28);
+                }
+                .mainstream-step.head {
+                    background: rgba(255, 215, 0, 0.25);
+                    border-color: #ffd700;
+                    font-weight: 600;
+                }
+                .mainstream-arrow {
+                    color: var(--vscode-description-foreground);
+                    font-size: 10px;
+                }
+                .metro-node.mainstream-head .node-icon {
+                    box-shadow: 0 0 0 2px #ffd700;
+                }
+                .metro-node.mainstream-path .node-label {
+                    color: #ffd700;
+                    font-weight: 500;
+                }
                 .nav-buttons { display: flex; }
                 .nav-btn {
                     background: none; border: 1px solid transparent; color: var(--vscode-foreground); cursor: pointer;
@@ -468,7 +782,7 @@ export class EvolutionMapManager {
                     flex-direction: column; 
                 }
                 
-                #navigator-content { flex-grow: 1; overflow: auto; position: relative; }
+                #navigator-content { flex: 1 1 0%; min-height: 60px; overflow: auto; position: relative; }
                 
                 #navigator-resizer {
                     width: 5px;
@@ -556,9 +870,10 @@ export class EvolutionMapManager {
                 #navigator-panel.collapsed .node-label { display: none; }                
                 #main-content-panel { flex-grow: 1; display: flex; flex-direction: column; min-width: 0; position: relative; }
                 #main-canvas-container { flex-grow: 1; position: relative; overflow: hidden; width: 100%; height: 100%; }
-                #main-canvas { position: absolute; min-width: 100%; min-height: 100%; width: auto; height: auto; }
+                #main-canvas { position: absolute; top: 0; left: 0; min-width: 100%; min-height: 100%; width: 100%; height: 100%; }
                 .canvas-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: none; }
-                .canvas-layer.active { display: block; }                
+                .canvas-layer.active { display: block; }
+                .episode-loading { padding: 40px; text-align: center; color: var(--vscode-descriptionForeground); font-size: 13px; }                
                 .file-group { position: absolute; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background-color: var(--vscode-side-bar-background); width: 350px !important; box-shadow: 0 2px 8px rgba(0,0,0,0.3); transition: border-color 0.3s ease; }
                 .file-group:hover { border-color: var(--vscode-focus-border); }
                 .file-group.modified { border-color: #e3b341; } .file-group.added { border-color: #3fb950; } .file-group.deleted { border-color: #f85149; } .file-group.restored  { border-color: #ffffff; } 
@@ -574,7 +889,14 @@ export class EvolutionMapManager {
                 .entities-container { padding: 5px 12px; position: relative; }
                 .entity-item { padding: 4px 0; margin: 0; border-bottom: 1px solid var(--vscode-panel-border); position: relative; }
                 .entity-item:last-child { border-bottom: none; padding-bottom: 0; }
+                .entity-item.modified { border: 1px solid #e3b341; border-radius: 3px; margin: 2px 0; padding: 2px 4px; }
+                .entity-item.added { border: 1px solid #3fb950; border-radius: 3px; margin: 2px 0; padding: 2px 4px; }
                 .entity-item.deleted .entity-header { text-decoration: line-through;}
+                #main-canvas.neutral-view .file-group { border-color: var(--vscode-panel-border) !important; }
+                #main-canvas.neutral-view .change-badge { display: none !important; }
+                #main-canvas.neutral-view .entity-item { border: none !important; border-bottom: 1px solid var(--vscode-panel-border) !important; margin: 0 !important; padding: 4px 0 !important; }
+                #main-canvas.neutral-view .entity-item:last-child { border-bottom: none !important; }
+                #main-canvas.neutral-view .entity-diff-btn { display: none !important; }
                 .entity-header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; padding: 2px; background-color: var(--vscode-menu-background); min-width: 0; }
                 .entity-label { font-weight: 400; font-size: 13px; color: var(--vscode-editor-foreground); display: flex; align-items: center; }
                 .entity-type { font-size: 11px; color: var(--vscode-description-foreground); margin-left: 8px; }
@@ -628,11 +950,15 @@ export class EvolutionMapManager {
                 .entity-item.focused .entity-content { max-height: none; overflow-y: visible; }
                 .zoom-controls { position: absolute; bottom: 20px; right: 20px; display: flex; gap: 10px; z-index: 1000; }
                 .zoom-btn { width: 32px; height: 32px; border: 1px solid #30363d; border-radius: 4px; background: var(--vscode-editor-background); color: #c9d1d9; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; }
-                .settings-menu-container { position: relative; } .menu-icon { cursor: pointer; padding: 4px; border-radius: 4px; }
+                .settings-menu-container { position: relative; } .menu-icon { cursor: pointer; padding: 4px; border-radius: 4px; display: flex; align-items: center; gap: 4px; }
+                .menu-icon-label { font-size: 11px; white-space: nowrap; }
                 .menu-icon:hover { background-color: #30363d; }
                 .dropdown-menu { display: none; position: absolute; top: 100%; right: 0; background-color: var(--vscode-menu-background, #252526); border: 1px solid var(--vscode-panel-border); border-radius: 6px; z-index: 1001; min-width: 200px; padding: 5px; box-shadow: 0 8px 24px var(--vscode-widget-shadow); }
                 .dropdown-menu.show { display: block; } 
-                .menu-item { padding: 8px 12px; cursor: pointer; font-size: 13px; border-radius: 4px; }
+                .menu-item { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; cursor: pointer; font-size: 13px; border-radius: 4px; gap: 8px; user-select: none; box-sizing: border-box; }
+                .menu-item .menu-check { opacity: 0; font-size: 13px; font-weight: bold; color: var(--vscode-menu-selectionForeground, #58a6ff); margin-left: auto; pointer-events: none; }
+                .menu-item.selected .menu-check, .menu-item.active .menu-check { opacity: 1; }
+                .menu-item.selected, .menu-item.active { font-weight: 600; color: var(--vscode-menu-selectionForeground, #58a6ff); }
                 .dropdown-menu.visible {
                     display: block !important;
                     animation: fadeIn 0.1s ease-out;
@@ -646,6 +972,7 @@ export class EvolutionMapManager {
                     color: var(--vscode-disabledForeground);
                     background-color: transparent !important;
                     cursor: not-allowed;
+                    pointer-events: none;
                 }
                 .menu-separator { height: 1px; background-color: #30363d; margin: 5px 0; }
                 .menu-header { padding: 8px 12px; font-size: 11px; font-weight: 300; color: #8b949e; }
@@ -763,35 +1090,46 @@ export class EvolutionMapManager {
                 .vscode-button:hover {
                     background-color: #5a5a5a;
                 }
+                #navigator-details-panel {
+                    flex-shrink: 0;
+                    flex-grow: 0;
+                    display: none;
+                    flex-direction: column;
+                    border-top: 1px solid var(--vscode-panel-border);
+                    position: relative;
+                    height: var(--details-panel-height, 220px);
+                    max-height: 80%;
+                    min-height: 80px;
+                    background-color: var(--vscode-side-bar-background);
+                }
+                #navigator-details-panel.expanded {
+                    display: flex;
+                }
+                #navigator-details-panel.collapsed {
+                    height: auto !important;
+                    min-height: 0 !important;
+                }
+                #navigator-details-panel.collapsed #navigator-details-content {
+                    display: none !important;
+                }
+                #navigator-details-panel.collapsed #navigator-details-resizer {
+                    display: none !important;
+                }
                 #navigator-details-resizer {
-                    height: 5px;
+                    height: 8px;
                     width: 100%;
                     cursor: row-resize;
                     background-color: transparent;
                     position: absolute;
-                    top: -2px;
+                    top: -4px;
                     left: 0;
-                    z-index: 101;
+                    right: 0;
+                    z-index: 105;
                     transition: background-color 0.2s ease;
                 }
                 #navigator-details-resizer:hover,
                 #navigator-details-resizer.resizing {
                     background-color: var(--vscode-focusBorder);
-                }
-                #navigator-details-panel {
-                    flex-grow: 1;
-                    min-height: 0;
-                    display: flex;
-                    flex-direction: column;
-                    border-top: 1px solid var(--vscode-panel-border);
-                    transition: max-height 0.3s ease-out, min-height 0.3s ease-out;
-                    max-height: 0;
-                    overflow: hidden;
-                    position: relative;
-                }
-                #navigator-details-panel.expanded {
-                    max-height: 400px;
-                    min-height: 200px;
                 }
                 #navigator-details-header {
                     display: flex;
@@ -801,16 +1139,41 @@ export class EvolutionMapManager {
                     border-bottom: 1px solid var(--vscode-panel-border);
                     cursor: pointer;
                     flex-shrink: 0;
+                    user-select: none;
+                    background-color: var(--vscode-side-bar-background);
+                    transition: background-color 0.15s ease;
+                }
+                #navigator-details-header:hover {
+                    background-color: var(--vscode-list-hoverBackground);
+                }
+                #navigator-details-panel.collapsed #navigator-details-header {
+                    border-bottom: none;
                 }
                 #navigator-details-title {
                     font-size: 12px;
                     font-weight: 500;
-                }                
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
+                .details-chevron {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    flex-shrink: 0;
+                    margin-left: 6px;
+                    transition: transform 0.2s ease;
+                    opacity: 0.8;
+                }
+                #navigator-details-panel.collapsed .details-chevron {
+                    transform: rotate(180deg);
+                }
                 #navigator-details-content {
                     flex-grow: 1;
                     overflow-y: auto;
+                    overflow-x: hidden;
                     padding: 5px 0;
-                    min-height: 150px;
+                    min-height: 0;
                 }
                 .details-list {
                     list-style: none;
@@ -909,17 +1272,228 @@ export class EvolutionMapManager {
                 .menu-item-custom {
                     padding: 4px 12px;
                 }
+                #welcome-screen {
+                    position: absolute;
+                    inset: 0;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    padding: 32px;
+                    overflow-y: auto;
+                    z-index: 500;
+                    background: var(--vscode-editor-background);
+                }
+                #welcome-screen.hidden {
+                    display: none;
+                }
+                .welcome-card {
+                    max-width: 860px;
+                    width: 100%;
+                    background-color: var(--vscode-side-bar-background);
+                    border: 1px solid var(--vscode-panel-border);
+                    border-radius: 8px;
+                    padding: 28px 32px;
+                    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
+                }
+                .welcome-header {
+                    display: flex;
+                    align-items: flex-start;
+                    gap: 16px;
+                    margin-bottom: 24px;
+                    padding-bottom: 16px;
+                    border-bottom: 1px solid var(--vscode-panel-border);
+                }
+                .welcome-title {
+                    margin: 0 0 8px 0;
+                    font-size: 20px;
+                    font-weight: 600;
+                    color: var(--vscode-editor-foreground);
+                }
+                .welcome-subtitle {
+                    margin: 0;
+                    font-size: 13px;
+                    line-height: 1.5;
+                    color: var(--vscode-description-foreground);
+                }
+                .welcome-grid {
+                    display: grid;
+                    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+                    gap: 24px;
+                }
+                .welcome-section h3 {
+                    margin: 0 0 14px 0;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: var(--vscode-editor-foreground);
+                    text-transform: uppercase;
+                    letter-spacing: 0.5px;
+                    opacity: 0.9;
+                }
+                .welcome-legend-list {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 12px;
+                }
+                .welcome-legend-item {
+                    display: flex;
+                    align-items: flex-start;
+                    gap: 12px;
+                    padding: 10px 12px;
+                    border-radius: 6px;
+                    background: var(--vscode-editor-background);
+                    border: 1px solid var(--vscode-panel-border);
+                }
+                .welcome-legend-item.border-added { border-left: 4px solid #3fb950; }
+                .welcome-legend-item.border-modified { border-left: 4px solid #e3b341; }
+                .welcome-legend-item.border-deleted { border-left: 4px solid #f85149; }
+                .welcome-legend-item.border-unchanged { border-left: 4px solid var(--vscode-panel-border); }
+                .welcome-legend-item strong {
+                    display: block;
+                    font-size: 13px;
+                    margin-bottom: 3px;
+                    color: var(--vscode-editor-foreground);
+                }
+                .welcome-legend-item p {
+                    margin: 0;
+                    font-size: 12px;
+                    line-height: 1.4;
+                    color: var(--vscode-description-foreground);
+                }
+                .welcome-features-list {
+                    margin: 0;
+                    padding: 0;
+                    list-style: none;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 12px;
+                }
+                .welcome-features-list li {
+                    padding: 10px 12px;
+                    border-radius: 6px;
+                    background: var(--vscode-editor-background);
+                    border: 1px solid var(--vscode-panel-border);
+                    font-size: 12px;
+                    line-height: 1.45;
+                    color: var(--vscode-description-foreground);
+                }
+                .welcome-features-list li strong {
+                    display: block;
+                    font-size: 13px;
+                    margin-bottom: 3px;
+                    color: var(--vscode-editor-foreground);
+                }
+                .welcome-footer {
+                    margin-top: 24px;
+                    padding-top: 16px;
+                    border-top: 1px solid var(--vscode-panel-border);
+                    display: flex;
+                    justify-content: flex-end;
+                }
+                #welcome-first-episode-btn {
+                    background-color: var(--vscode-button-background, #0e639c);
+                    color: var(--vscode-button-foreground, #ffffff);
+                    border: none;
+                    border-radius: 4px;
+                    padding: 8px 16px;
+                    font-size: 13px;
+                    font-weight: 500;
+                    cursor: pointer;
+                    transition: background-color 0.15s ease;
+                }
+                #welcome-first-episode-btn:hover {
+                    background-color: var(--vscode-button-hoverBackground, #1177bb);
+                }
 
-            </style>
+            
+        .loading-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: var(--vscode-editor-background, #1e1e1e);
+            z-index: 999999;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: opacity 0.3s ease, visibility 0.3s ease;
+        }
+        .loading-overlay.hidden {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+        }
+        .loading-box {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            min-width: 320px;
+            max-width: 440px;
+            padding: 32px;
+            background: var(--vscode-sideBar-background, #252526);
+            border: 1px solid var(--vscode-panel-border, rgba(255,255,255,0.12));
+            border-radius: 8px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+        }
+        .loading-spinner {
+            width: 44px;
+            height: 44px;
+            border: 3px solid rgba(255, 255, 255, 0.12);
+            border-top: 3px solid var(--vscode-progressBar-background, #007acc);
+            border-radius: 50%;
+            animation: evo-spin 0.8s linear infinite;
+            margin-bottom: 18px;
+        }
+        @keyframes evo-spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .loading-title {
+            font-size: 16px;
+            font-weight: 600;
+            color: var(--vscode-editor-foreground, #fff);
+            margin-bottom: 8px;
+        }
+        .loading-subtitle {
+            font-size: 13px;
+            color: var(--vscode-descriptionForeground, #aaa);
+            margin-bottom: 18px;
+        }
+        .loading-progress-bar-container {
+            width: 100%;
+            height: 5px;
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+            overflow: hidden;
+            margin-bottom: 10px;
+        }
+        .loading-progress-bar {
+            width: 12%;
+            height: 100%;
+            background: var(--vscode-progressBar-background, #007acc);
+            border-radius: 3px;
+            transition: width 0.25s ease;
+        }
+        .loading-details {
+            font-size: 11px;
+            color: var(--vscode-descriptionForeground, #888);
+        }
+        </style>
         </head>
 
         <body id="main-body">
+        <div id="loading-overlay" class="loading-overlay${isLoading ? '' : ' hidden'}">
+            <div class="loading-box">
+                <div class="loading-spinner"></div>
+                <div class="loading-title">${i18n.evolutionMap}</div>
+                <div class="loading-subtitle" id="loading-status-text">${isRu ? 'Сбор истории проекта и подготовка карты...' : 'Gathering project history and preparing map...'}</div>
+                <div class="loading-progress-bar-container">
+                    <div class="loading-progress-bar" id="loading-progress-bar"></div>
+                </div>
+                <div class="loading-details" id="loading-details"></div>
+            </div>
+        </div>
             <div id="header">            
                 <div class="header-title">
                     <img src="${evoIconUri}" width="20" height="20"/>
-                    <span>Evolution Map</span>
+                    <span>${i18n.evolutionMap}</span>
                 </div>
-                <input type="text" id="search-input" class="search-input" placeholder="Search evolution...">
+                <input type="text" id="search-input" class="search-input" placeholder="${i18n.searchEvolution}">
                 <div class="episode-info-container">
                     <div class="episode-info">
                         <span id="episode-counter"></span>
@@ -927,14 +1501,14 @@ export class EvolutionMapManager {
                     </div>
                 </div>
                 <div class="settings-menu-container">
-                    <div class="menu-icon" id="sponsor-btn" title="Support Chronex" style="color: #FF69B4;">
+                    <div class="menu-icon" id="sponsor-btn" title="${i18n.supportChronex}" style="color: #FF69B4;">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor">
                             <path fill-rule="evenodd" d="M8 1.314C12.438-3.248 23.534 4.735 8 15-7.534 4.736 3.562-3.248 8 1.314z"/>
                         </svg>
                     </div>
 
                     <div class="dropdown-menu" id="sponsor-menu">
-                        <div class="menu-header">Support Chronex ❤️</div>
+                        <div class="menu-header">${i18n.supportChronex} ❤️</div>
                         
                         <div class="menu-item sponsor-link" data-url="https://buymeacoffee.com/fishan">
                             <span style="margin-right:8px">☕</span> Buy Me A Coffee
@@ -955,56 +1529,64 @@ export class EvolutionMapManager {
                 </div>
                 
                 <div class="settings-menu-container">
-                    <div class="menu-icon" id="refresh-btn" title="Refresh Data">
+                    <div class="menu-icon" id="files-mode-btn" title="${i18n.filesModeTooltip}" style="cursor: pointer;">
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1h11A1.5 1.5 0 0 1 15 2.5v11a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 13.5v-11Zm4 5 1.5 1.5L10 5.5l1 1L7 11 4 8l1-.5Z"/></svg>
+                        <span id="files-mode-label" class="menu-icon-label">${i18n.filesModeChanges}</span>
+                    </div>
+                </div>
+                <div class="settings-menu-container">
+                    <div class="menu-icon" id="refresh-btn" title="${i18n.refreshData}">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M13.08,3.52A6.5,6.5,0,1,0,15,9H13.26A4.7,4.7,0,1,1,8,3.3V5.5l4-3Z"></path></svg>
                     </div>
                 </div>
                 <div class="settings-menu-container">
-                    <div class="menu-icon" id="app-settings-btn" title="Functional Settings">
+                    <div class="menu-icon" id="app-settings-btn" title="${i18n.functionalSettings}">
                         <svg width="16" height="16" viewBox="0 0 0.72 0.72" xmlns="http://www.w3.org/2000/svg" fill="currentColor" preserveAspectRatio="xMidYMid meet"><path d="M0.68 0.3h-0.067a0.258 0.258 0 0 0 -0.032 -0.076l0.048 -0.048a0.04 0.04 0 0 0 0 -0.057l-0.028 -0.028a0.04 0.04 0 0 0 -0.057 0l-0.048 0.048A0.26 0.26 0 0 0 0.42 0.107V0.04a0.04 0.04 0 0 0 -0.04 -0.04h-0.04a0.04 0.04 0 0 0 -0.04 0.04v0.067a0.258 0.258 0 0 0 -0.076 0.032L0.176 0.091a0.04 0.04 0 0 0 -0.057 0L0.091 0.12a0.04 0.04 0 0 0 0 0.057l0.048 0.048A0.258 0.258 0 0 0 0.107 0.3H0.04a0.04 0.04 0 0 0 -0.04 0.04v0.04a0.04 0.04 0 0 0 0.04 0.04h0.067a0.258 0.258 0 0 0 0.032 0.076l-0.048 0.048c-0.016 0.016 -0.016 0.041 0 0.057l0.028 0.028c0.016 0.016 0.041 0.016 0.057 0l0.048 -0.048a0.258 0.258 0 0 0 0.076 0.032V0.68a0.04 0.04 0 0 0 0.04 0.04h0.04a0.04 0.04 0 0 0 0.04 -0.04v-0.067a0.258 0.258 0 0 0 0.076 -0.032l0.048 0.048a0.04 0.04 0 0 0 0.057 0l0.028 -0.028a0.04 0.04 0 0 0 0 -0.057l-0.048 -0.048a0.258 0.258 0 0 0 0.032 -0.076H0.68a0.04 0.04 0 0 0 0.04 -0.04v-0.04A0.04 0.04 0 0 0 0.68 0.3M0.36 0.52a0.16 0.16 0 1 1 0 -0.32 0.16 0.16 0 0 1 0 0.32"/></path></svg>
                     </div>
                     <div class="dropdown-menu" id="app-settings-menu">
-                        <div class="menu-header">Initial Episode Position</div>
-                        <div class="menu-item" data-setting="initial-episode" data-value="start">Start from First</div>
-                        <div class="menu-item" data-setting="initial-episode" data-value="end">Start from Last</div>
+                        <div class="menu-header">${i18n.initialEpisodePosition}</div>
+                        <div class="menu-item" data-setting="initial-episode" data-value="start"><span>${i18n.startFromFirst}</span><span class="menu-check">✓</span></div>
+                        <div class="menu-item" data-setting="initial-episode" data-value="end"><span>${i18n.startFromLast}</span><span class="menu-check">✓</span></div>
                         <div class="menu-separator"></div>
-                        <div class="menu-header">Defocus Behavior (from Elements List)</div>
-                        <div class="menu-item" data-setting="defocus-behavior" data-value="preview">Keep as Preview</div>
-                        <div class="menu-item" data-setting="defocus-behavior" data-value="header">Return to Header Only</div>
+                        <div class="menu-header">${i18n.defocusBehavior}</div>
+                        <div class="menu-item" data-setting="defocus-behavior" data-value="preview"><span>${i18n.keepAsPreview}</span><span class="menu-check">✓</span></div>
+                        <div class="menu-item" data-setting="defocus-behavior" data-value="header"><span>${i18n.returnToHeaderOnly}</span><span class="menu-check">✓</span></div>
                         <div class="menu-separator"></div>
-                        <div class="menu-header">Auto-Display Content</div>
+                        <div class="menu-header">${i18n.autoDisplayContent}</div>
                         <div class="menu-item">
-                            <label style="display: block; width: 100%; cursor: pointer;">
-                                <input type="checkbox" id="setting-show-added" data-setting="show-added"> Show for Added Files
+                            <label style="display: flex; align-items: center; justify-content: space-between; width: 100%; cursor: pointer;">
+                                <span>${i18n.showForAddedFiles}</span>
+                                <input type="checkbox" id="setting-show-added" data-setting="show-added" style="cursor: pointer; margin-left: auto;">
                             </label>
                         </div>
                         <div class="menu-item">
-                            <label style="display: block; width: 100%; cursor: pointer;">
-                                <input type="checkbox" id="setting-show-modified" data-setting="show-modified"> Show for Modified Files
+                            <label style="display: flex; align-items: center; justify-content: space-between; width: 100%; cursor: pointer;">
+                                <span>${i18n.showForModifiedFiles}</span>
+                                <input type="checkbox" id="setting-show-modified" data-setting="show-modified" style="cursor: pointer; margin-left: auto;">
                             </label>
                         </div>
                         <div class="menu-separator"></div>
-                        <div class="menu-header">Title-Only Click Action</div>
-                        <div class="menu-item" data-setting="title-click-action" data-value="elements">Expand to Elements List</div>
-                        <div class="menu-item" data-setting="title-click-action" data-value="preview">Expand to Preview</div>
-                        <div class="menu-item" data-setting="title-click-action" data-value="full">Expand to Full Content</div>                        
+                        <div class="menu-header">${i18n.titleOnlyClickAction}</div>
+                        <div class="menu-item" data-setting="title-click-action" data-value="elements"><span>${i18n.expandToElements}</span><span class="menu-check">✓</span></div>
+                        <div class="menu-item" data-setting="title-click-action" data-value="preview"><span>${i18n.expandToPreview}</span><span class="menu-check">✓</span></div>
+                        <div class="menu-item" data-setting="title-click-action" data-value="full"><span>${i18n.expandToFull}</span><span class="menu-check">✓</span></div>                        
                     </div>
                 </div>         
                 <div class="settings-menu-container">
-                    <div class="menu-icon" id="global-settings-btn" title="Global Settings">
+                    <div class="menu-icon" id="global-settings-btn" title="${i18n.globalSettings}">
                         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 9a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm0-5a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm0 10a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>
                     </div>
                     <div class="dropdown-menu" id="global-settings-menu">
-                        <div class="menu-header">Syntax Highlight Theme</div>
+                        <div class="menu-header">${i18n.syntaxTheme}</div>
                         <div class="menu-item-custom">
                             <select id="syntax-theme-select" class="vscode-select"></select>
                         </div>
                         <div class="menu-separator"></div>
-                        <div class="menu-header">Display Mode</div>
-                        <div class="menu-item" data-setting="display" data-value="title">Title Only</div>
-                        <div class="menu-item" data-setting="display" data-value="elements">Elements List</div>
-                        <div class="menu-item" data-setting="display" data-value="preview">Preview</div>
-                        <div class="menu-item" data-setting="display" data-value="full">Full Content</div>
+                        <div class="menu-header">${i18n.displayMode}</div>
+                        <div class="menu-item" data-setting="display" data-value="title"><span>${i18n.titleOnly}</span><span class="menu-check">✓</span></div>
+                        <div class="menu-item" data-setting="display" data-value="elements"><span>${i18n.elementsList}</span><span class="menu-check">✓</span></div>
+                        <div class="menu-item" data-setting="display" data-value="preview"><span>${i18n.preview}</span><span class="menu-check">✓</span></div>
+                        <div class="menu-item" data-setting="display" data-value="full"><span>${i18n.fullContent}</span><span class="menu-check">✓</span></div>
                         <!--
                         <div class="menu-separator"></div>
                         <div class="menu-header">Layout Mode</div>
@@ -1013,16 +1595,16 @@ export class EvolutionMapManager {
                         <div class="menu-item" data-setting="layout" data-value="grid">Grid</div>
                         -->
                         <div class="menu-separator"></div>
-                        <div class="menu-header">File Sorting (Global)</div>
-                        <div class="menu-item" data-setting="sort" data-value="time-added">By Time Added</div>
-                        <div class="menu-item" data-setting="sort" data-value="time-modified">By Time Modified</div>
-                        <div class="menu-item" data-setting="sort" data-value="name">By Name</div>
+                        <div class="menu-header">${i18n.fileSortingGlobal}</div>
+                        <div class="menu-item" data-setting="sort" data-value="time-added"><span>${i18n.byTimeAdded}</span><span class="menu-check">✓</span></div>
+                        <div class="menu-item" data-setting="sort" data-value="time-modified"><span>${i18n.byTimeModified}</span><span class="menu-check">✓</span></div>
+                        <div class="menu-item" data-setting="sort" data-value="name"><span>${i18n.byName}</span><span class="menu-check">✓</span></div>
                         <div class="menu-separator"></div>
-                        <div class="menu-header">Elements Sorting (Inside File)</div>
-                        <div class="menu-item" data-setting="elements-sort" data-value="position">By Position (Default)</div>
-                        <div class="menu-item" data-setting="elements-sort" data-value="status">By Status (Last Changed)</div>
-                        <div class="menu-item" data-setting="elements-sort" data-value="name">By Name</div>
-                        <div class="menu-item" data-setting="elements-sort" data-value="type">Group by Type</div>
+                        <div class="menu-header">${i18n.elementsSorting}</div>
+                        <div class="menu-item" data-setting="elements-sort" data-value="position"><span>${i18n.byPositionDefault}</span><span class="menu-check">✓</span></div>
+                        <div class="menu-item" data-setting="elements-sort" data-value="status"><span>${i18n.byStatusLastChanged}</span><span class="menu-check">✓</span></div>
+                        <div class="menu-item" data-setting="elements-sort" data-value="name"><span>${i18n.byName}</span><span class="menu-check">✓</span></div>
+                        <div class="menu-item" data-setting="elements-sort" data-value="type"><span>${i18n.groupByType}</span><span class="menu-check">✓</span></div>
                     </div>
                 </div>
             </div>
@@ -1032,27 +1614,33 @@ export class EvolutionMapManager {
                     <div id="navigator-header">
                         
                         <div class="nav-buttons">
-                            <button class="nav-btn" id="nav-up-btn" title="Previous Event">
+                            <button class="nav-btn" id="nav-up-btn" title="${i18n.prevEvent}">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 13.1l-6-6L3.4 5.7 8 10.3l4.6-4.6L14 7.1l-6 6z" transform="rotate(180 8 8)"></path></svg>
                             </button>
-                            <button class="nav-btn" id="nav-down-btn" title="Next Event">
+                            <button class="nav-btn" id="nav-down-btn" title="${i18n.nextEvent}">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 13.1l-6-6L3.4 5.7 8 10.3l4.6-4.6L14 7.1l-6 6z"></path></svg>
                             </button>
-                            <button class="nav-btn" id="nav-toggle-btn" title="Toggle Navigator">
+                            <button class="nav-btn" id="nav-toggle-btn" title="${i18n.toggleNavigator}">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M9.8 12.8V3.2h1.6v9.6H9.8zM4.6 3.2v9.6H3.2V3.2h1.4z"></path></svg>
                             </button>
                         </div>
                     </div>
+                    <div id="mainstream-path-bar" class="no-pan" title="${i18n.mainstreamTooltip}"></div>
                     <div id="navigator-content">
                         <div id="metro-map-container"></div>
                     </div>
                     <div id="navigator-details-panel">
-                        <div id="navigator-details-header" class="no-pan" title="Toggle Details">
-                            <span id="navigator-details-title">Episode Details</span>                            
-                        </div>
                         <div id="navigator-details-resizer"></div>
+                        <div id="navigator-details-header" class="no-pan" title="${i18n.toggleDetails}">
+                            <span id="navigator-details-title">${i18n.episodeDetails}</span>
+                            <span class="details-chevron">
+                                <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
+                                    <path d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
+                                </svg>
+                            </span>
+                        </div>
                         <div id="navigator-details-content" class="no-pan">
-                            </div>
+                        </div>
                     </div>
                     <div id="navigator-resizer"></div>
                 </div>
@@ -1060,9 +1648,75 @@ export class EvolutionMapManager {
                 <div id="main-content-panel">
                     <div id="main-canvas-container">
                         <div id="main-canvas"></div>
+                        <div id="welcome-screen" class="hidden no-pan">
+                            <div class="welcome-card">
+                                <div class="welcome-header">
+                                    <img src="${evoIconUri}" width="36" height="36" />
+                                    <div>
+                                        <h2 class="welcome-title">${i18n.welcomeTitle}</h2>
+                                        <p class="welcome-subtitle">${i18n.welcomeSubtitle}</p>
+                                    </div>
+                                </div>
+                                <div class="welcome-grid">
+                                    <div class="welcome-section">
+                                        <h3>${i18n.welcomeColorsTitle}</h3>
+                                        <div class="welcome-legend-list">
+                                            <div class="welcome-legend-item border-added">
+                                                <div>
+                                                    <strong>${i18n.welcomeAddedTitle}</strong>
+                                                    <p>${i18n.welcomeAddedDesc}</p>
+                                                </div>
+                                            </div>
+                                            <div class="welcome-legend-item border-modified">
+                                                <div>
+                                                    <strong>${i18n.welcomeModifiedTitle}</strong>
+                                                    <p>${i18n.welcomeModifiedDesc}</p>
+                                                </div>
+                                            </div>
+                                            <div class="welcome-legend-item border-deleted">
+                                                <div>
+                                                    <strong>${i18n.welcomeDeletedTitle}</strong>
+                                                    <p>${i18n.welcomeDeletedDesc}</p>
+                                                </div>
+                                            </div>
+                                            <div class="welcome-legend-item border-unchanged">
+                                                <div>
+                                                    <strong>${i18n.welcomeUnchangedTitle}</strong>
+                                                    <p>${i18n.welcomeUnchangedDesc}</p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="welcome-section">
+                                        <h3>${i18n.welcomeFeaturesTitle}</h3>
+                                        <ul class="welcome-features-list">
+                                            <li>
+                                                <strong>${i18n.welcomeNavTitle}</strong>
+                                                ${i18n.welcomeNavDesc}
+                                            </li>
+                                            <li>
+                                                <strong>${i18n.welcomeModesTitle}</strong>
+                                                ${i18n.welcomeModesDesc}
+                                            </li>
+                                            <li>
+                                                <strong>${i18n.welcomeFocusTitle}</strong>
+                                                ${i18n.welcomeFocusDesc}
+                                            </li>
+                                            <li>
+                                                <strong>${i18n.welcomeHistoryTitle}</strong>
+                                                ${i18n.welcomeHistoryDesc}
+                                            </li>
+                                        </ul>
+                                    </div>
+                                </div>
+                                <div class="welcome-footer">
+                                    <button id="welcome-first-episode-btn" class="popup-button">${i18n.goToFirstEpisode} →</button>
+                                </div>
+                            </div>
+                        </div>
                     </div>
                     <div class="zoom-controls">
-                        <button class="zoom-btn" id="reset-view">↺</button>
+                        <button class="zoom-btn" id="reset-view" title="${i18n.resetView}">↺</button>
                     </div>
                 </div>
             </div>
@@ -1070,7 +1724,7 @@ export class EvolutionMapManager {
             <div id="element-detail-popup" class="hidden">
                 <div class="popup-content">
                     <div class="popup-header">
-                        <span class="popup-title">Element Details</span>
+                        <span class="popup-title">${i18n.elementDetails}</span>
                         <button class="close-popup-btn">
                             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M7.48 8l3.75 3.75-1.48 1.48L6 9.48l-3.75 3.75-1.48-1.48L4.52 8 .77 4.25l1.48-1.48L6 6.52l3.75-3.75 1.48 1.48L7.48 8Z"></path></svg>
                         </button>
@@ -1081,10 +1735,39 @@ export class EvolutionMapManager {
                 </div>
             </div>
             <script nonce="${nonce}">
+                const i18n = ${JSON.stringify(i18n)};
+                const isRuLocale = ${isRu};
+                globalThis.isRuGlobal = ${isRu};
+                const changeTypeLabels = {
+                    added: i18n.badgeAdded,
+                    modified: i18n.badgeModified,
+                    deleted: i18n.badgeDeleted,
+                    renamed: i18n.badgeRenamed,
+                    restored: i18n.badgeRestored,
+                    unchanged: i18n.badgeUnchanged
+                };
+                function formatChangeType(type) {
+                    return changeTypeLabels[type] || type;
+                }
+                function formatNodeLabel(label) {
+                    if (!label) return '';
+                    if (isRuLocale) {
+                        const trackMatch = label.match(/^Track '(.+)' started$/);
+                        if (trackMatch) return \`Начало трека '\${trackMatch[1]}'\`;
+                        const cpMatch = label.match(/^Checkpoint:\\s*(.+)$/);
+                        if (cpMatch) return \`Контрольная точка: \${cpMatch[1]}\`;
+                        const epMatch = label.match(/^Episode\\s+(\\d+)$/);
+                        if (epMatch) return \`Эпизод \${epMatch[1]}\`;
+                    }
+                    return label;
+                }
                 window.onerror = function(msg, url, lineNo, columnNo, error) {
                     return false;
                 };
                 const vscode = acquireVsCodeApi();
+                const isRuGlobal = ${isRu};
+                const IS_LOADING = ${isLoading};
+                const loadingStartedAt = Date.now();
                 const savedSettings = JSON.parse(\`${JSON.stringify(settings)}\`);
                 const themeUris = JSON.parse(\`${themeUrisJson}\`);
                 const availableThemes = JSON.parse(\`${availableThemesJson}\`);
@@ -1094,6 +1777,9 @@ export class EvolutionMapManager {
                 let episodes = JSON.parse(\`${episodesJson}\`);
                 let activeTrackId = JSON.parse(\`${activeTrackIdJson}\`);
                 let activeTrackLineageIds = JSON.parse(\`${activeTrackLineageIdsJson}\`);
+                let mainstreamTrackId = JSON.parse(\`${mainstreamTrackIdJson}\`);
+                let mainstreamLineageIds = JSON.parse(\`${mainstreamLineageIdsJson}\`);
+                let mainstreamPath = JSON.parse(\`${mainstreamPathJson}\`);
                 let activeNodeIndex = 0;
                 let currentEpisodeIndex = 0;
                 const panzoomInstances = new Map();
@@ -1108,6 +1794,58 @@ export class EvolutionMapManager {
                 let globalLayoutMode = savedSettings.layoutMode || 'folder';
                 let fileSpecificSettings = new Map();
                 let folderSpecificSettings = new Map();
+
+                function updateMenuCheckmarks(menu) {
+                    if (!menu) return;
+
+                    if (menu.id === 'global-settings-menu') {
+                        menu.querySelectorAll('.menu-item[data-setting="display"]').forEach(item => {
+                            item.classList.toggle('selected', item.dataset.value === globalDisplayMode);
+                        });
+                        menu.querySelectorAll('.menu-item[data-setting="sort"]').forEach(item => {
+                            item.classList.toggle('selected', item.dataset.value === globalSortMode);
+                        });
+                        menu.querySelectorAll('.menu-item[data-setting="elements-sort"]').forEach(item => {
+                            item.classList.toggle('selected', item.dataset.value === globalElementsSortMode);
+                        });
+                    } else if (menu.id === 'app-settings-menu') {
+                        menu.querySelectorAll('.menu-item[data-setting="initial-episode"]').forEach(item => {
+                            item.classList.toggle('selected', item.dataset.value === globalInitialEpisode);
+                        });
+                        menu.querySelectorAll('.menu-item[data-setting="defocus-behavior"]').forEach(item => {
+                            item.classList.toggle('selected', item.dataset.value === globalDefocusBehavior);
+                        });
+                        menu.querySelectorAll('.menu-item[data-setting="title-click-action"]').forEach(item => {
+                            item.classList.toggle('selected', item.dataset.value === globalTitleClickAction);
+                        });
+                        const showAdded = document.getElementById('setting-show-added');
+                        if (showAdded) showAdded.checked = !!globalShowAddedAsFull;
+                        const showModified = document.getElementById('setting-show-modified');
+                        if (showModified) showModified.checked = !!globalShowModifiedAsFull;
+                    } else if (menu.classList.contains('folder-settings-menu')) {
+                        const folderContainer = menu.closest('.folder-container');
+                        const folderPath = folderContainer ? folderContainer.dataset.folderPath : null;
+                        const folderSettings = (folderPath && folderSpecificSettings.get(folderPath)) || {};
+                        const currentDisplay = folderSettings.displayMode || 'inherit';
+                        const currentSort = folderSettings.sortMode || globalSortMode;
+
+                        menu.querySelectorAll('.menu-item[data-setting="display"]').forEach(item => {
+                            item.classList.toggle('selected', item.dataset.value === currentDisplay);
+                        });
+                        menu.querySelectorAll('.menu-item[data-setting="sort"]').forEach(item => {
+                            item.classList.toggle('selected', item.dataset.value === currentSort);
+                        });
+                    } else if (menu.classList.contains('file-settings-menu')) {
+                        const fileGroup = menu.closest('.file-group');
+                        const filePath = fileGroup ? fileGroup.dataset.filePath : null;
+                        const fileSettings = (filePath && fileSpecificSettings.get(filePath)) || {};
+                        const currentDisplay = fileSettings.displayMode || 'inherit';
+
+                        menu.querySelectorAll('.menu-item[data-setting="display"]').forEach(item => {
+                            item.classList.toggle('selected', item.dataset.value === currentDisplay);
+                        });
+                    }
+                }
                 let allUniqueFiles;
                 let allStructure;
                 let globalSortMode = savedSettings.sortMode || 'time-added';
@@ -1116,6 +1854,8 @@ export class EvolutionMapManager {
                 let globalShowAddedAsFull = savedSettings.showAddedAsFull || false;
                 let globalShowModifiedAsFull = savedSettings.showModifiedAsFull || false;
                 let globalTitleClickAction = savedSettings.titleClickAction || 'elements';
+                // Показывать только изменённые файлы эпизода (по умолчанию), либо все файлы.
+                let showOnlyChanges = true;
                 let focusedEntityElement = null;
                 let mouseDownPos = { x: 0, y: 0 };
                 let isDragging = false;
@@ -1358,11 +2098,11 @@ export class EvolutionMapManager {
 
                 function renderEntityContent(entity, displayMode, languageClass, isLastModified = false) {
                     const changeBadge = entity.changeType && entity.changeType !== 'unchanged' 
-                        ? \`<span class="change-badge \${entity.changeType}">\${entity.changeType}</span>\`
+                        ? \`<span class="change-badge \${entity.changeType}">\${formatChangeType(entity.changeType)}</span>\`
                         : '';
                     
                     const diffButton = (entity.changeType === 'modified' || entity.changeType === 'renamed')
-                        ? \`<div class="menu-icon entity-diff-btn" title="Show Changes">
+                        ? \`<div class="menu-icon entity-diff-btn" title="${i18n.showChanges}">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
                                     <rect x="0.5" y="0.5" width="15" height="15" rx="2" fill="none" stroke="#808080" stroke-width="1"/>
                                     <rect x="2" y="4" width="12" height="3" fill="#F85149" fill-opacity="0.7"/>
@@ -1386,21 +2126,21 @@ export class EvolutionMapManager {
                                 <span class="entity-type">\${entity.type}</span>
 
                                 <div class="settings-menu-container">
-                                    <div class="menu-icon entity-focus-btn" title="Focus Related Elements" data-entity-label="\${escapeAttr(entity.label)}">
+                                    <div class="menu-icon entity-focus-btn" title="${i18n.focusRelated}" data-entity-label="\${escapeAttr(entity.label)}">
                                         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM1.5 8a6.5 6.5 0 1 1 13 0 6.5 6.5 0 0 1-13 0Z"></path><path d="M8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"></path></svg>
                                     </div>
                                 </div>
 
                                 <div class="settings-menu-container">
-                                    <div class="menu-icon element-actions-btn" title="Element Actions">
+                                    <div class="menu-icon element-actions-btn" title="${i18n.elementActions}">
                                         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 9a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm0-5a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm0 10a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>
                                     </div>
                                     <div class="dropdown-menu element-actions-menu">
-                                        <div class="menu-item" data-action="copy-element-content">Copy Content</div>
+                                        <div class="menu-item" data-action="copy-element-content">${i18n.copyContent}</div>
                                         <div class="menu-separator"></div>
-                                        <div class="menu-item" data-action="open-at-element">Open at Element Location</div>
+                                        <div class="menu-item" data-action="open-at-element">${i18n.openAtElement}</div>
                                         <div class="menu-separator"></div>
-                                        <div class="menu-item" data-action="collect-versions">Collect Versions</div>
+                                        <div class="menu-item" data-action="collect-versions">${i18n.collectVersions}</div>
                                     </div>
                                 </div>
                             </div>
@@ -1430,38 +2170,39 @@ export class EvolutionMapManager {
                 function setupDetailsResizer() {
                     const resizer = document.getElementById('navigator-details-resizer');
                     const panel = document.getElementById('navigator-details-panel');
-                    const content = document.getElementById('navigator-details-content');
+                    const navigatorPanel = document.getElementById('navigator-panel');
+                    if (!resizer || !panel || !navigatorPanel) return;
                     
-                    const savedHeight = savedSettings.detailsPanelHeight;
-                    if (savedHeight && panel.classList.contains('expanded')) {
-                        panel.style.minHeight = savedHeight + 'px';
+                    const savedHeight = savedSettings.detailsPanelHeight || 220;
+                    panel.style.setProperty('--details-panel-height', savedHeight + 'px');
+
+                    if (savedSettings.detailsCollapsed) {
+                        panel.classList.add('collapsed');
                     }
 
                     let isResizing = false;
 
                     resizer.addEventListener('mousedown', (e) => {
+                        if (panel.classList.contains('collapsed')) return;
                         isResizing = true;
                         resizer.classList.add('resizing');
                         document.body.style.cursor = 'row-resize';
                         document.body.style.userSelect = 'none';
                         e.preventDefault();
+                        e.stopPropagation();
                     });
 
                     document.addEventListener('mousemove', (e) => {
                         if (!isResizing) return;
                         
-                        const navigatorPanel = document.getElementById('navigator-panel');
                         const navigatorRect = navigatorPanel.getBoundingClientRect();
-                        
                         const newHeight = navigatorRect.bottom - e.clientY;
                         
-                        const minHeight = 100;
-                        const maxHeight = navigatorRect.height * 0.7;
+                        const minHeight = 80;
+                        const maxHeight = Math.max(120, navigatorRect.height * 0.8);
                         
-                        if (newHeight >= minHeight && newHeight <= maxHeight) {
-                            panel.style.minHeight = newHeight + 'px';
-                            panel.style.maxHeight = 'none';
-                        }
+                        const clampedHeight = Math.round(Math.max(minHeight, Math.min(newHeight, maxHeight)));
+                        panel.style.setProperty('--details-panel-height', clampedHeight + 'px');
                     });
 
                     document.addEventListener('mouseup', (e) => {
@@ -1471,7 +2212,8 @@ export class EvolutionMapManager {
                             document.body.style.cursor = '';
                             document.body.style.userSelect = '';
                             
-                            const finalHeight = parseInt(panel.style.minHeight, 10);
+                            const valStr = panel.style.getPropertyValue('--details-panel-height');
+                            const finalHeight = parseInt(valStr, 10);
                             if (finalHeight && !isNaN(finalHeight)) {
                                 vscode.postMessage({ 
                                     command: 'evolutionMap:saveSetting', 
@@ -1533,16 +2275,18 @@ function renderFileGroup(file, position, episodeIndex) {
 
     let displayMode = fileSettings.displayMode || folderSettings.displayMode || globalDisplayMode;
 
-    if (isTextFile && displayMode === 'elements') {
-        displayMode = 'preview';
+    if (!fileSettings.displayMode && !folderSettings.displayMode) {
+        if (globalDisplayMode === 'title') {
+            if (globalShowAddedAsFull && file.changeType === 'added') {
+                displayMode = 'full';
+            } else if (globalShowModifiedAsFull && file.changeType === 'modified') {
+                displayMode = 'full';
+            }
+        }
     }
 
-    if (!fileSettings.displayMode) {
-        if ((file.changeType === 'modified' || file.changeType === 'added') && !isTextFile) {
-            displayMode = 'elements';
-        } else if (file.changeType === 'deleted') {
-            displayMode = 'preview';
-        }
+    if (isTextFile && displayMode === 'elements') {
+        displayMode = 'preview';
     }
 
     const isTitleOnly = displayMode === 'title';
@@ -1552,12 +2296,12 @@ function renderFileGroup(file, position, episodeIndex) {
     let changeBadgeHtml = '';
     if (file.changeType !== 'unchanged') {
         const badgeClass = file.changeType;
-        const badgeText = file.changeType === 'restored' ? 'restored' : file.changeType;
+        const badgeText = formatChangeType(file.changeType === 'restored' ? 'restored' : file.changeType);
         changeBadgeHtml = \`<span class="change-badge \${badgeClass}">\${badgeText}</span>\`;
     }
 
     const lastModified = file.lastModified ? new Date(file.lastModified).toLocaleString() : '';
-    const dateHtml = lastModified ? \`<span class="file-date" title="Timestamp: \${lastModified}">\${lastModified}</span>\` : '';
+    const dateHtml = lastModified ? \`<span class="file-date" title="${i18n.time}: \${lastModified}">\${lastModified}</span>\` : '';
 
     let entitiesToRender = (file.entities || []).map((e, index) => ({ ...e, originalIndex: index }));
 
@@ -1598,14 +2342,6 @@ function renderFileGroup(file, position, episodeIndex) {
         const languageClass = getLanguageClass(filePath);
         let entityDisplayMode = displayMode;
 
-        if ((file.changeType === 'modified' || file.changeType === 'added') && !isTextFile) {
-            if (entity.changeType === 'modified' || entity.changeType === 'renamed') {
-                entityDisplayMode = 'preview';
-            } else {
-                entityDisplayMode = 'elements';
-            }
-        }
-
         const entityToRender = { ...entity };
         
         if (file.changeType === 'restored' || file.changeType === 'unchanged') {
@@ -1616,12 +2352,13 @@ function renderFileGroup(file, position, episodeIndex) {
 
         let groupHeader = '';
         if (globalElementsSortMode === 'type' && entity.type !== lastType && !hiddenClass) {
-            const typeLabel = entity.type.charAt(0).toUpperCase() + entity.type.slice(1) + 's';
+            const typeLabel = (i18n.filterNames && (i18n.filterNames[entity.type + 's'] || i18n.filterNames[entity.type])) || (entity.type.charAt(0).toUpperCase() + entity.type.slice(1) + 's');
             groupHeader = \`<div class="entity-group-header" style="padding: 4px 8px; font-size: 10px; font-weight: bold; color: var(--vscode-description-foreground); background: rgba(128,128,128,0.1); margin-top: 4px; border-radius: 2px;">\${typeLabel}</div>\`;
             lastType = entity.type;
         }
 
-        const entityHtml = \`<div class="entity-item \${hiddenClass}" 
+        const entityChangeClass = entityToRender.changeType && entityToRender.changeType !== 'unchanged' ? entityToRender.changeType : '';
+        const entityHtml = \`<div class="entity-item \${entityChangeClass} \${hiddenClass}" 
             data-entity-id="\${escapeAttr(filePath)}-\${originalIndex}" 
             data-original-index="\${originalIndex}" 
             data-entity-signature="$\{escapeAttr(entity.signature)}" 
@@ -1637,7 +2374,7 @@ function renderFileGroup(file, position, episodeIndex) {
     const entityFilterMenuId = \`entity-filter-menu-\${filePath.replace(/[^a-zA-Z0-9]/g, '_')}\`;
     const entityFilterItems = Object.keys(entityFilterSettings).map(key => {
         const checked = entityFilterSettings[key] ? 'checked' : '';
-        return \`<div class="menu-item"><label style="display: block; width: 100%; cursor: pointer;"><input type="checkbox" class="entity-filter-checkbox" data-type="\${key}" \${checked}> \${key.charAt(0).toUpperCase() + key.slice(1)}</label></div>\`;
+        return \`<div class="menu-item"><label style="display: block; width: 100%; cursor: pointer;"><input type="checkbox" class="entity-filter-checkbox" data-type="\${key}" \${checked}> \${(i18n.filterNames && i18n.filterNames[key]) || (key.charAt(0).toUpperCase() + key.slice(1))}</label></div>\`;
     }).join('');
 
     const elementsItemClass = isTextFile ? 'disabled' : '';
@@ -1653,39 +2390,39 @@ function renderFileGroup(file, position, episodeIndex) {
                 <div style="display: flex; align-items: center;">
                     \${changeBadgeHtml}
                     <div class="settings-menu-container">
-                        <div class="menu-icon file-actions-btn" title="File Actions">
+                        <div class="menu-icon file-actions-btn" title="${i18n.fileActions}">
                             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3ZM3 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm10 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"></path></svg>
                         </div>
                         <div class="dropdown-menu file-actions-menu">
-                            <div class="menu-item" data-action="copy-content" data-file-path="\${escapeAttr(filePath)}">Copy Content</div>
+                            <div class="menu-item" data-action="copy-content" data-file-path="\${escapeAttr(filePath)}">${i18n.copyContent}</div>
                             <div class="menu-separator"></div>
-                            <div class="menu-item" data-action="open-editor" data-file-path="\${escapeAttr(filePath)}" data-track-id="\${escapeAttr(file.trackId)}">Open in Editor</div>
-                            <div class="menu-item" data-action="open-to-side" data-file-path="\${escapeAttr(filePath)}" data-track-id="\${escapeAttr(file.trackId)}">Open to the Side</div>
+                            <div class="menu-item" data-action="open-editor" data-file-path="\${escapeAttr(filePath)}" data-track-id="\${escapeAttr(file.trackId)}">${i18n.openInEditor}</div>
+                            <div class="menu-item" data-action="open-to-side" data-file-path="\${escapeAttr(filePath)}" data-track-id="\${escapeAttr(file.trackId)}">${i18n.openToSide}</div>
                             <div class="menu-separator"></div>
-                            <div class="menu-item" data-action="show-history" data-file-path="\${escapeAttr(filePath)}" data-track-id="\${escapeAttr(file.trackId)}">Show File History</div>
+                            <div class="menu-item" data-action="show-history" data-file-path="\${escapeAttr(filePath)}" data-track-id="\${escapeAttr(file.trackId)}">${i18n.showFileHistory}</div>
                         </div>
                     </div>
                     <div class="settings-menu-container">
-                        <div class="menu-icon entity-filter-btn" title="Filter Elements">
+                        <div class="menu-icon entity-filter-btn" title="${i18n.filterElements}">
                             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M2 3.5h16v1H2v-1zm4 4.5h8v1H4v-1zm6 4.5h0v1H6v-1z"></path></svg>
                         </div>
                         <div class="dropdown-menu" id="\${entityFilterMenuId}">
-                            <div class="menu-header">Show Elements</div>
+                            <div class="menu-header">${i18n.showElements}</div>
                             \${entityFilterItems}
                         </div>
                     </div>
                     <div class="settings-menu-container">
-                        <div class="menu-icon file-settings-btn" title="Card Settings" data-file-path="\${escapeAttr(filePath)}">
+                        <div class="menu-icon file-settings-btn" title="${i18n.cardSettings}" data-file-path="\${escapeAttr(filePath)}">
                             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 9a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm0-5a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm0 10a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>
                         </div>
                         <div class="dropdown-menu file-settings-menu">
-                            <div class="menu-header">Display Mode</div>
-                            <div class="menu-item" data-setting="display" data-value="title">Title Only</div>
-                            <div class="menu-item \${elementsItemClass}" data-setting="display" data-value="elements">Elements List</div>
-                            <div class="menu-item" data-setting="display" data-value="preview">Preview</div>
-                            <div class="menu-item" data-setting="display" data-value="full">Full Content</div>
+                            <div class="menu-header">${i18n.displayMode}</div>
+                            <div class="menu-item \${(fileSettings.displayMode === 'title') ? 'selected' : ''}" data-setting="display" data-value="title"><span>${i18n.titleOnly}</span><span class="menu-check">✓</span></div>
+                            <div class="menu-item \${elementsItemClass} \${(fileSettings.displayMode === 'elements') ? 'selected' : ''}" data-setting="display" data-value="elements"><span>${i18n.elementsList}</span><span class="menu-check">✓</span></div>
+                            <div class="menu-item \${(fileSettings.displayMode === 'preview') ? 'selected' : ''}" data-setting="display" data-value="preview"><span>${i18n.preview}</span><span class="menu-check">✓</span></div>
+                            <div class="menu-item \${(fileSettings.displayMode === 'full') ? 'selected' : ''}" data-setting="display" data-value="full"><span>${i18n.fullContent}</span><span class="menu-check">✓</span></div>
                             <div class="menu-separator"></div>
-                            <div class="menu-item" data-setting="display" data-value="inherit">Inherit from Folder</div>
+                            <div class="menu-item \${(!fileSettings.displayMode || fileSettings.displayMode === 'inherit') ? 'selected' : ''}" data-setting="display" data-value="inherit"><span>${i18n.inheritFromFolder}</span><span class="menu-check">✓</span></div>
                         </div>
                     </div>
                 </div>
@@ -1704,7 +2441,7 @@ function renderFileGroup(file, position, episodeIndex) {
                         finalHtml += renderFolder(node.subfolders[name], fullPath, visibleFiles, episodeIndex);
                     }                    
                     if (node.files && node.files.length > 0) {
-                        const label = path || 'Project Root';
+                        const label = path || '${i18n.projectRoot}';
                         const folderPathForDataAttr = path || '.';
                         const folderSettings = folderSpecificSettings.get(folderPathForDataAttr) || {};
                         const sortedFilePaths = sortFiles([...node.files], visibleFiles, episodeIndex, folderSettings.sortMode || globalSortMode);
@@ -1723,22 +2460,22 @@ function renderFileGroup(file, position, episodeIndex) {
                                 <div class="folder-content">
                                     <div class="folder-settings-container">
                                         <div class="settings-menu-container">
-                                            <div class="menu-icon folder-settings-btn" title="Folder Settings">
+                                            <div class="menu-icon folder-settings-btn" title="${i18n.folderSettings}">
                                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 9a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm0-5a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm0 10a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>
                                             </div>
                                             <div class="dropdown-menu folder-settings-menu">
-                                                <div class="menu-header">Display Mode</div>
-                                                <div class="menu-item" data-setting="display" data-value="title">Title Only</div>
-                                                <div class="menu-item" data-setting="display" data-value="elements">Elements List</div>
-                                                <div class="menu-item" data-setting="display" data-value="preview">Preview</div>
-                                                <div class="menu-item" data-setting="display" data-value="full">Full Content</div>
+                                                <div class="menu-header">${i18n.displayMode}</div>
+                                                <div class="menu-item \${(folderSettings.displayMode === 'title') ? 'selected' : ''}" data-setting="display" data-value="title"><span>${i18n.titleOnly}</span><span class="menu-check">✓</span></div>
+                                                <div class="menu-item \${(folderSettings.displayMode === 'elements') ? 'selected' : ''}" data-setting="display" data-value="elements"><span>${i18n.elementsList}</span><span class="menu-check">✓</span></div>
+                                                <div class="menu-item \${(folderSettings.displayMode === 'preview') ? 'selected' : ''}" data-setting="display" data-value="preview"><span>${i18n.preview}</span><span class="menu-check">✓</span></div>
+                                                <div class="menu-item \${(folderSettings.displayMode === 'full') ? 'selected' : ''}" data-setting="display" data-value="full"><span>${i18n.fullContent}</span><span class="menu-check">✓</span></div>
                                                 <div class="menu-separator"></div>
-                                                <div class="menu-item" data-setting="display" data-value="inherit">Inherit from Global</div>
+                                                <div class="menu-item \${(!folderSettings.displayMode || folderSettings.displayMode === 'inherit') ? 'selected' : ''}" data-setting="display" data-value="inherit"><span>${i18n.inheritFromGlobal}</span><span class="menu-check">✓</span></div>
                                                 <div class="menu-separator"></div>
-                                                <div class="menu-header">Sorting</div>
-                                                <div class="menu-item" data-setting="sort" data-value="time-added">By Time Added</div>
-                                                <div class="menu-item" data-setting="sort" data-value="time-modified">By Time Modified</div>
-                                                <div class="menu-item" data-setting="sort" data-value="name">By Name</div>
+                                                <div class="menu-header">${i18n.sorting}</div>
+                                                <div class="menu-item \${(folderSettings.sortMode === 'time-added' || (!folderSettings.sortMode && globalSortMode === 'time-added')) ? 'selected' : ''}" data-setting="sort" data-value="time-added"><span>${i18n.byTimeAdded}</span><span class="menu-check">✓</span></div>
+                                                <div class="menu-item \${(folderSettings.sortMode === 'time-modified' || (!folderSettings.sortMode && globalSortMode === 'time-modified')) ? 'selected' : ''}" data-setting="sort" data-value="time-modified"><span>${i18n.byTimeModified}</span><span class="menu-check">✓</span></div>
+                                                <div class="menu-item \${(folderSettings.sortMode === 'name' || (!folderSettings.sortMode && globalSortMode === 'name')) ? 'selected' : ''}" data-setting="sort" data-value="name"><span>${i18n.byName}</span><span class="menu-check">✓</span></div>
                                             </div>
                                         </div>
                                     </div>
@@ -1754,16 +2491,23 @@ function renderFileGroup(file, position, episodeIndex) {
                 function renderLayerContent(episodeIndex) {
                     const layer = document.getElementById(\`layer-\${episodeIndex}\`);
                     if (!layer) {
-                        return;
+                        return false;
                     }
-                
+
+                    if (!loadedEpisodes.has(episodeIndex)) {
+                        layer.innerHTML = '<div class="episode-loading">' +
+                            (isRuGlobal ? 'Загрузка эпизода…' : 'Loading episode…') + '</div>';
+                        ensureEpisodeLoaded(episodeIndex);
+                        return false;
+                    }
+
                     const currentEpisode = episodes[episodeIndex];
                     if (!currentEpisode || !currentEpisode.files) {
-                        layer.innerHTML = ''; 
-                        return;
+                        layer.innerHTML = '';
+                        return true;
                     }
                 
-                    const visibleFiles = new Map(currentEpisode.files.map(f => [f.filePath, f]));
+                    const visibleFiles = new Map(currentEpisode.files.map(f => [f.filePath, resolveSlimFile(f, episodeIndex)]));
                 
                     const episodeStructure = { files: [], subfolders: {} };
                     currentEpisode.files.forEach(file => {
@@ -1834,6 +2578,7 @@ function renderFileGroup(file, position, episodeIndex) {
                     setTimeout(() => {
                         restoreCameraState(episodeIndex);
                     }, 100);
+                    return true;
                 }
 
                 function layoutAndPositionElements(container) {
@@ -1867,15 +2612,71 @@ function renderFileGroup(file, position, episodeIndex) {
                 window.addEventListener('message', event => {
                     const message = event.data;
                     switch (message.command) {
-                        case 'updateData': {                           
+                        case 'updateData': {
                             const savedEpisodeIndex = currentEpisodeIndex;
                             const savedNodeIndex = activeNodeIndex;                            
                             saveCameraState(savedEpisodeIndex);
                             mapNodes = message.payload.mapNodes;
                             episodes = message.payload.episodes;
+                            loadedEpisodes.clear();
+                            requestedEpisodes.clear();
                             activeTrackId = message.payload.activeTrackId;
-                            activeTrackLineageIds = message.payload.activeTrackLineageIds;                            
-                            initialize(true);
+                            activeTrackLineageIds = message.payload.activeTrackLineageIds;
+                            if (message.payload.mainstreamTrackId !== undefined) mainstreamTrackId = message.payload.mainstreamTrackId;
+                            if (message.payload.mainstreamLineageIds !== undefined) mainstreamLineageIds = message.payload.mainstreamLineageIds;
+                            if (message.payload.mainstreamPath !== undefined) mainstreamPath = message.payload.mainstreamPath;
+                            
+                            const overlay = document.getElementById('loading-overlay');
+                            if (overlay) {
+                                overlay.classList.add('hidden');
+                                setTimeout(() => overlay.remove(), 400);
+                            }
+                            initialize(!isInitialized ? false : true);
+                            break;
+                        }
+                        case 'episodeData': {
+                            const { index, files, entities } = message.payload || {};
+                            if (typeof index !== 'number' || !episodes[index]) { break; }
+                            episodes[index].files = files || [];
+                            episodes[index].entities = entities || [];
+                            loadedEpisodes.add(index);
+                            requestedEpisodes.delete(index);
+                            buildFileDataIndex();
+                            const layer = document.getElementById('layer-' + index);
+                            if (layer && layer.classList.contains('active')) {
+                                renderLayerContent(index);
+                                layer.dataset.rendered = 'true';
+                            }
+                            break;
+                        }
+                        case 'loadingError': {
+                            const statusEl = document.getElementById('loading-status-text');
+                            const detailsEl = document.getElementById('loading-details');
+                            const msg = (message.payload && message.payload.message) || 'unknown error';
+                            if (statusEl) statusEl.textContent = (isRuGlobal ? 'Сборка карты прервана: ' : 'Map build failed: ') + msg;
+                            if (detailsEl) detailsEl.textContent = '';
+                            break;
+                        }
+                        case 'loadingProgress': {
+                            const { stage, done, total, elapsedMs } = message.payload || {};
+                            const statusEl = document.getElementById('loading-status-text');
+                            const detailsEl = document.getElementById('loading-details');
+                            const barEl = document.getElementById('loading-progress-bar');
+                            const labels = {
+                                index: isRuGlobal ? 'Чтение индекса треков…' : 'Reading track index…',
+                                episodes: isRuGlobal ? 'Сборка эпизодов' : 'Building episodes',
+                                enrich: isRuGlobal ? 'Разбор сущностей' : 'Parsing entities',
+                                nodes: isRuGlobal ? 'Построение узлов карты…' : 'Building map nodes…'
+                            };
+                            const phaseText = labels[stage] || (isRuGlobal ? 'Подготовка…' : 'Preparing…');
+                            const counter = (typeof done === 'number' && typeof total === 'number' && total > 1) ? \` \${done}/\${total}\` : '';
+                            if (statusEl) statusEl.textContent = phaseText + counter;
+                            if (detailsEl && typeof elapsedMs === 'number') {
+                                detailsEl.textContent = (isRuGlobal ? 'прошло ' : 'elapsed ') + (elapsedMs / 1000).toFixed(1) + (isRuGlobal ? ' с' : ' s');
+                            }
+                            if (barEl && typeof done === 'number' && typeof total === 'number' && total > 0) {
+                                barEl.style.width = Math.max(5, Math.min(100, Math.round(done / total * 100))) + '%';
+                            }
                             break;
                         }
                         case 'receiveDiffResult': {
@@ -1897,24 +2698,24 @@ function renderFileGroup(file, position, episodeIndex) {
                                 const bodyEl = popup.querySelector('.popup-body');
                                 const checkpointDate = new Date(checkpoint.createdAt).toLocaleString();
                                 
-                                let attachmentsHtml = '<h4>Attachments</h4>';
+                                let attachmentsHtml = \`<h4>${i18n.attachments}</h4>\`;
                                 if (checkpoint.attachments && checkpoint.attachments.length > 0) {
                                     attachmentsHtml += '<ul>';
                                     checkpoint.attachments.forEach(att => {
                                         attachmentsHtml += \`<li>\${escapeHtml(att.storedFile)}</li>\`;
                                     });
                                     attachmentsHtml += '</ul>';
-                                    attachmentsHtml += \`<button class="popup-button" data-checkpoint-id="\${checkpoint.id}">Open Attachments Folder</button>\`;
+                                    attachmentsHtml += \`<button class="popup-button" data-checkpoint-id="\${checkpoint.id}">${i18n.openAttachmentsFolder}</button>\`;
                                 } else {
-                                    attachmentsHtml += '<p>No attachments.</p>';
+                                    attachmentsHtml += \`<p>${i18n.noAttachments}</p>\`;
                                 }
 
-                                titleEl.textContent = \`Checkpoint: \${checkpoint.name}\`;
+                                titleEl.textContent = \`${i18n.checkpoint}: \${checkpoint.name}\`;
                                 bodyEl.innerHTML = \`
                                     <div class="checkpoint-details-popup">
-                                        <p style="font-size: 11px; color: var(--vscode-description-foreground); margin-top: 5px;">Created at: \${checkpointDate}</p>
-                                        <h4>Comment</h4>
-                                        <p>\${escapeHtml(checkpoint.comment || 'No comment.')}</p>
+                                        <p style="font-size: 11px; color: var(--vscode-description-foreground); margin-top: 5px;">${i18n.createdAt}: \${checkpointDate}</p>
+                                        <h4>${i18n.comment}</h4>
+                                        <p>\${escapeHtml(checkpoint.comment || i18n.noComment)}</p>
                                         <hr>
                                         \${attachmentsHtml}
                                     </div>
@@ -1938,10 +2739,10 @@ function renderFileGroup(file, position, episodeIndex) {
                                 const titleEl = popup.querySelector('.popup-title');
                                 const bodyEl = popup.querySelector('.popup-body');
 
-                                titleEl.textContent = \`History: \${entitySignature}\`;
+                                titleEl.textContent = \`${i18n.history}: \${entitySignature}\`;
                                 
                                 if (versions.length === 0) {
-                                    bodyEl.innerHTML = '<div style="padding: 20px; text-align: center; color: var(--vscode-description-foreground);">No recorded history for this element found.</div>';
+                                    bodyEl.innerHTML = '<div style="padding: 20px; text-align: center; color: var(--vscode-description-foreground);">${i18n.noRecordedHistory}</div>';
                                     popup.classList.remove('hidden');
                                     return;
                                 }
@@ -1950,10 +2751,10 @@ function renderFileGroup(file, position, episodeIndex) {
                                 
                                 versions.forEach((version, index) => {
                                     const versionDate = new Date(version.timestamp).toLocaleString();
-                                    const trackName = version.trackName || 'Unknown Track';
+                                    const trackName = version.trackName || i18n.unknownTrack;
                                     
                                     const diffButtonHtml = (index > 0)
-                                        ? \`<div class="menu-icon entity-diff-btn" title="Show Changes" data-version-index="\${index}">
+                                        ? \`<div class="menu-icon entity-diff-btn" title="${i18n.showChanges}" data-version-index="\${index}">
                                             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">
                                                 <rect x="0.5" y="0.5" width="15" height="15" rx="2" fill="none" stroke="#808080" stroke-width="1"/>
                                                 <rect x="2" y="4" width="12" height="3" fill="#F85149" fill-opacity="0.7"/>
@@ -1963,7 +2764,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                         : '';
 
                                     const copyButtonHtml = \`
-                                        <div class="menu-icon copy-version-btn" title="Copy Content" data-version-index="\${index}">
+                                        <div class="menu-icon copy-version-btn" title="${i18n.copyContent}" data-version-index="\${index}">
                                             <svg
                                                 xmlns="http://www.w3.org/2000/svg"
                                                 width="16"
@@ -1994,7 +2795,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                                     <div class="version-summary" style="display: flex; align-items: center; gap: 10px; width: 100%;">
                                                         <span style="font-weight:bold; min-width: 20px;">#\${index + 1}</span> 
                                                         <span style="opacity:0.8; font-size: 14px;">\${versionDate}</span> 
-                                                        <span class="detail-item-badge \${badgeClass}">\${version.changeType}</span>
+                                                        <span class="detail-item-badge \${badgeClass}">\${formatChangeType(version.changeType)}</span>
                                                         <span style="margin-left:auto; margin-right: 10px; font-size: 14px; opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px;">\${escapeHtml(trackName)}</span>
                                                     </div>
                                                     <div style="display: flex; align-items: center; gap: 5px;">
@@ -2040,18 +2841,26 @@ function renderFileGroup(file, position, episodeIndex) {
                                         const originalContainer = details.querySelector('.original-content-container');
 
                                         if (diffContainer.style.display === 'none') {
-                                            diffContainer.innerHTML = '<span style="color: var(--vscode-description-foreground);">Loading diff...</span>';
+                                            diffContainer.innerHTML = '<span style="color: var(--vscode-descriptionForeground); font-size: 11px;">${i18n.loadingDiff}</span>';
                                             diffContainer.style.display = 'block';
                                             originalContainer.style.display = 'none';
 
-                                            requestDiff(prevVersion.content, currentVersion.content, (patchLines, error) => {
+                                            const prevContent = prevVersion ? (prevVersion.content || '') : '';
+                                            const currContent = currentVersion ? (currentVersion.content || '') : '';
+
+                                            requestDiff(prevContent, currContent, (patchLines, error) => {
                                                 if (error) {
-                                                    diffContainer.innerHTML = '<span style="color: var(--vscode-errorForeground);">Error loading diff</span>';
+                                                    diffContainer.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">${i18n.errorLoadingDiff}</span>';
                                                     return;
                                                 }
-                                                const lang = getLanguageClass(filePath);
-                                                const html = renderDiffContext(prevVersion.content, patchLines, 'python');
-                                                diffContainer.innerHTML = html;
+                                                try {
+                                                    const lang = getLanguageClass(filePath);
+                                                    const html = renderDiffContext(prevContent, patchLines, lang);
+                                                    diffContainer.innerHTML = html;
+                                                } catch (renderErr) {
+                                                    console.error('renderDiffContext failed:', renderErr);
+                                                    diffContainer.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">${i18n.errorLoadingDiff}</span>';
+                                                }
                                             });
                                         } else {
                                             diffContainer.style.display = 'none';
@@ -2087,18 +2896,6 @@ function renderFileGroup(file, position, episodeIndex) {
                     }
                 });
 
-                let resizeTimeout;
-                window.addEventListener('resize', () => {
-                    clearTimeout(resizeTimeout);
-                    resizeTimeout = setTimeout(() => {
-                        updateCanvasSize();
-                        restoreCameraState(currentEpisodeIndex);
-                    }, 250);
-                });
-
-                panzoomInstances.forEach(instance => {
-                    instance.on('transform', updateCanvasSize);
-                });
 
                 const detailsPanel = document.getElementById('navigator-details-panel');
                 if (detailsPanel) {
@@ -2106,7 +2903,12 @@ function renderFileGroup(file, position, episodeIndex) {
                         const target = e.target;
                         
                         if (target.closest('#navigator-details-header')) {
-                            detailsPanel.classList.toggle('expanded');
+                            detailsPanel.classList.toggle('collapsed');
+                            const isCollapsed = detailsPanel.classList.contains('collapsed');
+                            vscode.postMessage({
+                                command: 'evolutionMap:saveSetting',
+                                payload: { key: 'detailsCollapsed', value: isCollapsed }
+                            });
                             return;
                         }
 
@@ -2163,16 +2965,35 @@ function renderFileGroup(file, position, episodeIndex) {
                         return;
                     }
 
-                    // console.log(\`[UI_DEBUG] Switching view. Active Node: \${activeNode.type} ('\${activeNode.label}'). Target Episode Index: \${episodeIndex}\`);
+                    const mainCanvas = document.getElementById('main-canvas');
+                    const isNeutral = activeNode.type !== 'EPISODE_START';
+                    if (mainCanvas) {
+                        if (isNeutral) {
+                            mainCanvas.classList.add('neutral-view');
+                        } else {
+                            mainCanvas.classList.remove('neutral-view');
+                        }
+                    }
+
+                    const welcomeScreen = document.getElementById('welcome-screen');
+                    const welcomeBtn = document.getElementById('welcome-first-episode-btn');
+                    if (welcomeBtn) {
+                        const hasEpisodes = mapNodes.some(n => n.type === 'EPISODE_START');
+                        welcomeBtn.style.display = hasEpisodes ? '' : 'none';
+                    }
 
                     if (episodeIndex === -1) {
-                        const activeLayer = document.querySelector('.canvas-layer.active');
-                        if (activeLayer) {
-                            activeLayer.classList.remove('active');
+                        document.querySelectorAll('.canvas-layer').forEach(l => l.classList.remove('active'));
+                        if (welcomeScreen) {
+                            welcomeScreen.classList.remove('hidden');
                         }
-                        document.getElementById('episode-counter').textContent = activeNode.label;
+                        document.getElementById('episode-counter').textContent = formatNodeLabel(activeNode.label);
                         document.getElementById('episode-time').textContent = new Date(activeNode.timestamp).toLocaleString();
                         return;
+                    }
+
+                    if (welcomeScreen) {
+                        welcomeScreen.classList.add('hidden');
                     }
                 
                     saveCameraState(currentEpisodeIndex);
@@ -2181,20 +3002,26 @@ function renderFileGroup(file, position, episodeIndex) {
                     const newActiveLayer = document.getElementById(\`layer-\${episodeIndex}\`);
                     if (newActiveLayer) {
                         if (!newActiveLayer.dataset.rendered) {
-                             renderLayerContent(episodeIndex);
-                             newActiveLayer.dataset.rendered = "true";
+                             // данные эпизода ещё едут: пометку «нарисован» ставим только после отрисовки
+                             if (renderLayerContent(episodeIndex)) {
+                                 newActiveLayer.dataset.rendered = "true";
+                             }
                         }
                         newActiveLayer.classList.add('active');
                     }
                     
-                    const episode = episodes[episodeIndex];
-                    if (episode) {
-                        // console.log(\`[UI_DEBUG] Rendering episode \${episodeIndex + 1}. Contains \${episode.files?.length || 0} files.\`);
-                        document.getElementById('episode-counter').textContent = \`Episode \${episodeIndex + 1}/\${episodes.length}\`;
-                        const startTime = new Date(episode.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                        const endTime = new Date(episode.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                        const eventDate = new Date(episode.startTime).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
-                        document.getElementById('episode-time').textContent = \`\${eventDate} (\${startTime} - \${endTime})\`;
+                    if (isNeutral) {
+                        document.getElementById('episode-counter').textContent = formatNodeLabel(activeNode.label);
+                        document.getElementById('episode-time').textContent = new Date(activeNode.timestamp).toLocaleString();
+                    } else {
+                        const episode = episodes[episodeIndex];
+                        if (episode) {
+                            document.getElementById('episode-counter').textContent = \`${i18n.episodeWord} \${episodeIndex + 1}/\${episodes.length}\`;
+                            const startTime = new Date(episode.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                            const endTime = new Date(episode.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                            const eventDate = new Date(episode.startTime).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
+                            document.getElementById('episode-time').textContent = \`\${eventDate} (\${startTime} - \${endTime})\`;
+                        }
                     }
                     
                     currentEpisodeIndex = episodeIndex;
@@ -2256,12 +3083,72 @@ function renderFileGroup(file, position, episodeIndex) {
                     return fileState?.contentAfter ?? null;
                 }
 
+                // Эпизоды приходят манифестом: только пути и типы изменений.
+                // Содержимое конкретного эпизода досылает хост по клику — иначе на большой истории
+                // в страницу уезжают сотни мегабайт и она не успевает разобраться.
+                const loadedEpisodes = new Set();
+                const requestedEpisodes = new Set();
+
+                function ensureEpisodeLoaded(index) {
+                    if (loadedEpisodes.has(index) || requestedEpisodes.has(index)) { return; }
+                    requestedEpisodes.add(index);
+                    vscode.postMessage({ command: 'evolutionMap:loadEpisode', payload: { index, onlyChanges: showOnlyChanges } });
+                }
+
+                function reloadCurrentEpisode() {
+                    const idx = currentEpisodeIndex;
+                    if (idx < 0) { return; }
+                    loadedEpisodes.delete(idx);
+                    requestedEpisodes.delete(idx);
+                    const layer = document.getElementById('layer-' + idx);
+                    if (layer) { layer.dataset.rendered = ''; }
+                    renderLayerContent(idx);
+                }
+
+                function updateFilesModeLabel() {
+                    const label = document.getElementById('files-mode-label');
+                    if (label) { label.textContent = showOnlyChanges ? i18n.filesModeChanges : i18n.filesModeAll; }
+                }
+
+                // Индекс содержимого: путь файла → эпизоды, где лежит его текст и разбор.
+                // Неизменные файлы приходят «худыми» (slim) — текст берём из ближайшего предыдущего эпизода.
+                let fileDataIndex = new Map();
+
+                function buildFileDataIndex() {
+                    fileDataIndex = new Map();
+                    episodes.forEach((ep, i) => {
+                        (ep.files || []).forEach(f => {
+                            if (f.slim) { return; }
+                            let arr = fileDataIndex.get(f.filePath);
+                            if (!arr) { arr = []; fileDataIndex.set(f.filePath, arr); }
+                            arr.push({ index: i, file: f });
+                        });
+                    });
+                }
+
+                function resolveSlimFile(file, episodeIndex) {
+                    if (!file || !file.slim) { return file; }
+                    const arr = fileDataIndex.get(file.filePath);
+                    if (!arr) { return file; }
+                    let source = null;
+                    for (let k = arr.length - 1; k >= 0; k--) {
+                        if (arr[k].index <= episodeIndex) { source = arr[k].file; break; }
+                    }
+                    if (!source) { return file; }
+                    return {
+                        ...source,
+                        changeType: 'unchanged',
+                        lastModified: file.lastModified,
+                        entities: (source.entities || []).map(e => ({ ...e, changeType: 'unchanged' }))
+                    };
+                }
+
                 function getVisibleFileState(filePath, episodeIndex) {
                     const episode = episodes[episodeIndex];
                     if (!episode || !episode.files) {
                         return null;
                     }
-                    return episode.files.find(f => f.filePath === filePath) || null;
+                    return resolveSlimFile(episode.files.find(f => f.filePath === filePath), episodeIndex);
                 }
 
                 function getFirstAppearanceTime(filePath, currentEpisodeIndex) {
@@ -2429,8 +3316,21 @@ function renderFileGroup(file, position, episodeIndex) {
                     activeLayer.querySelectorAll('.faded-out').forEach(el => el.classList.remove('faded-out'));
 
                     if (focusedEntities.length === 0 || !currentFocusLabel) {
+                        activeLayer.querySelectorAll('.entity-focus-btn.active').forEach(b => {
+                            b.classList.remove('active');
+                            b.style.color = '';
+                        });
                         return;
                     }
+                    activeLayer.querySelectorAll('.entity-focus-btn').forEach(b => {
+                        if (b.dataset.entityLabel === currentFocusLabel) {
+                            b.classList.add('active');
+                            b.style.color = '#FFC700';
+                        } else {
+                            b.classList.remove('active');
+                            b.style.color = '';
+                        }
+                    });
 
                     const focusFiles = new Set(focusedEntities.map(record => record.filePath));
                     const focusSignatures = new Set(focusedEntities.map(record => 
@@ -2552,6 +3452,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                 fileGroup.replaceWith(newFileGroup);
                                 
                                 newFileGroup.querySelectorAll('pre code').forEach(block => hljs.highlightElement(block));
+                                updateCanvasSize();
                             }
                             return;
                         }
@@ -2572,17 +3473,26 @@ function renderFileGroup(file, position, episodeIndex) {
                             const contentView = entityItem.querySelector('.entity-content');
                             
                             if (diffView.style.display === 'none') {
-                                diffView.innerHTML = 'Loading...';
+                                diffView.innerHTML = '<span style="color: var(--vscode-descriptionForeground); font-size: 11px;">${i18n.loadingDiff}</span>';
                                 diffView.style.display = 'block';
                                 if (contentView) contentView.style.display = 'none';
 
-                                requestDiff(entity.contentBefore, entity.content, (patchLines, error) => {
-                                    if (error) { diffView.innerHTML = 'Error'; return; }
-                                    
-                                    const lang = getLanguageClass(filePath);
+                                const before = entity.contentBefore || '';
+                                const after = entity.content || '';
 
-                                    const html = renderDiffContext(entity.contentBefore, patchLines, lang);
-                                    diffView.innerHTML = html;
+                                requestDiff(before, after, (patchLines, error) => {
+                                    if (error) {
+                                        diffView.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">${i18n.errorLoadingDiff}</span>';
+                                        return;
+                                    }
+                                    try {
+                                        const lang = getLanguageClass(filePath);
+                                        const html = renderDiffContext(before, patchLines, lang);
+                                        diffView.innerHTML = html;
+                                    } catch (renderErr) {
+                                        console.error('renderDiffContext failed:', renderErr);
+                                        diffView.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">${i18n.errorLoadingDiff}</span>';
+                                    }
                                 });
                             } else {
                                 diffView.style.display = 'none';
@@ -2626,11 +3536,20 @@ function renderFileGroup(file, position, episodeIndex) {
                                 searchInput.value = '';
                                 focusedEntities = [];
                                 currentFocusLabel = null;
+                                document.querySelectorAll('.entity-focus-btn.active').forEach(b => {
+                                    b.classList.remove('active');
+                                    b.style.color = '';
+                                });
                                 applyFocusMode();
                             } else {
                                 currentFocusLabel = searchQuery;
-                                searchInput.value = searchQuery;                                
-                                // console.log(\`[EvolutionMap] Searching for: "\${searchQuery}" in current episode\`);                                
+                                searchInput.value = searchQuery;
+                                document.querySelectorAll('.entity-focus-btn.active').forEach(b => {
+                                    b.classList.remove('active');
+                                    b.style.color = '';
+                                });
+                                focusBtn.classList.add('active');
+                                focusBtn.style.color = '#FFC700';
                                 searchInCurrentEpisode(searchQuery);
                             }
                         }
@@ -2739,6 +3658,7 @@ function renderFileGroup(file, position, episodeIndex) {
                         e.stopPropagation();
                         document.querySelectorAll('.dropdown-menu.show').forEach(m => m.classList.remove('show'));
                         const menu = folderSettingsBtn.closest('.settings-menu-container').querySelector('.dropdown-menu');
+                        updateMenuCheckmarks(menu);
                         menu.classList.toggle('show');
                         return;
                     }
@@ -2762,6 +3682,7 @@ function renderFileGroup(file, position, episodeIndex) {
                         const normalizedPath = filePath.replace(/\\\\/g, '/');
                         
                         const menu = btn.closest('.file-header').querySelector('.file-settings-menu');
+                        updateMenuCheckmarks(menu);
                         menu.classList.toggle('show');
                         return;
                     }
@@ -2852,13 +3773,18 @@ function renderFileGroup(file, position, episodeIndex) {
                                 fileGroup.replaceWith(newFileGroup);
                                 
                                 newFileGroup.querySelectorAll('pre code').forEach(block => hljs.highlightElement(block));
+                                updateCanvasSize();
                             }
                         } else if (folderContainer) {
                             const folderPath = folderContainer.dataset.folderPath;
                             let folderSettings = folderSpecificSettings.get(folderPath) || {};
 
                             if (setting === 'display') {
-                                if (value === 'inherit') delete folderSettings.displayMode; else folderSettings.displayMode = value;
+                                if (value === 'inherit') {
+                                    delete folderSettings.displayMode;
+                                } else {
+                                    folderSettings.displayMode = value;
+                                }
                             }
                             
                             if (setting === 'sort') {
@@ -3004,8 +3930,8 @@ function renderFileGroup(file, position, episodeIndex) {
                     const defaultScale = 0.8;
                     panzoomInstances.forEach((instance, episodeIndex) => {
                         if (instance && !instance.isPaused()) {
-                            instance.moveTo(centerX, centerY);
                             instance.zoomAbs(0, 0, defaultScale);
+                            instance.moveTo(centerX, centerY);
                             saveCameraState(episodeIndex);
                         }
                     });
@@ -3050,6 +3976,15 @@ function renderFileGroup(file, position, episodeIndex) {
                         vscode.postMessage({ command: 'evolutionMap:refresh' });
                     });
 
+                    const filesModeBtn = document.getElementById('files-mode-btn');
+                    if (filesModeBtn) {
+                        filesModeBtn.addEventListener('click', () => {
+                            showOnlyChanges = !showOnlyChanges;
+                            updateFilesModeLabel();
+                            reloadCurrentEpisode();
+                        });
+                    }
+
                     document.getElementById('nav-up-btn').addEventListener('click', () => setActiveNode(activeNodeIndex - 1));
                     document.getElementById('nav-down-btn').addEventListener('click', () => setActiveNode(activeNodeIndex + 1));
                     document.getElementById('nav-toggle-btn').addEventListener('click', () => {
@@ -3068,7 +4003,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                 navContent.scrollLeft = absoluteTrackX - (collapsedWidth / 2);
                             }
                         }
-                        setTimeout(resetView, 250);
+                        setTimeout(updateCanvasSize, 250);
                     });
                     
                     document.getElementById('reset-view').addEventListener('click', () => {
@@ -3080,6 +4015,7 @@ function renderFileGroup(file, position, episodeIndex) {
                     globalSettingsBtn.addEventListener('click', (e) => {
                         e.stopPropagation();
                         document.querySelectorAll('.dropdown-menu.show').forEach(m => m.classList.remove('show'));
+                        updateMenuCheckmarks(globalSettingsMenu);
                         globalSettingsMenu.classList.toggle('show');
                     });
 
@@ -3115,9 +4051,10 @@ function renderFileGroup(file, position, episodeIndex) {
                     }
                     
                     globalSettingsMenu.addEventListener('click', e => {
-                        if (e.target.classList.contains('menu-item')) {
-                            const setting = e.target.dataset.setting;
-                            const value = e.target.dataset.value;
+                        const menuItem = e.target.closest('.menu-item');
+                        if (menuItem) {
+                            const setting = menuItem.dataset.setting;
+                            const value = menuItem.dataset.value;
                             let settingKey = ''; 
                             if (setting === 'display') {
                                 globalDisplayMode = value;
@@ -3146,6 +4083,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                     payload: { key: settingKey, value: value } 
                                 });
                             }
+                            updateMenuCheckmarks(globalSettingsMenu);
                         }
                     });
 
@@ -3154,6 +4092,7 @@ function renderFileGroup(file, position, episodeIndex) {
                     appSettingsBtn.addEventListener('click', (e) => {
                         e.stopPropagation();
                         document.querySelectorAll('.dropdown-menu.show').forEach(m => m.classList.remove('show'));
+                        updateMenuCheckmarks(appSettingsMenu);
                         appSettingsMenu.classList.toggle('show');
                     });
 
@@ -3182,9 +4121,10 @@ function renderFileGroup(file, position, episodeIndex) {
                             }
                             return;
                         }
-                        if (e.target.classList.contains('menu-item')) {
-                            const setting = e.target.dataset.setting;
-                            const value = e.target.dataset.value;
+                        const menuItem = e.target.closest('.menu-item');
+                        if (menuItem && menuItem.dataset.setting) {
+                            const setting = menuItem.dataset.setting;
+                            const value = menuItem.dataset.value;
                             let settingKey = '';
 
                             if (setting === 'initial-episode') {
@@ -3204,6 +4144,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                     payload: { key: settingKey, value: value } 
                                 });
                             }
+                            updateMenuCheckmarks(appSettingsMenu);
                         }
                     });
 
@@ -3235,6 +4176,18 @@ function renderFileGroup(file, position, episodeIndex) {
                         });
                     }
 
+                    const welcomeFirstEpBtn = document.getElementById('welcome-first-episode-btn');
+                    if (welcomeFirstEpBtn) {
+                        welcomeFirstEpBtn.addEventListener('click', (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const firstEpIdx = mapNodes.findIndex(n => n.type === 'EPISODE_START');
+                            if (firstEpIdx !== -1) {
+                                setActiveNode(firstEpIdx);
+                            }
+                        });
+                    }
+
                     const searchInput = document.getElementById('search-input');
                     if (searchInput) {
                         searchInput.addEventListener('keydown', (e) => {
@@ -3262,7 +4215,49 @@ function renderFileGroup(file, position, episodeIndex) {
                     });
                 }
 
+                function renderMainstreamBar() {
+                    const bar = document.getElementById('mainstream-path-bar');
+                    if (!bar) return;
+                    if (!mainstreamPath || mainstreamPath.length === 0) {
+                        bar.style.display = 'none';
+                        return;
+                    }
+                    bar.style.display = 'flex';
+                    bar.innerHTML = '';
+                    bar.title = i18n.mainstreamPathTooltip;
+
+                    const labelSpan = document.createElement('span');
+                    labelSpan.className = 'ms-label';
+                    labelSpan.textContent = i18n.mainstreamPathLabel;
+                    bar.appendChild(labelSpan);
+
+                    const stepsDiv = document.createElement('div');
+                    stepsDiv.className = 'ms-steps';
+
+                    mainstreamPath.forEach((step, idx) => {
+                        if (idx > 0) {
+                            const arrow = document.createElement('span');
+                            arrow.className = 'ms-arrow';
+                            arrow.textContent = '→';
+                            stepsDiv.appendChild(arrow);
+                        }
+                        const stepSpan = document.createElement('span');
+                        stepSpan.className = 'ms-step' + (step.id === mainstreamTrackId ? ' ms-head' : '');
+                        stepSpan.textContent = step.name;
+                        stepSpan.addEventListener('click', () => {
+                            const targetIdx = mapNodes.findIndex(n => n.type === 'TRACK_START' && n.trackId === step.id);
+                            if (targetIdx !== -1) {
+                                setActiveNode(targetIdx);
+                            }
+                        });
+                        stepsDiv.appendChild(stepSpan);
+                    });
+
+                    bar.appendChild(stepsDiv);
+                }
+
                 function renderNavigator() {
+                    renderMainstreamBar();
                     const container = document.getElementById('metro-map-container');
                     if (!container || !mapNodes.length) return;
 
@@ -3329,11 +4324,17 @@ function renderFileGroup(file, position, episodeIndex) {
                         trackColumns.set(trackNode.trackId, targetColumn);
                     });
                     
+                    // Цвет трека берётся из его поля color (ключ темы VS Code, напр. "charts.blue"),
+                    // чтобы совпадать с цветом в проводнике Chronex; в вебвью это CSS-переменная --vscode-*.
                     const trackColorMap = new Map();
                     let colorIndex = 0;
                     for (const trackId of trackColumns.keys()) {
-                        if (!trackColorMap.has(trackId)) {
-                            trackColorMap.set(trackId, \`--track-line-color-\${(colorIndex % 6) + 1}\`);
+                        const trackNode = trackTree.find(t => t.trackId === trackId);
+                        const colorKey = trackNode && trackNode.color;
+                        if (colorKey) {
+                            trackColorMap.set(trackId, \`var(--vscode-\${String(colorKey).replace(/\\./g, '-')})\`);
+                        } else {
+                            trackColorMap.set(trackId, \`var(--track-line-color-\${(colorIndex % 6) + 1})\`);
                             colorIndex++;
                         }
                     }
@@ -3373,7 +4374,7 @@ function renderFileGroup(file, position, episodeIndex) {
                         const height = endY - startY;
 
                         if (height >= 0) {
-                             html += \`<div class="track-line-container" style="left: \${posX}px; top: \${startY}px; height: \${height}px; --track-color: var(\${trackColorVar});"></div>\`;
+                             html += \`<div class="track-line-container" style="left: \${posX}px; top: \${startY}px; height: \${height}px; --track-color: \${trackColorVar};"></div>\`;
                         }
                     }
 
@@ -3386,7 +4387,7 @@ function renderFileGroup(file, position, episodeIndex) {
                             const parentX = parentColumn * TRACK_WIDTH;
                             const branchY = nodeYPosition.get(trackInfo.id);
                             const branchWidth = posX - parentX;
-                            html += \`<div class="track-branch-line" style="left: \${parentX}px; top: \${branchY}px; width: \${branchWidth}px; --track-color: var(\${trackColorVar});"></div>\`;
+                            html += \`<div class="track-branch-line" style="left: \${parentX}px; top: \${branchY}px; width: \${branchWidth}px; --track-color: \${trackColorVar};"></div>\`;
                         }
                     });
 
@@ -3397,20 +4398,32 @@ function renderFileGroup(file, position, episodeIndex) {
                         const trackColorVar = trackColorMap.get(node.trackId);
                         
                         const trackInfo = trackTree.find(t => t.trackId === node.trackId);
-                        const trackName = trackInfo ? trackInfo.label.replace("Track '", "").replace("' started", "") : node.trackId;
-                        let tooltipText = \`Track: \${trackName}\`;
+                        const trackName = trackInfo ? trackInfo.label.replace("Track '", "").replace("' started", "").replace("Начало трека '", "").replace(/'$/g, "") : node.trackId;
+                        const isMainstreamHead = node.trackId === mainstreamTrackId;
+                        const isOnMainstreamPath = Array.isArray(mainstreamLineageIds) && mainstreamLineageIds.includes(node.trackId);
+                        const formattedLabel = formatNodeLabel(node.label);
+                        let tooltipText = \`${i18n.track || 'Track'}: \${trackName}\`;
+                        if (isMainstreamHead) {
+                            tooltipText += \` (★ \${i18n.mainstreamLabel})\`;
+                        } else if (isOnMainstreamPath) {
+                            tooltipText += \` (◆ \${i18n.mainstreamLabel})\`;
+                        }
                         if (node.type === 'EPISODE_START' && node.data) {
                             const startTime = new Date(node.data.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                             const endTime = new Date(node.data.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-                            tooltipText += \`\\nPeriod: \${startTime} - \${endTime}\`;
+                            tooltipText += \`\\n${i18n.period || 'Period'}: \${startTime} - \${endTime}\`;
                         } else {
-                            tooltipText += \`\nEvent: \${node.label}\\nTime: \${new Date(node.timestamp).toLocaleString()}\`;
+                            tooltipText += \`\\n${i18n.event || 'Event'}: \${formattedLabel}\\n${i18n.time || 'Time'}: \${new Date(node.timestamp).toLocaleString()}\`;
                         }
-                        const label = node.type === 'EPISODE_START' ? '' : node.label;
+                        const mainstreamBadge = node.type === 'TRACK_START'
+                            ? (isMainstreamHead ? ' ★' : (isOnMainstreamPath ? ' ◆' : ''))
+                            : '';
+                        const label = node.type === 'EPISODE_START' ? '' : (formattedLabel + mainstreamBadge);
+                        const mainstreamClasses = isMainstreamHead ? 'mainstream-head mainstream-path' : (isOnMainstreamPath ? 'mainstream-path' : '');
 
                         html += \`
-                            <div class="metro-node \${node.type}" data-node-index="\${index}" 
-                                 style="left: \${posX}px; top: \${posY}px; --track-color: var(\${trackColorVar});"
+                            <div class="metro-node \${node.type} \${mainstreamClasses}" data-node-index="\${index}" 
+                                 style="left: \${posX}px; top: \${posY}px; --track-color: \${trackColorVar};"
                                  title="\${escapeHtml(tooltipText)}">
                                 <div class="node-icon"></div>
                                 <span class="node-label">\${escapeHtml(label)}</span>
@@ -3498,7 +4511,9 @@ function renderFileGroup(file, position, episodeIndex) {
                             const episode = episodes[episodeIndex];
                             if (episode && episode.files) {
                                 const changedFiles = episode.files.filter(f => f.changeType !== 'unchanged');
-                                detailsTitle.textContent = \`Episode \${episodeIndex + 1} Details (\${changedFiles.length} changed)\`;
+                                detailsTitle.textContent = isRuLocale
+                                    ? \`Детали эпизода \${episodeIndex + 1} (изменено: \${changedFiles.length})\`
+                                    : \`Episode \${episodeIndex + 1} Details (\${changedFiles.length} changed)\`;
 
                                 if (changedFiles.length > 0) {
                                     let html = '<ul class="details-list">';
@@ -3509,17 +4524,17 @@ function renderFileGroup(file, position, episodeIndex) {
 
                                         html += \`
                                             <li class="detail-item" data-file-path="\${escapeAttr(filePath)}" data-track-id="\${escapeAttr(trackId)}">
-                                                <span class="detail-item-badge \${badgeType}">\${badgeType}</span>
+                                                <span class="detail-item-badge \${badgeType}">\${formatChangeType(badgeType)}</span>
                                                 <span class="detail-item-label" title="\${escapeAttr(filePath)}">\${escapeHtml(filePath.split(/[\\\\/]/).pop())}</span>
                                                 <div class="detail-item-actions settings-menu-container">
-                                                    <div class="menu-icon detail-actions-btn no-pan" title="Actions">
+                                                    <div class="menu-icon detail-actions-btn no-pan" title="${i18n.actions}">
                                                         <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3ZM3 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm10 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"></path></svg>
                                                     </div>
                                                     <div class="dropdown-menu detail-actions-menu">
-                                                        <div class="menu-item" data-action="center">Center on File</div>
+                                                        <div class="menu-item" data-action="center">${i18n.centerOnFile}</div>
                                                         <div class="menu-separator"></div>
-                                                        <div class="menu-item" data-action="open-editor">Open in Editor</div>
-                                                        <div class="menu-item" data-action="show-history">Show File History</div>
+                                                        <div class="menu-item" data-action="open-editor">${i18n.openInEditor}</div>
+                                                        <div class="menu-item" data-action="show-history">${i18n.showFileHistory}</div>
                                                     </div>
                                                 </div>
                                             </li>
@@ -3528,7 +4543,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                     html += '</ul>';
                                     detailsContent.innerHTML = html;
                                 } else {
-                                    detailsContent.innerHTML = '<div class="no-details">No files were changed in this episode.</div>';
+                                    detailsContent.innerHTML = '<div class="no-details">${i18n.noFilesChangedInEpisode}</div>';
                                 }
                                 detailsPanel.classList.add('expanded');
                             }
@@ -3538,33 +4553,47 @@ function renderFileGroup(file, position, episodeIndex) {
                             const parentId = activeNode.parentId;
                             let episodeToShow = -1;
 
-                            for (let i = index - 1; i >= 0; i--) {
-                                const prevNode = mapNodes[i];
-                                if (prevNode.trackId === parentId && prevNode.type === 'EPISODE_START') {
-                                    episodeToShow = prevNode.data.episodeId;
-                                    break;
-                                }
-                            }
-                            
-                            if (parentId === null) {
-                                const firstEpisodeNode = mapNodes.find(n => n.type === 'EPISODE_START');
-                                if (firstEpisodeNode && firstEpisodeNode.data) {
-                                    episodeToShow = firstEpisodeNode.data.episodeId;
+                            if (parentId !== null) {
+                                for (let i = index - 1; i >= 0; i--) {
+                                    const prevNode = mapNodes[i];
+                                    if (prevNode.trackId === parentId && prevNode.type === 'EPISODE_START') {
+                                        episodeToShow = prevNode.data.episodeId;
+                                        break;
+                                    }
                                 }
                             }
                             
                             updateEpisodeView(episodeToShow);
 
-                            detailsTitle.textContent = 'Details';
+                            detailsTitle.textContent = i18n.episodeDetails;
                             detailsContent.innerHTML = '';
                             detailsPanel.classList.remove('expanded');
                             break;
                         }
                         case 'CHECKPOINT': {
-                            document.getElementById('episode-counter').textContent = \`\${activeNode.label}\`;
-                            document.getElementById('episode-time').textContent = new Date(activeNode.timestamp).toLocaleString();
+                            const trackId = activeNode.trackId;
+                            let episodeToShow = -1;
+
+                            for (let i = index - 1; i >= 0; i--) {
+                                const prevNode = mapNodes[i];
+                                if ((prevNode.trackId === trackId || prevNode.trackId === activeNode.parentId) && prevNode.type === 'EPISODE_START') {
+                                    episodeToShow = prevNode.data.episodeId;
+                                    break;
+                                }
+                            }
+                            if (episodeToShow === -1) {
+                                for (let i = index - 1; i >= 0; i--) {
+                                    const prevNode = mapNodes[i];
+                                    if (prevNode.type === 'EPISODE_START') {
+                                        episodeToShow = prevNode.data.episodeId;
+                                        break;
+                                    }
+                                }
+                            }
                             
-                            detailsTitle.textContent = 'Details';
+                            updateEpisodeView(episodeToShow);
+
+                            detailsTitle.textContent = i18n.episodeDetails;
                             detailsContent.innerHTML = '';
                             detailsPanel.classList.remove('expanded');
                             break;
@@ -3597,8 +4626,8 @@ function renderFileGroup(file, position, episodeIndex) {
                         if (episodeIndex !== currentEpisodeIndex) {
                             const otherInstance = panzoomInstances.get(episodeIndex);
                             if (otherInstance) {
+                                otherInstance.zoomAbs(0, 0, transform.scale);
                                 otherInstance.moveTo(x, y);
-                                otherInstance.zoomAbs(x, y, transform.scale);
                             }
                         }
                     });
@@ -3607,8 +4636,9 @@ function renderFileGroup(file, position, episodeIndex) {
                 }
 
                 function initialize(isRefresh = false) {
+
                     if (!mapNodes || !mapNodes.length) {
-                        document.body.innerHTML = '<div style="padding: 40px; text-align: center; color: #8b949e;">No history available.</div>';
+                        document.body.innerHTML = '<div style="padding: 40px; text-align: center; color: #8b949e;">${i18n.noHistoryAvailable}</div>';
                         return;
                     }
 
@@ -3620,6 +4650,7 @@ function renderFileGroup(file, position, episodeIndex) {
                     }
                     
                     panzoomInstances.clear();
+                    buildFileDataIndex();
                     calculateStablePositions(globalLayoutMode);
                     
                     const canvas = document.getElementById('main-canvas');
@@ -3632,7 +4663,7 @@ function renderFileGroup(file, position, episodeIndex) {
                         canvas.appendChild(layer);
                         
                         const instance = panzoom(layer, {
-                            maxZoom: 1, minZoom: 0.1, contain: 'outside',
+                            maxZoom: 1, minZoom: 0.1,
                             filterTarget: (e) => { return e.target.closest('.no-pan'); }
                         });
                         
@@ -3643,12 +4674,16 @@ function renderFileGroup(file, position, episodeIndex) {
                             instance.zoomAbs(0, 0, savedState.scale);
                             instance.moveTo(savedState.x, savedState.y);
                         } else {
-                            instance.moveTo(0, 0);
                             instance.zoomAbs(0, 0, 1);
+                            instance.moveTo(0, 0);
                         }
 
-                        instance.on('pan', () => updateCanvasSize());
-                        instance.on('zoom', () => updateCanvasSize());
+                        instance.on('pan', () => {
+                            saveCameraState(index);
+                        });
+                        instance.on('zoom', () => {
+                            saveCameraState(index);
+                        });
                     });
 
                     renderNavigator(); 
@@ -3691,7 +4726,11 @@ function renderFileGroup(file, position, episodeIndex) {
                     resetView();                    
                 }
 
-                document.addEventListener('DOMContentLoaded', () => initialize(false));
+                document.addEventListener('DOMContentLoaded', () => {
+                    // хост держит сообщения до этого сигнала: раньше слушателя нет и они теряются
+                    vscode.postMessage({ command: 'evolutionMap:ready' });
+                    if (!IS_LOADING) { initialize(false); }
+                });
             </script>
         </body>
         </html>
@@ -3700,10 +4739,26 @@ function renderFileGroup(file, position, episodeIndex) {
 }
 
 function renderDiffContext(originalContent: string, patchLines: string[], language: string) {
-    const hljs = (globalThis as any).hljs;
+    const esc = (s: string) => (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeHighlight = (text: string, lang: string): string => {
+        try {
+            const hl = (globalThis as any).hljs || (globalThis as any).window?.hljs;
+            if (hl && typeof hl.highlight === 'function') {
+                const targetLang = (lang === 'html' ? 'xml' : lang) || 'plaintext';
+                if (typeof hl.getLanguage === 'function' && !hl.getLanguage(targetLang)) {
+                    return esc(text);
+                }
+                return hl.highlight(text, { language: targetLang, ignoreIllegals: true })?.value || esc(text);
+            }
+        } catch {
+            // Fallback safely to escaped text
+        }
+        return esc(text);
+    };
+
     if (!patchLines || patchLines.length === 0) { return '<span style="opacity:0.6">No changes</span>'; }
     const cleanContent = (originalContent || '').replace(/[\r\n]+$/, '');
-    const sourceLines = cleanContent.split(/\r?\n/);
+    const sourceLines = cleanContent.length > 0 ? cleanContent.split(/\r?\n/) : [];
     const deletions = new Set();
     const additions = new Map();
 
@@ -3752,13 +4807,14 @@ function renderDiffContext(originalContent: string, patchLines: string[], langua
     let html = '';
     let originalIndex = 0;
     let finalLineNum = 1;
-    const maxPotentialLines = sourceLines.length + additions.size + 1;
+    let safetyCounter = 0;
 
     while (originalIndex < sourceLines.length || additions.has(finalLineNum)) {
+        if (++safetyCounter > 100000) { break; }
         const currentOriginalLineNum = originalIndex + 1;
         if (originalIndex < sourceLines.length && deletions.has(currentOriginalLineNum)) {
             const lineContent = sourceLines[originalIndex];
-            const highlighted = hljs.highlight(lineContent, { language: language, ignoreIllegals: true }).value;
+            const highlighted = safeHighlight(lineContent, language);
             html += `<div class="diff-line diff-remove"><div class="diff-content">${highlighted || '&nbsp;'}</div></div>`;
 
             originalIndex++;
@@ -3770,7 +4826,7 @@ function renderDiffContext(originalContent: string, patchLines: string[], langua
             const addedLinesArr: string[] = Array.isArray(addedLines) ? (addedLines as string[]) : [];
             addedLinesArr.forEach((content: string) => {
                 const lineContent: string = content ?? '';
-                const highlighted: string = hljs.highlight(lineContent, { language: language, ignoreIllegals: true }).value;
+                const highlighted = safeHighlight(lineContent, language);
                 html += `<div class="diff-line diff-add"><div class="diff-content">${highlighted || '&nbsp;'}</div></div>`;
             });
             finalLineNum++;
@@ -3779,7 +4835,7 @@ function renderDiffContext(originalContent: string, patchLines: string[], langua
 
         if (originalIndex < sourceLines.length) {
             const lineContent = sourceLines[originalIndex];
-            const highlighted = hljs.highlight(lineContent, { language: language, ignoreIllegals: true }).value;
+            const highlighted = safeHighlight(lineContent, language);
             html += `<div class="diff-line"><div class="diff-content">${highlighted || '&nbsp;'}</div></div>`;
 
             originalIndex++;

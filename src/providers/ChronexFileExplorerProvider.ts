@@ -44,7 +44,7 @@ export class ChronexFileExplorerProvider implements vscode.TreeDataProvider<File
 
     private rootPath: string | null = null;
     private rootConfigPath: string | null = null;
-    private configCache: Map<string, any> = new Map<string, any>();
+    private configCache: Map<string, { config: any; mtimeMs: number }> = new Map();
 
     private clipboardState: { items: FileItem[], operation: 'copy' | 'cut' } | null = null;
     
@@ -126,27 +126,36 @@ export class ChronexFileExplorerProvider implements vscode.TreeDataProvider<File
     }
     
     private getConfig(filePath: string): any {
-        if (this.configCache.has(filePath)) {
-            return this.configCache.get(filePath);
-        }
-        if (!fs.existsSync(filePath)) {
+        let mtimeMs: number;
+        try {
+            mtimeMs = fs.statSync(filePath).mtimeMs;   // файла нет — тот же путь, что раньше давал {}
+        } catch {
+            this.configCache.delete(filePath);
             return {};
+        }
+        const cached = this.configCache.get(filePath);
+        if (cached && cached.mtimeMs === mtimeMs) {
+            return cached.config;
         }
         try {
             const content = fs.readFileSync(filePath, 'utf-8');
             const config = JSON.parse(content || '{}');
-            this.configCache.set(filePath, config);
+            this.configCache.set(filePath, { config, mtimeMs });
             return config;
         } catch (error) {
             console.error(`[Chronicle Explorer] Error parsing JSON in ${filePath}:`, error);
+            this.configCache.delete(filePath);          // битый файл в кеш не кладём
             return {};
         }
     }
 
     private saveConfig(filePath: string, configData: any): void {
+        const tmpPath = `${filePath}.tmp`;
         try {
-            fs.writeFileSync(filePath, JSON.stringify(configData, null, 4));
-            this.configCache.set(filePath, configData);
+            fs.writeFileSync(tmpPath, JSON.stringify(configData, null, 4));
+            fs.renameSync(tmpPath, filePath);           // замена одним движением: сбой посреди записи не оставит обрезанный JSON
+            const mtimeMs = fs.statSync(filePath).mtimeMs;
+            this.configCache.set(filePath, { config: configData, mtimeMs });
             this.log(`Configuration saved to: ${filePath}`);
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
@@ -353,12 +362,13 @@ export class ChronexFileExplorerProvider implements vscode.TreeDataProvider<File
         }
 
         if (isInWorkshop) {
-            const tooltip = color ? 'In Workshop & Colored' : 'In Workshop';
+            const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+            const tooltip = color ? (isRu ? 'В Мастерской и с цветовой меткой' : 'In Workshop & Colored') : (isRu ? 'В Мастерской' : 'In Workshop');
             return new vscode.FileDecoration('⭐', tooltip, color);
         }
         
         if (color) {
-            return new vscode.FileDecoration(undefined, 'Colored Folder', color);
+            return new vscode.FileDecoration(undefined, (vscode.env.language || '').toLowerCase().startsWith('ru') ? 'Цветовая метка папки' : 'Colored Folder', color);
         }
 
         return undefined;
@@ -409,7 +419,7 @@ export class ChronexFileExplorerProvider implements vscode.TreeDataProvider<File
                         if (groups.length > 0) {
                             const md = new vscode.MarkdownString();
                             md.supportThemeIcons = true;
-                            md.appendMarkdown(`**In Workshop:**\n`);
+                            md.appendMarkdown((vscode.env.language || '').toLowerCase().startsWith('ru') ? `**В Мастерской:**\n` : `**In Workshop:**\n`);
                             groups.forEach(groupName => {
                                 md.appendMarkdown(`\n* $(folder-library) ${groupName}`);
                             });
@@ -1087,7 +1097,7 @@ export class ChronexFileExplorerProvider implements vscode.TreeDataProvider<File
 
     public findInExplorer(): void {
         const inputBox = vscode.window.createInputBox();
-        inputBox.placeholder = 'Search by name (Esc for reset)';
+        inputBox.placeholder = (vscode.env.language || '').toLowerCase().startsWith('ru') ? 'Поиск по имени (Esc — сброс)' : 'Search by name (Esc for reset)';
         inputBox.value = this.searchFilter;
 
         inputBox.onDidChangeValue(text => {
@@ -1106,7 +1116,7 @@ export class ChronexFileExplorerProvider implements vscode.TreeDataProvider<File
                 
                 await vscode.window.withProgress({
                     location: vscode.ProgressLocation.Window,
-                    title: "Chronicle Explorer: Searching...",
+                    title: (vscode.env.language || '').toLowerCase().startsWith('ru') ? "Проводник Chronex: Поиск..." : "Chronicle Explorer: Searching...",
                     cancellable: false
                 }, async (progress) => {
                     await this.performRecursiveSearch();

@@ -90,22 +90,23 @@ export class TrackTimelineManager {
 
 
     public async show(trackId: string): Promise<void> {
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const rootTrack = this.trackService.getRootTrack();
 
         if (!rootTrack) {
-            vscode.window.showErrorMessage('Project chronicle not found or not initialized.');
+            vscode.window.showErrorMessage(isRu ? 'Хроника проекта не найдена или не инициализирована.' : 'Project chronicle not found or not initialized.');
             return;
         }
 
         const track = this.trackService.findTrackById(rootTrack, trackId);
         if (!track) {
-            vscode.window.showErrorMessage(`Track with ID "${trackId}" not found.`);
+            vscode.window.showErrorMessage(isRu ? `Трек с ID "${trackId}" не найден.` : `Track with ID "${trackId}" not found.`);
             return;
         }
 
         const panel = vscode.window.createWebviewPanel(
             `chronexTrackTimeline::${trackId}`,
-            `Timeline: ${track.name}`,
+            isRu ? `Хронология: ${track.name}` : `Timeline: ${track.name}`,
             vscode.ViewColumn.One,
             {
                 enableScripts: true,
@@ -159,18 +160,21 @@ export class TrackTimelineManager {
 
                         } catch (error: any) {
                             console.error('[WebViewManager] Failed to open read-only editor from timeline:', error);
-                            vscode.window.showErrorMessage(`Could not open read-only editor. See dev console for details.`);
+                            const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                            vscode.window.showErrorMessage(isRu ? 'Не удалось открыть редактор только для чтения.' : 'Could not open read-only editor. See dev console for details.');
                         }
                         break;
                     }
                     case 'selectForCompare': {
                         this.selectedForCompare = message.payload;
-                        vscode.window.showInformationMessage(`File "${path.basename(message.payload.relativePath)}" selected for comparison.`);
+                        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                        vscode.window.showInformationMessage(isRu ? `Файл "${path.basename(message.payload.relativePath)}" выбран для сравнения.` : `File "${path.basename(message.payload.relativePath)}" selected for comparison.`);
                         break;
                     }
                     case 'compareWithSelected': {
                         if (!this.selectedForCompare) {
-                            vscode.window.showErrorMessage("No file selected for comparison. Right-click on a file version and select 'Select for Compare'.");
+                            const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                            vscode.window.showErrorMessage(isRu ? 'Файл для сравнения не выбран. Нажмите правой кнопкой мыши на версию файла и выберите "Выбрать для сравнения".' : "No file selected for comparison. Right-click on a file version and select 'Select for Compare'.");
                             return;
                         }
                         const { trackId: currentTrackId, relativePath: currentPath, timestamp: currentTimestamp } = message.payload;
@@ -286,7 +290,8 @@ export class TrackTimelineManager {
                             
                         } catch (error) {
                             console.error('[Webview] Failed to open activity diff:', error);
-                            vscode.window.showErrorMessage('Failed to open activity comparison.');
+                            const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                            vscode.window.showErrorMessage(isRu ? 'Не удалось открыть сравнение активности.' : 'Failed to open activity comparison.');
                         }
                         break;
                     }
@@ -370,9 +375,70 @@ export class TrackTimelineManager {
             projectFiles,
             trackFiles,
             garlandData
-        });
+        }).replace(/</g, '\\u003c');
 
         const savedSettings = this.context.workspaceState.get(this.SETTINGS_KEY, {});
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+        const i18n = {
+            trackTimeline: isRu ? 'Хронология трека' : 'Track Timeline',
+            trackStart: isRu ? 'Начало трека' : 'Track Start',
+            trackEnd: isRu ? 'Конец трека' : 'Track End',
+            currentTime: isRu ? 'Текущее время' : 'Current Time',
+            trackNavigation: isRu ? 'Навигация по трекам' : 'Track Navigation',
+            projectFiles: isRu ? 'Файлы проекта' : 'Project Files',
+            trackFiles: isRu ? 'Файлы трека' : 'Track Files',
+            deletedTag: isRu ? '(Удален)' : '(Deleted)',
+            showFileHistory: isRu ? 'История файла' : 'Show File History',
+            compareWithCurrent: isRu ? 'Сравнить с текущей версией' : 'Compare with Current Version',
+            lmbDrag: isRu ? 'ЛКМ перетаскивание' : 'LMB Drag',
+            moveView: isRu ? 'Перемещение вида' : 'Move View',
+            scroll: isRu ? 'Колёсико' : 'Scroll',
+            verticalMove: isRu ? 'По вертикали' : 'Vertical Move',
+            shiftScroll: isRu ? 'Shift+Колёсико' : 'Shift+Scroll',
+            horizontalMove: isRu ? 'По горизонтали' : 'Horizontal Move',
+            ctrlScroll: isRu ? 'Ctrl+Колёсико' : 'Ctrl+Scroll',
+            timeZoom: isRu ? 'Масштаб времени' : 'Time Zoom',
+            altScroll: isRu ? 'Alt+Колёсико' : 'Alt+Scroll',
+            canvasZoom: isRu ? 'Масштаб холста' : 'Canvas Zoom',
+            doubleClick: isRu ? 'Двойной клик' : 'Double click',
+            openFileAtTime: isRu ? 'Открыть файл в этой точке' : 'Open file at this time',
+            viewSettings: isRu ? 'Настройки вида' : 'View Settings',
+            pastel: isRu ? 'Пастель' : 'Pastel',
+            transparency: isRu ? 'Прозрачность' : 'Transparency',
+            mixingColor: isRu ? 'Цвет смешивания' : 'Mixing color',
+            grey: isRu ? 'Серый' : 'Grey',
+            compressGaps: isRu ? 'Сжимать промежутки' : 'Compress Gaps',
+            compressHours: isRu ? 'Сжимать > (часов)' : 'Compress > (hours)',
+            resetLayout: isRu ? 'Сбросить макет' : 'Reset Layout',
+            resetCustomLayout: isRu ? 'Сбросить пользовательский макет' : 'Reset custom layout',
+            createTrackFromTimestamp: isRu ? 'Создать трек из этой временной точки' : 'Create Track from this timestamp',
+            compareChanges: isRu ? 'Сравнить изменения (Начало ↔ Конец)' : 'Compare Changes (Start ↔ End)',
+            openAtStart: isRu ? 'Открыть в начале' : 'Open at Start',
+            openAtEnd: isRu ? 'Открыть в конце' : 'Open at End',
+            close: isRu ? 'Закрыть' : 'Close',
+            edit: isRu ? 'Редактировать' : 'Edit',
+            delete: isRu ? 'Удалить' : 'Delete',
+            save: isRu ? 'Сохранить' : 'Save',
+            cancel: isRu ? 'Отмена' : 'Cancel',
+            noComment: isRu ? 'Нет комментария.' : 'No comment.',
+            attachments: isRu ? 'Вложения' : 'Attachments',
+            none: isRu ? 'Нет' : 'None',
+            fileAdded: isRu ? 'Файл добавлен' : 'File Added',
+            fileRenamed: isRu ? 'Файл переименован' : 'File Renamed',
+            fileDeleted: isRu ? 'Файл удален' : 'File Deleted',
+            fileRestored: isRu ? 'Файл восстановлен' : 'File Restored',
+            trackArchived: isRu ? 'Трек архивирован' : 'Track Archived',
+            mergedFrom: isRu ? 'Слияние из' : 'Merged from',
+            trackRestored: isRu ? 'Трек восстановлен' : 'Track Restored',
+            trackRenamedTo: isRu ? 'Трек переименован в' : 'Track Renamed to',
+            clonedFrom: isRu ? 'Клонирован из' : 'Cloned from',
+            checkpoint: isRu ? 'Контрольная точка' : 'Checkpoint',
+            trackCreated: isRu ? 'Создан трек' : 'Track Created',
+            activityLabel: isRu ? 'Активность' : 'Activity',
+            fileNotExist: isRu ? 'Файл не существовал в хронике в этот момент времени.' : '\${i18n.fileNotExist}',
+            fileDeletedHistory: isRu ? 'Файл был удален. История недоступна.' : '\${i18n.fileDeletedHistory}'
+        };
+
 
         return `
             <!DOCTYPE html>
@@ -385,7 +451,7 @@ export class TrackTimelineManager {
                     style-src ${panel.webview.cspSource} 'unsafe-inline'; 
                     script-src 'nonce-${nonce}';
                 ">
-                <title>Track Timeline: ${track.name}</title>
+                <title>${i18n.trackTimeline}: ${track.name}</title>
                 <script nonce="${nonce}" src="${visNetworkUri}"></script>
                 <style>
                     body, html { margin: 0; padding: 0; height: 100vh; width: 100vw; overflow: hidden; font-family: var(--vscode-font-family); color: var(--vscode-editor-foreground); background-color: var(--vscode-editor-background); display: flex; }
@@ -643,36 +709,36 @@ export class TrackTimelineManager {
                 <div id="main-content">                
                     <div id="timeline-network"></div>
                     <div id="info-panel">
-                        <div class="info-row"><span class="info-key">LMB Drag</span><span class="info-desc">Move View</span></div>
-                        <div class="info-row"><span class="info-key">Scroll</span><span class="info-desc">Vertical Move</span></div>
-                        <div class="info-row"><span class="info-key">Shift+Scroll</span><span class="info-desc">Horizontal Move</span></div>
-                        <div class="info-row"><span class="info-key">Ctrl+Scroll</span><span class="info-desc">Time Zoom</span></div>
-                        <div class="info-row"><span class="info-key">Alt+Scroll</span><span class="info-desc">Canvas Zoom</span></div>
-                        <div class="info-row"><span class="info-key">Double click</span><span class="info-desc">Open file at this time</span></div>
+                        <div class="info-row"><span class="info-key">${i18n.lmbDrag}</span><span class="info-desc">${i18n.moveView}</span></div>
+                        <div class="info-row"><span class="info-key">${i18n.scroll}</span><span class="info-desc">${i18n.verticalMove}</span></div>
+                        <div class="info-row"><span class="info-key">${i18n.shiftScroll}</span><span class="info-desc">${i18n.horizontalMove}</span></div>
+                        <div class="info-row"><span class="info-key">${i18n.ctrlScroll}</span><span class="info-desc">${i18n.timeZoom}</span></div>
+                        <div class="info-row"><span class="info-key">${i18n.altScroll}</span><span class="info-desc">${i18n.canvasZoom}</span></div>
+                        <div class="info-row"><span class="info-key">${i18n.doubleClick}</span><span class="info-desc">${i18n.openFileAtTime}</span></div>
                     </div>
                     <div id="checkpoint-details"></div>                
                     <div id="settings-panel">
-                        <div id="settings-header"><strong>View Settings</strong><span id="settings-toggle" style="font-family: monospace; font-weight: bold;">[-]</span></div>
+                        <div id="settings-header"><strong>${i18n.viewSettings}</strong><span id="settings-toggle" style="font-family: monospace; font-weight: bold;">[-]</span></div>
                         <div id="settings-body">
                             <hr style="border-color: var(--vscode-editorWidget-border, #454545); margin: 10px 0;">
                             <div style="margin-bottom: 10px;">
-                                <label>Pastel <span id="blend-value" style="float: right;">30%</span></label>
+                                <label>${i18n.pastel} <span id="blend-value" style="float: right;">30%</span></label>
                                 <input type="range" id="blend-slider" min="0" max="100" value="30" style="width: 100%;">
                             </div>
                             <div style="margin-bottom: 10px;">
-                                <label>Transparency <span id="opacity-value" style="float: right;">75%</span></label>
+                                <label>${i18n.transparency} <span id="opacity-value" style="float: right;">75%</span></label>
                                 <input type="range" id="opacity-slider" min="0" max="100" value="75" style="width: 100%;">
                             </div>
                             <div style="margin-bottom: 15px;">
-                                <label>Mixing color <span id="gray-value" style="float: right;">Grey</span></label>
+                                <label>${i18n.mixingColor} <span id="gray-value" style="float: right;">${i18n.grey}</span></label>
                                 <input type="range" id="gray-slider" min="0" max="255" value="130" style="width: 100%;">
                             </div>
                             <hr style="border-color: var(--vscode-editorWidget-border, #454545); margin: 10px 0;">
-                            <div style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;"><label for="compress-toggle" style="cursor: pointer;">Compress Gaps</label><input type="checkbox" id="compress-toggle" checked></div>
-                            <div id="gap-threshold-container" style="margin-bottom: 15px;"><label for="gap-threshold-input" style="display: block; margin-bottom: 5px;">Compress > (hours)</label><input type="number" id="gap-threshold-input" value="8" min="1" style="width: 100%; box-sizing: border-box; background-color: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); color: var(--vscode-input-foreground); border-radius: 2px; padding: 4px;"></div>
+                            <div style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;"><label for="compress-toggle" style="cursor: pointer;">${i18n.compressGaps}</label><input type="checkbox" id="compress-toggle" checked></div>
+                            <div id="gap-threshold-container" style="margin-bottom: 15px;"><label for="gap-threshold-input" style="display: block; margin-bottom: 5px;">${i18n.compressHours}</label><input type="number" id="gap-threshold-input" value="8" min="1" style="width: 100%; box-sizing: border-box; background-color: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); color: var(--vscode-input-foreground); border-radius: 2px; padding: 4px;"></div>
                             <hr style="border-color: var(--vscode-editorWidget-border, #454545); border-style: solid; border-width: 1px 0 0 0; margin: 10px 0;">
                             <div class="button-group">
-                                <button id="reset-button" title="Reset custom layout">Reset Layout</button>
+                                <button id="reset-button" title="${i18n.resetCustomLayout}">${i18n.resetLayout}</button>
                             </div>
                         </div>
                     </div>
@@ -680,18 +746,19 @@ export class TrackTimelineManager {
                     <div id="event-tooltip"></div>
                     <div id="activity-tooltip"></div>
                     <div id="ruler-context-menu" style="display: none; position: absolute; z-index: 1000; background-color: var(--vscode-menu-background); border: 1px solid var(--vscode-menu-border); border-radius: 4px; padding: 4px 0; box-shadow: 0 4px 8px var(--vscode-widget-shadow); font-size: 12px !important; min-width: 200px;">
-                        <div class="ruler-menu-item" data-action="createTrack">Create Track from this timestamp</div>
+                        <div class="ruler-menu-item" data-action="createTrack">${i18n.createTrackFromTimestamp}</div>
                     </div>
                     <div id="activity-context-menu">
-                        <div class="sidebar-menu-item" data-action="compare">Compare Changes (Start ↔ End)</div>
+                        <div class="sidebar-menu-item" data-action="compare">${i18n.compareChanges}</div>
                         <div class="menu-separator"></div>
-                        <div class="sidebar-menu-item" data-action="openStart">Open at Start</div>
-                        <div class="sidebar-menu-item" data-action="openEnd">Open at End</div>
+                        <div class="sidebar-menu-item" data-action="openStart">${i18n.openAtStart}</div>
+                        <div class="sidebar-menu-item" data-action="openEnd">${i18n.openAtEnd}</div>
                     </div>
                 </div>
                 
                 <script nonce="${nonce}">
                     const vscode = acquireVsCodeApi();
+                    const i18n = ${JSON.stringify(i18n)};
                     const initialData = ${initialData};
                     const savedSettings = ${JSON.stringify(savedSettings)};
                     const track = initialData.track;
@@ -714,15 +781,15 @@ export class TrackTimelineManager {
                     const rulerHitRadius = 10;
 
                     const eventVisuals = {
-                        'file_add': { icon: '▲', color: '#61d87d', tooltip: d => \`File Added: \${d.path}\` },
-                        'file_rename': { icon: 'R', color: '#007bff', tooltip: d => \`File Renamed: \${d.path} -> \${d.newPath}\` },
-                        'file_delete': { icon: '▼', color: '#f85850', tooltip: d => \`File Deleted: \${d.path}\` },
-                        'file_restore': { icon: '⟳', color: '#fbea2e', tooltip: d => \`File Restored: \${d.path}\` },
-                        'track_archive': { icon: '■', color: '#eb3333', tooltip: d => \`Track Archived\` },
-                        'track_merge': { icon: 'M', color: '#6f42c1', tooltip: d => \`Merged from: \${d.sourceTrackName}\` },
-                        'track_restore': { icon: '□', color: '#fced4b', tooltip: d => \`Track Restored\` },
-                        'track_rename': { icon: 'R', color: '#007bff', tooltip: d => \`Track Renamed to: \${d.newName}\` },
-                        'track_clone': { icon: 'C', color: '#20c997', tooltip: d => \`Cloned from: \${d.sourceTrackName}\` }
+                        'file_add': { icon: '▲', color: '#61d87d', tooltip: d => \`\${i18n.fileAdded}: \${d.path}\` },
+                        'file_rename': { icon: 'R', color: '#007bff', tooltip: d => \`\${i18n.fileRenamed}: \${d.path} -> \${d.newPath}\` },
+                        'file_delete': { icon: '▼', color: '#f85850', tooltip: d => \`\${i18n.fileDeleted}: \${d.path}\` },
+                        'file_restore': { icon: '⟳', color: '#fbea2e', tooltip: d => \`\${i18n.fileRestored}: \${d.path}\` },
+                        'track_archive': { icon: '■', color: '#eb3333', tooltip: d => i18n.trackArchived },
+                        'track_merge': { icon: 'M', color: '#6f42c1', tooltip: d => \`\${i18n.mergedFrom}: \${d.sourceTrackName}\` },
+                        'track_restore': { icon: '□', color: '#fced4b', tooltip: d => i18n.trackRestored },
+                        'track_rename': { icon: 'R', color: '#007bff', tooltip: d => \`\${i18n.trackRenamedTo}: \${d.newName}\` },
+                        'track_clone': { icon: 'C', color: '#20c997', tooltip: d => \`\${i18n.clonedFrom}: \${d.sourceTrackName}\` }
                     };
 
                     let commitsByFile = new Map();
@@ -787,7 +854,7 @@ export class TrackTimelineManager {
                         return rects;
                     }
 
-                    document.addEventListener('DOMContentLoaded', () => {
+                    function initializeTimeline() {
                         const container = document.getElementById('timeline-network');
                         const sidebar = document.getElementById('sidebar');
                         const cursorTooltip = document.getElementById('cursor-tooltip');
@@ -897,7 +964,7 @@ export class TrackTimelineManager {
                             opacitySlider.value = activityDisplaySettings.opacity * 100;
                             opacityValueSpan.textContent = \`\${Math.round(activityDisplaySettings.opacity * 100)}%\`;
                             graySlider.value = activityDisplaySettings.grayLevel;
-                            grayValueSpan.textContent = activityDisplaySettings.grayLevel > 120 && activityDisplaySettings.grayLevel < 140 ? 'Grey' : \`\${activityDisplaySettings.grayLevel}\`;
+                            grayValueSpan.textContent = activityDisplaySettings.grayLevel > 120 && activityDisplaySettings.grayLevel < 140 ? (i18n.grey || 'Grey') : \`\${activityDisplaySettings.grayLevel}\`;
                             compressToggle.checked = isCompressionEnabled;
                             gapThresholdInput.value = gapThresholdHours;
                             updateGapThresholdUI();
@@ -1100,7 +1167,7 @@ export class TrackTimelineManager {
                         graySlider.addEventListener('input', (e) => { 
                             activityDisplaySettings.grayLevel = parseInt(e.target.value, 10);
                             const val = e.target.value;
-                            grayValueSpan.textContent = val > 120 && val < 140 ? 'Grey' : val;
+                            grayValueSpan.textContent = val > 120 && val < 140 ? (i18n.grey || 'Grey') : val;
                             network.redraw(); 
                         });
                         graySlider.addEventListener('change', (e) => saveSetting('grayLevel', parseInt(e.target.value, 10)));
@@ -1203,11 +1270,11 @@ export class TrackTimelineManager {
                             const sidebar = document.getElementById('sidebar');
                             sidebar.innerHTML = \`
                                 <div class="sidebar-section">
-                                    <details open><summary>Track Navigation</summary><ul id="nav-tree"></ul></details>
+                                    <details open><summary>${i18n.trackNavigation}</summary><ul id="nav-tree"></ul></details>
                                 </div>
                                 <div class="sidebar-section">
-                                    <details open><summary>Project Files</summary><ul id="project-files-list"></ul></details>
-                                    <details open><summary>Track Files</summary><ul id="track-files-list"></ul></details>
+                                    <details open><summary>${i18n.projectFiles}</summary><ul id="project-files-list"></ul></details>
+                                    <details open><summary>${i18n.trackFiles}</summary><ul id="track-files-list"></ul></details>
                                 </div>
                             \`;
                             
@@ -1229,7 +1296,7 @@ export class TrackTimelineManager {
                                 const isDeleted = fileInfo ? fileInfo.status === 'deleted' : false;
 
                                 const displayName = f.split(/[\\\\/]/).pop();
-                                const deletedMark = isDeleted ? ' <span style="color: #F8265B; font-weight: bold;">(Deleted)</span>' : '';
+                                const deletedMark = isDeleted ? ' <span style="color: #F8265B; font-weight: bold;">' + i18n.deletedTag + '</span>' : '';
                                 const isActiveTrack = track.status === 'active';
                                 
                                 return \`<li class="file-item \${isDeleted ? 'deleted-file' : ''}" 
@@ -1418,7 +1485,7 @@ export class TrackTimelineManager {
                             sidebarContextMenu.innerHTML = '';
                             const showHistoryItem = document.createElement('div');
                             showHistoryItem.className = 'sidebar-menu-item';
-                            showHistoryItem.textContent = 'Show File History';
+                            showHistoryItem.textContent = i18n.showFileHistory;
                             showHistoryItem.onclick = () => {
                                 vscode.postMessage({
                                     command: 'showFileHistory',
@@ -1431,7 +1498,7 @@ export class TrackTimelineManager {
                             if (!isActiveTrack) {
                                 const compareItem = document.createElement('div');
                                 compareItem.className = 'sidebar-menu-item';
-                                compareItem.textContent = 'Compare with Current Version';
+                                compareItem.textContent = i18n.compareWithCurrent;
                                 compareItem.onclick = () => {
                                     vscode.postMessage({
                                         command: 'compareCurrentVersionWithTrackFile',
@@ -1732,7 +1799,7 @@ export class TrackTimelineManager {
                                             ctx.lineTo(view.end.x, startY);
                                             ctx.stroke();
                                             const startLabel = formatTimestamp(minTimestamp, 'gridLabel');
-                                            ctx.fillText(\`Track Start: \${startLabel}\`, view.start.x + 5, startY - 5);
+                                            ctx.fillText(\`\${i18n.trackStart}: \${startLabel}\`, view.start.x + 5, startY - 5);
                                         } finally {
                                             ctx.restore();
                                         }
@@ -1842,7 +1909,15 @@ export class TrackTimelineManager {
 
                                         ctx.font = '12px var(--vscode-editor-font-family)';
                                         ctx.textAlign = 'right';
-                                        const labelText = \`\${event.label} [\${formatTimestamp(event.timestamp, 'full')}]\`;
+                                        let localizedLabel = event.label;
+                                         if (event.type === 'checkpoint') {
+                                             const rawName = event.name || (event.label.startsWith("Checkpoint: '") ? event.label.slice(13, -1) : event.label.replace(/^Checkpoint:\s*/, ''));
+                                              localizedLabel = i18n.checkpoint + ": '" + rawName + "'";
+                                         } else if (event.type === 'track') {
+                                             const rawName = event.name || (event.label.startsWith("Track Created: '") ? event.label.slice(15, -1) : event.label.replace(/^Track Created:\s*/, ''));
+                                              localizedLabel = i18n.trackCreated + ": '" + rawName + "'";
+                                         }
+                                         const labelText = \`\${localizedLabel} [\${formatTimestamp(event.timestamp, 'full')}]\`;
                                         const textMetrics = ctx.measureText(labelText);
                                         
                                         const labelX = view.end.x - labelPadding;
@@ -1870,7 +1945,7 @@ export class TrackTimelineManager {
 
                                         if (endY >= view.start.y && endY <= view.end.y) {
                                             const color = isFinished ? '#aaaaaa' : '#5eeb34';
-                                            const labelText = isFinished ? 'Track End' : 'Current Time';
+                                            const labelText = isFinished ? i18n.trackEnd : i18n.currentTime;
                                             
                                             ctx.strokeStyle = color;
                                             ctx.fillStyle = color;
@@ -2072,31 +2147,34 @@ export class TrackTimelineManager {
 
                                         const attachmentsHtml = cp.attachments.length > 0 
                                             ? cp.attachments.map(a => \`<li><a href="#" class="attachment-link" data-checkpoint-id="\${cp.id}">\${a.storedFile}</a></li>\`).join('') 
-                                            : '<li>None</li>';
+                                            : '<li>' + i18n.none + '</li>';
                                         checkpointDetailsView.innerHTML = \`
-                                            <button id="close-checkpoint-btn" title="Close" style="position: absolute; top: 10px; right: 10px; cursor: pointer; background: transparent; border: none; color: #ccc; font-size: 20px; line-height: 1;">×</button>
+                                            <button id="close-checkpoint-btn" title="${i18n.close}" style="position: absolute; top: 10px; right: 10px; cursor: pointer; background: transparent; border: none; color: #ccc; font-size: 20px; line-height: 1;">×</button>
                                             <div class="checkpoint-content">
                                                 <div class="checkpoint-info">
                                                     <div style="display: flex; align-items: center; justify-content: space-between;">
-                                                        <h3 id="checkpoint-name" style="flex-grow: 1; margin: 0;">\${cp.name}</h3>
+                                                        <div style="flex-grow: 1;">
+                                                        <div style="font-size: 11px; text-transform: uppercase; color: #FC9621; font-weight: bold; margin-bottom: 2px;">${i18n.checkpoint}</div>
+                                                        <h3 id="checkpoint-name" style="margin: 0;">\${cp.name}</h3>
+                                                    </div>
                                                         <div id="checkpoint-edit-form" style="display: none; width: 100%;">
                                                             <input type="text" id="checkpoint-name-input" value="\${cp.name}" style="width: 98%; font-size: 18px; margin-bottom: 5px;"/>
                                                         </div>
                                                         <div style="display: flex; gap: 5px; padding-bottom: 5px; padding-left: 5px;">
-                                                            <button id="edit-checkpoint-btn" title="Edit">✏️</button>
-                                                            <button id="delete-checkpoint-btn" title="Delete">🗑️</button>
-                                                            <button id="save-checkpoint-btn" title="Save" style="display: none;">✔️</button>
-                                                            <button id="cancel-edit-btn" title="Cancel" style="display: none;">❌</button>
+                                                            <button id="edit-checkpoint-btn" title="${i18n.edit}">✏️</button>
+                                                            <button id="delete-checkpoint-btn" title="${i18n.delete}">🗑️</button>
+                                                            <button id="save-checkpoint-btn" title="${i18n.save}" style="display: none;">✔️</button>
+                                                            <button id="cancel-edit-btn" title="${i18n.cancel}" style="display: none;">❌</button>
                                                         </div>
                                                     </div>
                                                     
-                                                    <div id="checkpoint-comment-display" style="white-space: pre-wrap; margin-top: 5px; width: 100%;">\${cp.comment || 'No comment.'}</div>
+                                                    <div id="checkpoint-comment-display" style="white-space: pre-wrap; margin-top: 5px; width: 100%;">\${cp.comment || i18n.noComment}</div>
                                                     <div id="checkpoint-comment-edit" style="display: none;">
                                                         <textarea id="checkpoint-comment-textarea" style="width: calc(100% - 5px); font-size: 16px;" rows="3">\${cp.comment || ''}</textarea>
                                                     </div>
                                                 </div>                                         
                                                 <div class="checkpoint-attachments">
-                                                    <h4>Attachments</h4>
+                                                    <h4>${i18n.attachments}</h4>
                                                     <ul>\${attachmentsHtml}</ul>
                                                 </div>
                                             </div>                                    
@@ -2369,7 +2447,7 @@ export class TrackTimelineManager {
                                     if (hoveredActivity) {
                                         finalTooltipHtml += \`<hr style="border-color: #555; margin: 4px 0;">
                                             <div style="color: #ccc; font-size: 11px;">
-                                                Activity: \${formatTimestamp(hoveredActivity.startTime, 'time')} – \${formatTimestamp(hoveredActivity.endTime, 'time')}
+                                                \${i18n.activityLabel}: \${formatTimestamp(hoveredActivity.startTime, 'time')} – \${formatTimestamp(hoveredActivity.endTime, 'time')}
                                             </div>\`;
                                     }
                                 }
@@ -2527,9 +2605,12 @@ export class TrackTimelineManager {
                             hideRulerMenu();
                         });
 
-                        
-                        
-                    });
+                    }
+                    if (document.readyState === 'loading') {
+                        document.addEventListener('DOMContentLoaded', initializeTimeline);
+                    } else {
+                        initializeTimeline();
+                    }
                 </script>
             </body>
             </html>

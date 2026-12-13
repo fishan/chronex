@@ -63,7 +63,8 @@ export class FileHistoryManager {
     }
 
     public async show(trackId: string, relativePath: string, historyMode: 'full' | 'track' = 'track') {
-        const panelTitle = `History: ${path.basename(relativePath)}`;
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+        const panelTitle = isRu ? `История: ${path.basename(relativePath)}` : `History: ${path.basename(relativePath)}`;
         const language = getLanguageFromFile(relativePath);
         const timelineData = await this.historyService.getHistoryTimeline(trackId, relativePath);
 
@@ -147,10 +148,11 @@ export class FileHistoryManager {
                     }
                     case 'saveFileAs': {
                         if (typeof message.content === 'string') {
-                            const uri = await vscode.window.showSaveDialog({ title: 'Save File As' });
+                            const uri = await vscode.window.showSaveDialog({ title: (vscode.env.language || '').toLowerCase().startsWith('ru') ? 'Сохранить файл как' : 'Save File As' });
                             if (uri) {
                                 await vscode.workspace.fs.writeFile(uri, Buffer.from(message.content, 'utf8'));
-                                vscode.window.showInformationMessage(`File successfully saved to ${uri.fsPath}`);
+                                const isRuMsg = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                                vscode.window.showInformationMessage(isRuMsg ? `Файл успешно сохранён: ${uri.fsPath}` : `File successfully saved to ${uri.fsPath}`);
                             }
                         }
                         break;
@@ -188,7 +190,8 @@ export class FileHistoryManager {
                             commitId: message.commitId,
                             timestamp: message.timestamp
                         };
-                        vscode.window.showInformationMessage(`Version from ${new Date(message.timestamp).toLocaleString()} selected. Select another version to compare.`);
+                        const isRuMsg2 = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                        vscode.window.showInformationMessage(isRuMsg2 ? `Выбрана версия от ${new Date(message.timestamp).toLocaleString()}. Выберите другую версию для сравнения.` : `Version from ${new Date(message.timestamp).toLocaleString()} selected. Select another version to compare.`);
                         panel.webview.postMessage({
                             command: 'compareSelectionMade',
                             commitId: message.commitId
@@ -197,7 +200,8 @@ export class FileHistoryManager {
                     }
                     case 'compareWithSelected': {
                         if (!this.timelineSelectionForCompare) {
-                            vscode.window.showErrorMessage("No file version selected for comparison.");
+                            const isRuMsg3 = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                            vscode.window.showErrorMessage(isRuMsg3 ? 'Версия файла для сравнения не выбрана.' : 'No file version selected for comparison.');
                             return;
                         }
 
@@ -237,7 +241,8 @@ export class FileHistoryManager {
                             panel.webview.postMessage({ command: 'compareComplete' });
 
                         } catch (error: any) {
-                            vscode.window.showErrorMessage(`Failed to open diff view: ${error.message}`);
+                            const isRuMsg4 = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                            vscode.window.showErrorMessage(isRuMsg4 ? `Не удалось открыть сравнение: ${error.message}` : `Failed to open diff view: ${error.message}`);
                             this.timelineSelectionForCompare = null;
                             panel.webview.postMessage({ command: 'compareComplete' });
                         }
@@ -245,7 +250,8 @@ export class FileHistoryManager {
                     }
                     case 'cancelCompare': {
                         this.timelineSelectionForCompare = null;
-                        vscode.window.showInformationMessage("Comparison cancelled.");
+                        const isRuMsg5 = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                        vscode.window.showInformationMessage(isRuMsg5 ? 'Сравнение отменено.' : 'Comparison cancelled.');
                         panel.webview.postMessage({ command: 'compareComplete' });
                         break;
                     }
@@ -284,6 +290,42 @@ export class FileHistoryManager {
         const cspSource = panel.webview.cspSource;
         const savedSettings = this.context.workspaceState.get(this.SETTINGS_KEY, {}) as any;
         const currentSyntaxTheme = savedSettings.syntaxTheme || 'auto';
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+        const i18n = {
+            title: isRu ? 'История файла' : 'File History',
+            trackHistoryOnly: isRu ? 'Только история трека' : 'Track History Only',
+            fullFileHistory: isRu ? 'Полная история файла' : 'Full File History',
+            lmbDrag: isRu ? 'ЛКМ перетаскивание' : 'LMB Drag',
+            moveTime: isRu ? 'Перемещение времени' : 'Move Time',
+            scroll: isRu ? 'Колёсико' : 'Scroll',
+            timeZoom: isRu ? 'Масштаб времени' : 'Time Zoom',
+            awaitingData: isRu ? 'Ожидание данных...' : 'Awaiting data...',
+            prevCommit: isRu ? 'Предыдущий коммит или чекпоинт' : 'Previous Commit or Checkpoint',
+            nextCommit: isRu ? 'Следующий коммит или чекпоинт' : 'Next Commit or Checkpoint',
+            refresh: isRu ? 'Обновить' : 'Refresh',
+            showChangesDiff: isRu ? 'Показать изменения (Diff)' : 'Show Changes (Diff)',
+            prevChange: isRu ? 'Предыдущее изменение' : 'Previous Change',
+            nextChange: isRu ? 'Следующее изменение' : 'Next Change',
+            changeEditorTheme: isRu ? 'Сменить тему редактора' : 'Change Editor Theme',
+            selectForCompare: isRu ? 'Выбрать для сравнения' : 'Select for Compare',
+            compareWithSelected: isRu ? 'Сравнить с выбранным' : 'Compare with Selected',
+            cancelCompare: isRu ? 'Отменить сравнение' : 'Cancel Compare',
+            save: isRu ? 'Сохранить' : 'Save',
+            createTrackFromVersion: isRu ? 'Создать трек из этой версии' : 'Create Track from this version',
+            trackLabel: isRu ? 'Трек:' : 'Track:',
+            commitAt: isRu ? 'Коммит от:' : 'Commit at:',
+            fileDeletedAt: isRu ? 'Файл удален:' : 'File Deleted at:',
+            fileRestoredAt: isRu ? 'Файл восстановлен:' : 'File Restored at:',
+            fileRenamedAt: isRu ? 'Переименован:' : 'Renamed:',
+            close: isRu ? 'Закрыть' : 'Close',
+            edit: isRu ? 'Редактировать' : 'Edit',
+            delete: isRu ? 'Удалить' : 'Delete',
+            cancel: isRu ? 'Отмена' : 'Cancel',
+            noComment: isRu ? 'Нет комментария.' : 'No comment.',
+            attachments: isRu ? 'Вложения' : 'Attachments',
+            none: isRu ? 'Нет' : 'None'
+        };
+
 
         return `<!DOCTYPE html>
         <html lang="en">
@@ -299,7 +341,7 @@ export class FileHistoryManager {
                 worker-src ${cspSource} blob: data:;
             ">
 
-            <title>File History</title>
+            <title>${i18n.title}</title>
             <link href="${visTimelineCssUri}" rel="stylesheet" type="text/css" />
             <script nonce="${nonce}" src="${visTimelineJsUri}"></script>
             <style>
@@ -638,29 +680,29 @@ export class FileHistoryManager {
             <div id="history-mode-controls" style="padding: 8px; border-bottom: 1px solid #666;">
                 <label style="margin-right: 20px;">
                     <input type="radio" name="historyMode" value="track" ${historyMode === 'track' ? 'checked' : ''}> 
-                    Track History Only
+                    ${i18n.trackHistoryOnly}
                 </label>
                 <label>
                     <input type="radio" name="historyMode" value="full" ${historyMode === 'full' ? 'checked' : ''}> 
-                    Full File History
+                    ${i18n.fullFileHistory}
                 </label>
             </div>
             <div id="timeline-wrapper">
                 <div id="info-panel">
-                    <div class="info-row"><span class="info-key">LMB Drag</span><span class="info-desc">Move Time</span></div>
-                    <div class="info-row"><span class="info-key">Scroll</span><span class="info-desc">Time Zoom</span></div>
+                    <div class="info-row"><span class="info-key">${i18n.lmbDrag}</span><span class="info-desc">${i18n.moveTime}</span></div>
+                    <div class="info-row"><span class="info-key">${i18n.scroll}</span><span class="info-desc">${i18n.timeZoom}</span></div>
                 </div>
                 <div id="timeline"></div>
                 <div id="playhead"></div>
             </div>            
             <div id="commit-info">
-                <span id="commit-info-text">Awaiting data...</span>
+                <span id="commit-info-text">${i18n.awaitingData}</span>
                 <div id="nav-buttons">
-                    <button id="prev-commit" title="Previous Commit or Checkpoint"><</button>                    
-                    <button id="next-commit" title="Next Commit or Checkpoint">></button>
+                    <button id="prev-commit" title="${i18n.prevCommit}"><</button>                    
+                    <button id="next-commit" title="${i18n.nextCommit}">></button>
                 </div>
                 <div class="spacer"></div>
-                <button id="refresh-btn" title="Refresh" >↻</button>
+                <button id="refresh-btn" title="${i18n.refresh}" >↻</button>
             </div>        
             <div id="checkpoint-details"></div>
             <div class="content-wrapper">                
@@ -668,12 +710,12 @@ export class FileHistoryManager {
                     <details open>
                         <summary>
                             <div class="summary-cell-left">
-                                <span>Show Changes (Diff)</span>
+                                <span>${i18n.showChangesDiff}</span>
                             </div>
                             <div class="summary-cell-center">
                                 <div id="diff-nav-buttons">
-                                    <button id="prev-change" title="Previous Change">↑</button>
-                                    <button id="next-change" title="Next Change">↓</button>
+                                    <button id="prev-change" title="${i18n.prevChange}">↑</button>
+                                    <button id="next-change" title="${i18n.nextChange}">↓</button>
                                 </div>
                             </div>
                             <div class="summary-cell-right"></div>
@@ -686,20 +728,21 @@ export class FileHistoryManager {
             </div>
             <div id="file-actions-panel">
                 <div class="panel-left">
-                    <select id="theme-selector" class="theme-select" title="Change Editor Theme">
+                    <select id="theme-selector" class="theme-select" title="${i18n.changeEditorTheme}">
                         </select>
                 </div>
                 <div class="panel-right">
-                    <button id="select-compare-btn">Select for Compare</button>
-                    <button id="compare-btn" style="display: none;">Compare with Selected</button>
-                    <button id="cancel-compare-btn" style="display: none;">Cancel Compare</button>
-                    <button id="save-as-btn">Save</button>
-                    <button id="create-track-btn">Create Track from this version</button>                
+                    <button id="select-compare-btn">${i18n.selectForCompare}</button>
+                    <button id="compare-btn" style="display: none;">${i18n.compareWithSelected}</button>
+                    <button id="cancel-compare-btn" style="display: none;">${i18n.cancelCompare}</button>
+                    <button id="save-as-btn">${i18n.save}</button>
+                    <button id="create-track-btn">${i18n.createTrackFromVersion}</button>                
                 </div>
             </div>            
             <script nonce="${nonce}" src="${monacoLoaderUri}"></script>
             <script nonce="${nonce}">
                 const vscode = acquireVsCodeApi();
+                const i18n = ${JSON.stringify(i18n)};
                 const timelineData = ${timelineJson};
                 const initialLanguage = '${language}';
                 let historyMode = '${historyMode}';
@@ -859,7 +902,7 @@ export class FileHistoryManager {
                             const fg = styles.getPropertyValue('--vscode-editor-foreground').trim();
                             monaco.editor.defineTheme('custom-dynamic', {
                                 base: baseTheme,
-                                inherit: false,
+                                inherit: true,
                                 rules: [
                                     { token: 'comment', foreground: colors.comment },
                                     { token: 'string', foreground: colors.string },
@@ -922,10 +965,21 @@ export class FileHistoryManager {
                             scrollBeyondLastLine: true, 
                             minimap: { enabled: false }, 
                             renderSideBySide: true,
+                            renderIndicators: true,
+                            ignoreTrimWhitespace: false,
                             enableCommandService: true
                         });
                         prevChangeBtn.disabled = true;
                         nextChangeBtn.disabled = true;
+
+                        const diffDetails = document.querySelector('.code-container details');
+                        if (diffDetails) {
+                            diffDetails.addEventListener('toggle', () => {
+                                if (diffDetails.open && diffEditor) {
+                                    setTimeout(() => diffEditor.layout(), 50);
+                                }
+                            });
+                        }
 
                         const revealChange = (index) => {
                             const changes = diffEditor.getLineChanges();
@@ -1073,7 +1127,7 @@ export class FileHistoryManager {
                         end: new Date(endTime),
                         type: 'range',
                         className: 'track-activity-range',
-                        title: \`Track: \${period.trackName}\`,
+                        title: \`\${i18n.trackLabel || 'Track:'} \${period.trackName}\`,
                         group: 'activity',
                         style: \`background-color: \${period.color}; height: 57px !important; opacity: 0.3; border-left: 3px solid #FFFFFF;\`
                     });
@@ -1084,7 +1138,7 @@ export class FileHistoryManager {
                     start: new Date(c.timestamp), 
                     type: 'point', 
                     className: 'commit-marker', 
-                    title: 'Commit at ' + new Date(c.timestamp).toLocaleString(),
+                    title: (i18n.commitAt || 'Commit at:') + ' ' + new Date(c.timestamp).toLocaleString(),
                     group: 'commits'
                 }));
 
@@ -1093,7 +1147,7 @@ export class FileHistoryManager {
                     start: new Date(c.timestamp), 
                     type: 'point', 
                     className: 'deleted-marker', 
-                    title: 'File Deleted at ' + new Date(c.timestamp).toLocaleString(),
+                    title: (i18n.fileDeletedAt || 'File Deleted at:') + ' ' + new Date(c.timestamp).toLocaleString(),
                     group: 'commits' 
                 }));
 
@@ -1102,14 +1156,14 @@ export class FileHistoryManager {
                     start: new Date(c.timestamp), 
                     type: 'point', 
                     className: 'restored-marker',
-                    title: 'File Restored at ' + new Date(c.timestamp).toLocaleString(),
+                    title: (i18n.fileRestoredAt || 'File Restored at:') + ' ' + new Date(c.timestamp).toLocaleString(),
                     group: 'commits' 
                 }));
                 if (timelineData.renamedCommits) {
                     timelineData.renamedCommits.forEach(c => {
                         const oldName = c.oldPath ? c.oldPath.split(/[\\/]/).pop() : '[unknown]';
                         const newName = c.newPath ? c.newPath.split(/[\\/]/).pop() : '[unknown]';
-                        const title = \`Renamed: '\${oldName}' -> '\${newName}' at \${new Date(c.timestamp).toLocaleString()}\`;
+                        const title = \`\${i18n.fileRenamedAt || 'Renamed:'} '\${oldName}' -> '\${newName}' (\${new Date(c.timestamp).toLocaleString()})\`;
 
                         items.add({
                             id: c.commitId, 
@@ -1394,7 +1448,7 @@ export class FileHistoryManager {
                         case 'receiveData': {
                             const commitTimestamp = parseInt(message.commitId.split('-')[0], 10);
                             const commitDate = new Date(commitTimestamp);
-                            commitInfoView.textContent = \`Commit at: \${commitDate.toLocaleString()}\`;
+                            commitInfoView.textContent = \`\${i18n.commitAt} \${commitDate.toLocaleString()}\`;
                             
                             currentCommitId = message.commitId;
                             currentTimestamp = message.timestamp;
@@ -1416,6 +1470,7 @@ export class FileHistoryManager {
                                 const originalContent = message.originalContent || '';
                                 const modifiedContent = message.modifiedContent || '';
                                 const language = message.language || 'plaintext';
+                                const oldModel = diffEditor.getModel();
                                 const originalModel = monaco.editor.createModel(originalContent, language);
                                 const modifiedModel = monaco.editor.createModel(modifiedContent, language);
                                 initialJumpPerformed = false;
@@ -1423,6 +1478,11 @@ export class FileHistoryManager {
                                     original: originalModel,
                                     modified: modifiedModel
                                 });
+                                setTimeout(() => { diffEditor.layout(); }, 50);
+                                if (oldModel) {
+                                    if (oldModel.original) { oldModel.original.dispose(); }
+                                    if (oldModel.modified) { oldModel.modified.dispose(); }
+                                }
                             }
 
                             break;
@@ -1434,9 +1494,9 @@ export class FileHistoryManager {
 
                                 const attachmentsHtml = cp.attachments.length > 0 
                                     ? cp.attachments.map(a => \`<li><a href="#" class="attachment-link" data-checkpoint-id="\${cp.id}">\${a.storedFile}</a></li>\`).join('') 
-                                    : '<li>None</li>';
+                                    : '<li>' + i18n.none + '</li>';
                                 checkpointDetailsView.innerHTML = \`
-                                    <button id="close-checkpoint-btn" title="Close" style="position: absolute; top: 10px; right: 10px; cursor: pointer; background: transparent; border: none; color: #ccc; font-size: 20px; line-height: 1;">×</button>
+                                    <button id="close-checkpoint-btn" title="${i18n.close}" style="position: absolute; top: 10px; right: 10px; cursor: pointer; background: transparent; border: none; color: #ccc; font-size: 20px; line-height: 1;">×</button>
                                     <div class="checkpoint-content">
                                         <div class="checkpoint-info">
                                             <div style="display: flex; align-items: center; justify-content: space-between;">
@@ -1445,20 +1505,20 @@ export class FileHistoryManager {
                                                     <input type="text" id="checkpoint-name-input" value="\${cp.name}" style="width: 98%; font-size: 18px; margin-bottom: 5px;"/>
                                                 </div>
                                                 <div style="display: flex; gap: 5px; padding-bottom: 5px; padding-left: 5px;">
-                                                    <button id="edit-checkpoint-btn" title="Edit">✏️</button>
-                                                    <button id="delete-checkpoint-btn" title="Delete">🗑️</button>
-                                                    <button id="save-checkpoint-btn" title="Save" style="display: none;">✔️</button>
-                                                    <button id="cancel-edit-btn" title="Cancel" style="display: none;">❌</button>
+                                                    <button id="edit-checkpoint-btn" title="${i18n.edit}">✏️</button>
+                                                    <button id="delete-checkpoint-btn" title="${i18n.delete}">🗑️</button>
+                                                    <button id="save-checkpoint-btn" title="${i18n.save}" style="display: none;">✔️</button>
+                                                    <button id="cancel-edit-btn" title="${i18n.cancel}" style="display: none;">❌</button>
                                                 </div>
                                             </div>
                                             
-                                            <div id="checkpoint-comment-display" style="white-space: pre-wrap; margin-top: 5px; width: 100%;">\${cp.comment || 'No comment.'}</div>
+                                            <div id="checkpoint-comment-display" style="white-space: pre-wrap; margin-top: 5px; width: 100%;">\${cp.comment || i18n.noComment}</div>
                                             <div id="checkpoint-comment-edit" style="display: none;">
                                                 <textarea id="checkpoint-comment-textarea" style="width: calc(100% - 5px); font-size: 16px;" rows="3">\${cp.comment || ''}</textarea>
                                             </div>
                                         </div>                                         
                                         <div class="checkpoint-attachments">
-                                            <h4>Attachments</h4>
+                                            <h4>${i18n.attachments}</h4>
                                             <ul>\${attachmentsHtml}</ul>
                                         </div>
                                     </div>                                    

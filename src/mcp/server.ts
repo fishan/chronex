@@ -1,0 +1,1252 @@
+#!/usr/bin/env node
+import * as readline from 'readline';
+import * as net from 'net';
+import * as fs from 'fs';
+import * as path from 'path';
+import { ChronexDiskReader } from './disk-reader';
+import { IMcpTool, IBridgeConnectionInfo, IBridgeResponse } from './types';
+
+const TOOLS: IMcpTool[] = [
+    {
+        name: 'chronex_status',
+        description: 'Get the current Chronex workspace status, active track, mainstream track and lineage path (from root to latest mainstream branch), and summary of tracks and checkpoints.',
+        inputSchema: {
+            type: 'object',
+            properties: {}
+        }
+    },
+    {
+        name: 'chronex_list_tracks',
+        description: 'List all tracks (branches/ideas) in the Chronex workspace with status, mainstream marker, mainstream lineage path, and creation time.',
+        inputSchema: {
+            type: 'object',
+            properties: {}
+        }
+    },
+    {
+        name: 'chronex_create_track',
+        description: 'Create a new track (branch) for experimenting or implementing an idea from the active track.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                name: {
+                    type: 'string',
+                    description: 'Name of the new track, e.g. "ai/refactor-auth" or "exp/vector-search"'
+                }
+            },
+            required: ['name']
+        }
+    },
+    {
+        name: 'chronex_switch_track',
+        description: 'Switch the workspace to an existing track by trackId, updating workspace files.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                trackId: {
+                    type: 'string',
+                    description: 'The unique ID of the track to switch to.'
+                }
+            },
+            required: ['trackId']
+        }
+    },
+    {
+        name: 'chronex_set_mainstream',
+        description: 'Mark an existing track as the accepted Mainstream (main project direction). Both the UI (Chronicle Explorer, Evolution Map, Structure of History) and AI agents trace this lineage path (main -> ...).',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                trackId: {
+                    type: 'string',
+                    description: 'The unique ID or exact name of the track to mark as Mainstream.'
+                }
+            },
+            required: ['trackId']
+        }
+    },
+    {
+        name: 'chronex_create_checkpoint',
+        description: 'Create a named milestone checkpoint with optional comments in the active track.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                name: {
+                    type: 'string',
+                    description: 'Name of the checkpoint, e.g. "Pre-refactor baseline" or "Step 1 tests passing"'
+                },
+                comment: {
+                    type: 'string',
+                    description: 'Optional comment describing what was done or verified.'
+                }
+            },
+            required: ['name']
+        }
+    },
+    {
+        name: 'chronex_list_checkpoints',
+        description: 'List all checkpoints created across tracks in Chronex.',
+        inputSchema: {
+            type: 'object',
+            properties: {}
+        }
+    },
+    {
+        name: 'chronex_get_file_history',
+        description: 'Get historical commits/versions for a specific file or recent commits in the project.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                filePath: {
+                    type: 'string',
+                    description: 'Relative path of the file to inspect history for (optional).'
+                }
+            }
+        }
+    },
+    {
+        name: 'chronex_find_entity',
+        description: 'Fast search for code entities (functions, methods, classes, variables, imports) by name or signature across active, mainstream, a specific track, or all tracks without opening entire files. Returns entity metadata, line numbers, and code body.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                query: {
+                    type: 'string',
+                    description: 'Name, partial name, or signature of the function/class/entity to find.'
+                },
+                type: {
+                    type: 'string',
+                    description: 'Optional entity type filter: "function", "class", "variable", "import", "log".'
+                },
+                filePath: {
+                    type: 'string',
+                    description: 'Optional relative file path (or substring) to restrict the search.'
+                },
+                scope: {
+                    type: 'string',
+                    enum: ['active', 'mainstream', 'track', 'all'],
+                    description: 'Track scope to search in: "active" (default), "mainstream", "track", or "all".'
+                },
+                trackId: {
+                    type: 'string',
+                    description: 'Specific track ID when scope is "track".'
+                },
+                includeContent: {
+                    type: 'boolean',
+                    description: 'Whether to include the full code body of each matched entity (default: true).'
+                }
+            },
+            required: ['query']
+        }
+    },
+    {
+        name: 'chronex_find_callers',
+        description: 'Find all functions, methods, or classes in which a target symbol or function is called or referenced, returning the enclosing caller functions and call lines without reading whole files.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                symbol: {
+                    type: 'string',
+                    description: 'The function, method, or identifier name being called or referenced.'
+                },
+                filePath: {
+                    type: 'string',
+                    description: 'Optional relative file path filter.'
+                },
+                scope: {
+                    type: 'string',
+                    enum: ['active', 'mainstream', 'track', 'all'],
+                    description: 'Track scope to search in: "active" (default), "mainstream", "track", or "all".'
+                },
+                trackId: {
+                    type: 'string',
+                    description: 'Specific track ID when scope is "track".'
+                },
+                includeCallerContent: {
+                    type: 'boolean',
+                    description: 'Whether to include the full code body of the calling function/entity (default: true).'
+                }
+            },
+            required: ['symbol']
+        }
+    },
+    {
+        name: 'chronex_compare_entity_across_tracks',
+        description: 'Compare versions of a specific function, class, or code entity across tracks (e.g., comparing an experimental branch against mainstream, or across all tracks where the entity exists), including version history via getElementHistory.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                entityName: {
+                    type: 'string',
+                    description: 'Name or signature of the function, class, or code entity to compare.'
+                },
+                filePath: {
+                    type: 'string',
+                    description: 'Optional relative file path containing the entity.'
+                },
+                baseTrackId: {
+                    type: 'string',
+                    description: 'Optional base track ID for comparison (defaults to the current mainstream track).'
+                },
+                targetTrackId: {
+                    type: 'string',
+                    description: 'Optional target track ID to compare against baseTrackId (if omitted or "all", compares across all tracks).'
+                }
+            },
+            required: ['entityName']
+        }
+    },
+    {
+        name: 'chronex_get_entity_history',
+        description: 'Get the full chronological version history of a specific code element (function, class, etc.) across episodes and tracks, using the same getElementHistory mechanism as "Collect Versions" in the Evolution Map.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                filePath: {
+                    type: 'string',
+                    description: 'Relative path of the file containing the code element.'
+                },
+                entityName: {
+                    type: 'string',
+                    description: 'Name or signature of the code element.'
+                },
+                occurrenceIndex: {
+                    type: 'number',
+                    description: 'Zero-based occurrence index if multiple entities share the same name in the file (default: 0).'
+                }
+            },
+            required: ['filePath', 'entityName']
+        }
+    },
+    {
+        name: 'chronex_get_recent_episodes',
+        description: 'Get a structured summary of recent work episodes from the Evolution Map, showing which files and which specific functions/classes/entities were added, modified, deleted, or renamed. Supports pagination and path prefix filtering.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                limit: {
+                    type: 'number',
+                    description: 'Maximum number of recent episodes to return (default: 10, max: 100).'
+                },
+                offset: {
+                    type: 'number',
+                    description: 'Pagination offset (default: 0).'
+                },
+                pathPrefix: {
+                    type: 'string',
+                    description: 'Optional file path prefix to filter episodes modifying specific files or directories.'
+                },
+                scope: {
+                    type: 'string',
+                    enum: ['active', 'mainstream', 'track', 'all'],
+                    description: 'Filter episodes by scope: "all" (default), "mainstream" (along the mainstream lineage), "active", or "track".'
+                },
+                trackId: {
+                    type: 'string',
+                    description: 'Specific track ID when scope is "track".'
+                }
+            }
+        }
+    },
+    {
+        name: 'chronex_read_track_file_or_entity',
+        description: 'Read a file or extract a specific code entity (function, class, etc.) from any track (mainstream, active, or experimental trackId) in memory without switching the workspace on disk.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                filePath: {
+                    type: 'string',
+                    description: 'Relative path of the file to read.'
+                },
+                entityName: {
+                    type: 'string',
+                    description: 'Optional function/class/entity name to extract instead of returning the whole file.'
+                },
+                scope: {
+                    type: 'string',
+                    enum: ['active', 'mainstream', 'track'],
+                    description: 'Which track to read from: "mainstream" (default), "active", or "track".'
+                },
+                trackId: {
+                    type: 'string',
+                    description: 'Specific track ID when scope is "track".'
+                }
+            },
+            required: ['filePath']
+        }
+    },
+    {
+        name: 'chronex_workshop_list',
+        description: 'List all workbenches, attached files, and Markdown notes (with checklist progress) in the user\'s Chronex Workshop.',
+        inputSchema: {
+            type: 'object',
+            properties: {}
+        }
+    },
+    {
+        name: 'chronex_workshop_create_workbench',
+        description: 'Create a new Workbench in the Chronex Workshop to group files and notes for a task, feature, or track experiment.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                name: {
+                    type: 'string',
+                    description: 'Name of the workbench, e.g. "Auth Refactor" or "Bug #42 Investigation".'
+                },
+                parentWorkbenchId: {
+                    type: 'string',
+                    description: 'Optional parent workbench ID or name if creating a nested sub-workbench.'
+                },
+                description: {
+                    type: 'string',
+                    description: 'Optional short description of the workbench purpose.'
+                },
+                color: {
+                    type: 'string',
+                    description: 'Optional theme color ID for visual highlighting.'
+                },
+                trackId: {
+                    type: 'string',
+                    description: 'Optional track ID associated with this workbench (defaults to active track).'
+                },
+                filePaths: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description: 'Optional initial list of relative project file paths to attach to the workbench.'
+                }
+            },
+            required: ['name']
+        }
+    },
+    {
+        name: 'chronex_workshop_manage_files',
+        description: 'Add, remove, replace, or clear project file links in a Workshop workbench while preserving its Markdown notes. Use action="clear_files" when task work is finished or before switching tracks.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                workbenchId: {
+                    type: 'string',
+                    description: 'Target workbench ID (or omit to use workbenchName / Workshop root).'
+                },
+                workbenchName: {
+                    type: 'string',
+                    description: 'Target workbench name if workbenchId is not provided.'
+                },
+                action: {
+                    type: 'string',
+                    enum: ['add', 'remove', 'set', 'clear_files'],
+                    description: 'Action to perform: "add" (append files), "remove" (remove specific files), "set" (replace file list while keeping notes), or "clear_files" (remove all files from workbench while keeping all notes).'
+                },
+                filePaths: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description: 'Relative file paths to add, remove, or set (not needed for "clear_files").'
+                }
+            },
+            required: ['action']
+        }
+    },
+    {
+        name: 'chronex_workshop_create_or_update_note',
+        description: 'Create or update a Markdown note (with support for - [ ] / - [x] checklists and #tags) inside a Workshop workbench for the user.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                noteId: {
+                    type: 'string',
+                    description: 'Optional existing note ID to update.'
+                },
+                title: {
+                    type: 'string',
+                    description: 'Title of the note (used to find an existing note or create a new one).'
+                },
+                workbenchId: {
+                    type: 'string',
+                    description: 'Optional workbench ID to place or locate the note in.'
+                },
+                workbenchName: {
+                    type: 'string',
+                    description: 'Optional workbench name to place or locate the note in.'
+                },
+                content: {
+                    type: 'string',
+                    description: 'Markdown content to write or append (supports - [ ] / - [x] checkboxes, **bold**, *italic*, and #tags).'
+                },
+                mode: {
+                    type: 'string',
+                    enum: ['replace', 'append', 'toggle_checklist'],
+                    description: 'Update mode: "replace" (overwrite content), "append" (append to end of note), or "toggle_checklist" (check/uncheck a checklist item).'
+                },
+                checklistItemText: {
+                    type: 'string',
+                    description: 'Substring of the checklist item to toggle when mode is "toggle_checklist".'
+                },
+                checked: {
+                    type: 'boolean',
+                    description: 'Explicit checked state (true for [x], false for [ ]) when mode is "toggle_checklist".'
+                }
+            }
+        }
+    },
+    {
+        name: 'chronex_workshop_create_note',
+        description: 'Create a NEW Markdown note in the Chronex Workshop (always a new note, even if one with the same title exists). Returns its noteId. To edit an existing note use chronex_workshop_create_or_update_note.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                title: {
+                    type: 'string',
+                    description: 'Title of the new note.'
+                },
+                content: {
+                    type: 'string',
+                    description: 'Optional initial Markdown content (supports - [ ] / - [x] checkboxes, **bold**, *italic*, and #tags).'
+                },
+                workbenchId: {
+                    type: 'string',
+                    description: 'Optional workbench ID to put the note in (default: Workshop root).'
+                },
+                workbenchName: {
+                    type: 'string',
+                    description: 'Optional workbench name to put the note in, if workbenchId is not given.'
+                }
+            },
+            required: ['title']
+        }
+    },
+    {
+        name: 'chronex_workshop_delete_note',
+        description: 'Delete a note from the Chronex Workshop: removes it from its workbench and moves its .md file to the system trash. By title it deletes only when exactly one note matches; if several match, the error lists their IDs and you must pass noteId.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                noteId: {
+                    type: 'string',
+                    description: 'ID of the note to delete (preferred, see chronex_workshop_list).'
+                },
+                title: {
+                    type: 'string',
+                    description: 'Title of the note to delete, if noteId is not given.'
+                },
+                workbenchId: {
+                    type: 'string',
+                    description: 'Optional workbench ID or name to narrow the search by title.'
+                }
+            }
+        }
+    },
+    {
+        name: 'chronex_workshop_read_note',
+        description: 'Read the Markdown content and parsed checklist status of a note in the Chronex Workshop.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                noteId: {
+                    type: 'string',
+                    description: 'ID of the note to read.'
+                },
+                title: {
+                    type: 'string',
+                    description: 'Title of the note to read (if noteId is omitted).'
+                },
+                workbenchId: {
+                    type: 'string',
+                    description: 'Optional workbench ID or name to disambiguate notes with the same title.'
+                }
+            }
+        }
+    },
+    {
+        name: 'chronex_track_files',
+        description: 'Take one or more existing project files under Chronex tracking in the active track, recording an initial commit and snapshot. Use this after generating or editing files via console, scripts, or AI write tools so Chronex starts tracking them.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                paths: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description: 'Array of relative (or absolute) project file paths to take under tracking.'
+                }
+            },
+            required: ['paths']
+        }
+    },
+    {
+        name: 'chronex_create_file',
+        description: 'Create a new file on disk with the provided content and immediately take it under Chronex tracking in the active track.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                path: {
+                    type: 'string',
+                    description: 'Relative project path of the file to create (e.g. "core/contracts/VectronIntake.sol").'
+                },
+                content: {
+                    type: 'string',
+                    description: 'Text content to write to the file.'
+                }
+            },
+            required: ['path', 'content']
+        }
+    },
+    {
+        name: 'chronex_untrack',
+        description: 'Stop tracking one or more files in the active Chronex track without deleting the files from disk.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                paths: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description: 'Array of relative project file paths to untrack from the active track.'
+                }
+            },
+            required: ['paths']
+        }
+    },
+    {
+        name: 'chronex_list_untracked',
+        description: 'List workspace files that are not yet tracked by Chronex in the active track (skipping excluded paths like node_modules, .git, and binary files). Supports pagination and path prefix filtering.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                limit: {
+                    type: 'number',
+                    description: 'Maximum number of files to return (default 50, max 200).'
+                },
+                offset: {
+                    type: 'number',
+                    description: 'Pagination offset (default 0).'
+                },
+                pathPrefix: {
+                    type: 'string',
+                    description: 'Optional folder path or prefix to filter untracked files.'
+                }
+            }
+        }
+    },
+    {
+        name: 'chronex_commit_changes',
+        description: 'Immediately reads modified tracked files from disk and creates an atomic Chronex commit in the active track without debounce delay or editor dialog prompts. Recommended after AI agents finish file edits.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                paths: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description: 'Specific tracked file paths to commit. If omitted, all modified tracked files in the active track are committed.'
+                },
+                message: {
+                    type: 'string',
+                    description: 'Optional commit description or summary of changes.'
+                },
+                source: {
+                    type: 'string',
+                    enum: ['ai', 'human'],
+                    description: 'Origin of change. Default is "ai".'
+                }
+            }
+        }
+    },
+    {
+        name: 'chronex_begin_external_edit',
+        description: 'Activates external edit mode to suppress VS Code modal dialogs ("file modified outside VS Code") while an AI agent edits files via console or scripts. Auto-expires after 30 minutes.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                paths: {
+                    type: 'array',
+                    items: { type: 'string' },
+                    description: 'Optional file paths that will be edited. If omitted, dialogs are suppressed for all workspace files.'
+                }
+            }
+        }
+    },
+    {
+        name: 'chronex_end_external_edit',
+        description: 'Deactivates external edit mode and automatically creates a commit for all modified tracked files.',
+        inputSchema: {
+            type: 'object',
+            properties: {}
+        }
+    },
+    {
+        name: 'chronex_pin_track',
+        description: 'Pin a track to Quick Access (root shortcuts) for immediate one-click visibility and access from the root tree, without restructuring or merging physical track history.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                trackId: {
+                    type: 'string',
+                    description: 'ID of the track to pin to Quick Access.'
+                },
+                aliasName: {
+                    type: 'string',
+                    description: 'Optional custom display alias name for the shortcut.'
+                }
+            },
+            required: ['trackId']
+        }
+    },
+    {
+        name: 'chronex_unpin_track',
+        description: 'Remove a pinned track shortcut from Quick Access.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                trackId: {
+                    type: 'string',
+                    description: 'ID of the track to unpin from Quick Access.'
+                }
+            },
+            required: ['trackId']
+        }
+    },
+    {
+        name: 'chronex_list_pinned_tracks',
+        description: 'List all tracks currently pinned in Quick Access (root shortcuts).',
+        inputSchema: {
+            type: 'object',
+            properties: {}
+        }
+    }
+];
+
+class ChronexMcpServer {
+    private workspaceRoot: string = process.cwd();
+    private chroniclesDir: string | null = null;
+    private bridgeInfo: IBridgeConnectionInfo | null = null;
+
+    constructor() {
+        const args = process.argv.slice(2);
+        for (let i = 0; i < args.length; i++) {
+            if (args[i] === '--workspace' && args[i + 1]) {
+                this.workspaceRoot = path.resolve(args[i + 1]);
+                i++;
+            }
+        }
+
+        const found = ChronexDiskReader.findChroniclesDir(this.workspaceRoot);
+        if (found) {
+            this.workspaceRoot = found.workspaceRoot;
+            this.chroniclesDir = found.chroniclesDir;
+            this.checkBridge();
+        }
+    }
+
+    private checkBridge(): void {
+        const candidates = [
+            this.chroniclesDir ? path.join(this.chroniclesDir, 'mcp-bridge.json') : null,
+            path.join(this.workspaceRoot, 'mcp-bridge.json'),
+            path.join(this.workspaceRoot, '.chronicles', 'mcp-bridge.json')
+        ].filter(Boolean) as string[];
+
+        for (const bridgePath of candidates) {
+            if (fs.existsSync(bridgePath)) {
+                try {
+                    const raw = fs.readFileSync(bridgePath, 'utf8');
+                    this.bridgeInfo = JSON.parse(raw);
+                    return;
+                } catch {
+                    this.bridgeInfo = null;
+                }
+            }
+        }
+        this.bridgeInfo = null;
+    }
+
+    private async callBridge(action: string, params: any = {}): Promise<any> {
+        this.checkBridge();
+        if (!this.bridgeInfo) {
+            throw new Error('VS Code Chronex bridge is not active. (Will fallback to direct disk mode)');
+        }
+
+        return new Promise((resolve, reject) => {
+            const socket = net.createConnection({ host: '127.0.0.1', port: this.bridgeInfo!.port }, () => {
+                const payload = {
+                    id: Date.now(),
+                    token: this.bridgeInfo!.token,
+                    action,
+                    params
+                };
+                socket.write(JSON.stringify(payload) + '\n');
+            });
+
+            let buffer = '';
+            socket.on('data', chunk => {
+                buffer += chunk.toString('utf8');
+                const idx = buffer.indexOf('\n');
+                if (idx !== -1) {
+                    const line = buffer.substring(0, idx).trim();
+                    socket.end();
+                    try {
+                        const res: IBridgeResponse = JSON.parse(line);
+                        if (res.error) {
+                            reject(new Error(res.error));
+                        } else {
+                            resolve(res.result);
+                        }
+                    } catch (e) {
+                        reject(e);
+                    }
+                }
+            });
+
+            socket.on('error', err => {
+                this.bridgeInfo = null;
+                reject(err);
+            });
+
+            setTimeout(() => {
+                socket.destroy();
+                reject(new Error('Bridge request timed out'));
+            }, 15000);
+        });
+    }
+
+    public async handleToolCall(name: string, args: any): Promise<any> {
+        const toolDef = TOOLS.find(t => t.name === name);
+        if (!toolDef) {
+            throw new Error(`Unknown tool: ${name}`);
+        }
+
+        const safeArgs: any = args && typeof args === 'object' && !Array.isArray(args) ? { ...args } : {};
+
+        // Aliases
+        if (name === 'chronex_get_file_history' && safeArgs.path && !safeArgs.filePath) {
+            safeArgs.filePath = safeArgs.path;
+            delete safeArgs.path;
+        }
+        if (name === 'chronex_read_track_file_or_entity' && safeArgs.path && !safeArgs.filePath) {
+            safeArgs.filePath = safeArgs.path;
+            delete safeArgs.path;
+        }
+
+        // Strict parameter validation
+        const allowedProps = toolDef.inputSchema?.properties ? Object.keys(toolDef.inputSchema.properties) : [];
+        const passedProps = Object.keys(safeArgs);
+        const unknownProps = passedProps.filter(p => !allowedProps.includes(p));
+        if (unknownProps.length > 0) {
+            throw new Error(`Unknown parameter(s) for "${name}": ${unknownProps.join(', ')}. Allowed parameters are: ${allowedProps.length > 0 ? allowedProps.join(', ') : '(none)'}`);
+        }
+
+        switch (name) {
+            case 'chronex_status': {
+                try {
+                    const bridgeRes = await this.callBridge('status');
+                    return { mode: 'live_vscode', ...bridgeRes };
+                } catch {
+                    if (!this.chroniclesDir) {
+                        return { error: 'No .chronicles directory found in workspace.', workspaceRoot: this.workspaceRoot };
+                    }
+                    const info = ChronexDiskReader.getWorkspaceInfo(this.chroniclesDir);
+                    return { mode: 'disk_fallback', ...info };
+                }
+            }
+
+            case 'chronex_list_tracks': {
+                try {
+                    return await this.callBridge('list_tracks');
+                } catch {
+                    if (!this.chroniclesDir) { return { tracks: [] }; }
+                    const info = ChronexDiskReader.getWorkspaceInfo(this.chroniclesDir);
+                    return {
+                        mainstreamTrackId: info?.mainstreamTrackId || null,
+                        mainstreamPath: info?.mainstreamPath || [],
+                        tracks: info?.tracks || []
+                    };
+                }
+            }
+
+            case 'chronex_create_track': {
+                return await this.callBridge('create_track', { name: safeArgs.name });
+            }
+
+            case 'chronex_switch_track': {
+                return await this.callBridge('switch_track', { trackId: safeArgs.trackId });
+            }
+
+            case 'chronex_set_mainstream': {
+                if (!safeArgs.trackId) {
+                    return { error: 'Parameter "trackId" is required for chronex_set_mainstream.' };
+                }
+                try {
+                    return await this.callBridge('set_mainstream', { trackId: safeArgs.trackId });
+                } catch {
+                    if (!this.chroniclesDir) {
+                        return { error: 'No .chronicles directory found in workspace.', workspaceRoot: this.workspaceRoot };
+                    }
+                    const res = ChronexDiskReader.setMainstreamTrackOnDisk(this.chroniclesDir, safeArgs.trackId);
+                    if (res.error) {
+                        return { error: res.error };
+                    }
+                    return { mode: 'disk_fallback', ...res };
+                }
+            }
+
+            case 'chronex_create_checkpoint': {
+                return await this.callBridge('create_checkpoint', { name: safeArgs.name, comment: safeArgs.comment });
+            }
+
+            case 'chronex_list_checkpoints': {
+                try {
+                    return await this.callBridge('list_checkpoints');
+                } catch {
+                    if (!this.chroniclesDir) { return { checkpoints: [] }; }
+                    const info = ChronexDiskReader.getWorkspaceInfo(this.chroniclesDir);
+                    return { checkpoints: info?.checkpoints || [] };
+                }
+            }
+
+            case 'chronex_get_file_history': {
+                try {
+                    return await this.callBridge('get_history', { filePath: safeArgs.filePath });
+                } catch {
+                    if (!this.chroniclesDir) { return { history: [] }; }
+                    const commits = ChronexDiskReader.getFileHistory(this.chroniclesDir, safeArgs.filePath);
+                    return { commits };
+                }
+            }
+
+            case 'chronex_find_entity': {
+                try {
+                    return await this.callBridge('find_entity', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { return { matches: [] }; }
+                    const query = (safeArgs.query || '').trim().toLowerCase();
+                    const typeFilter = safeArgs.type ? String(safeArgs.type).toLowerCase() : undefined;
+                    const includeContent = safeArgs.includeContent !== false;
+                    const info = ChronexDiskReader.getWorkspaceInfo(this.chroniclesDir);
+                    const matches: any[] = [];
+                    if (safeArgs.filePath) {
+                        const fullPath = path.join(this.workspaceRoot, safeArgs.filePath);
+                        if (fs.existsSync(fullPath)) {
+                            const content = fs.readFileSync(fullPath, 'utf8');
+                            const flat = ChronexDiskReader.flattenEntities(
+                                ChronexDiskReader.parseEntitiesFromContent(this.chroniclesDir, content, safeArgs.filePath)
+                            );
+                            for (const ent of flat) {
+                                if (typeFilter && ent.type.toLowerCase() !== typeFilter) { continue; }
+                                if (ent.label.toLowerCase().includes(query) || ent.signature.toLowerCase().includes(query)) {
+                                    matches.push({
+                                        trackId: info?.activeTrack?.id || 'workspace',
+                                        trackName: info?.activeTrack?.name || 'workspace',
+                                        isMainstream: Boolean(info?.activeTrack?.isMainstream),
+                                        filePath: safeArgs.filePath.replace(/\\/g, '/'),
+                                        type: ent.type,
+                                        label: ent.label,
+                                        parentClass: ent.parentClass,
+                                        signature: ent.signature,
+                                        startLine: ent.startLine,
+                                        endLine: ent.endLine,
+                                        ...(includeContent ? { content: ent.content } : {})
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    return { mode: 'disk_fallback', query: safeArgs.query, totalMatches: matches.length, matches };
+                }
+            }
+
+            case 'chronex_find_callers': {
+                try {
+                    return await this.callBridge('find_callers', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { return { callers: [] }; }
+                    const symbol = (safeArgs.symbol || '').trim();
+                    const escapedSymbol = symbol.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                    const symbolRegex = new RegExp(`\\b${escapedSymbol}\\b`);
+                    const callers: any[] = [];
+                    if (safeArgs.filePath) {
+                        const fullPath = path.join(this.workspaceRoot, safeArgs.filePath);
+                        if (fs.existsSync(fullPath)) {
+                            const content = fs.readFileSync(fullPath, 'utf8');
+                            const flat = ChronexDiskReader.flattenEntities(
+                                ChronexDiskReader.parseEntitiesFromContent(this.chroniclesDir, content, safeArgs.filePath)
+                            );
+                            for (const ent of flat) {
+                                if (ent.type === 'class' && ent.children && ent.children.length > 0) { continue; }
+                                const lines = ent.content.split('\n');
+                                const callSites: any[] = [];
+                                for (let idx = 0; idx < lines.length; idx++) {
+                                    if (idx === 0 && ent.label === symbol) { continue; }
+                                    if (symbolRegex.test(lines[idx])) {
+                                        callSites.push({ lineNumber: ent.startLine + idx, lineText: lines[idx].trim() });
+                                    }
+                                }
+                                if (callSites.length > 0) {
+                                    callers.push({
+                                        filePath: safeArgs.filePath.replace(/\\/g, '/'),
+                                        callerEntity: {
+                                            label: ent.label,
+                                            type: ent.type,
+                                            parentClass: ent.parentClass,
+                                            signature: ent.signature,
+                                            startLine: ent.startLine,
+                                            endLine: ent.endLine,
+                                            ...(safeArgs.includeCallerContent !== false ? { content: ent.content } : {})
+                                        },
+                                        callSites
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    return { mode: 'disk_fallback', symbol, totalCallers: callers.length, callers };
+                }
+            }
+
+            case 'chronex_compare_entity_across_tracks': {
+                return await this.callBridge('compare_entity_across_tracks', safeArgs);
+            }
+
+            case 'chronex_get_entity_history': {
+                try {
+                    return await this.callBridge('get_entity_history', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { return { versions: [] }; }
+                    const versions = ChronexDiskReader.getIndexedEntityHistory(
+                        this.chroniclesDir,
+                        safeArgs.filePath || '',
+                        safeArgs.entityName || ''
+                    );
+                    return {
+                        mode: 'disk_fallback',
+                        filePath: safeArgs.filePath,
+                        entityName: safeArgs.entityName,
+                        totalVersions: versions.length,
+                        versions
+                    };
+                }
+            }
+
+            case 'chronex_get_recent_episodes': {
+                return await this.callBridge('get_recent_episodes', safeArgs);
+            }
+
+            case 'chronex_read_track_file_or_entity': {
+                try {
+                    return await this.callBridge('read_track_file_or_entity', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir || !safeArgs.filePath) {
+                        throw new Error('VS Code Chronex bridge is required to reconstruct non-active tracks.');
+                    }
+                    let content: string | null = null;
+                    if (safeArgs.trackId) {
+                        content = ChronexDiskReader.reconstructFileOnDisk(this.chroniclesDir, safeArgs.trackId, safeArgs.filePath);
+                    }
+                    if (content === null) {
+                        const fullPath = path.join(this.workspaceRoot, safeArgs.filePath);
+                        if (!fs.existsSync(fullPath)) {
+                            throw new Error(`File "${safeArgs.filePath}" not found on disk or in track history.`);
+                        }
+                        content = fs.readFileSync(fullPath, 'utf8');
+                    }
+                    const flat = ChronexDiskReader.flattenEntities(
+                        ChronexDiskReader.parseEntitiesFromContent(this.chroniclesDir, content, safeArgs.filePath)
+                    );
+                    if (safeArgs.entityName) {
+                        const q = String(safeArgs.entityName).toLowerCase();
+                        const matched = flat.filter(e => e.label.toLowerCase().includes(q) || e.signature.toLowerCase().includes(q));
+                        return {
+                            mode: 'disk_fallback',
+                            filePath: safeArgs.filePath,
+                            entityName: safeArgs.entityName,
+                            entities: matched
+                        };
+                    }
+                    return {
+                        mode: 'disk_fallback',
+                        filePath: safeArgs.filePath,
+                        content,
+                        entitiesOutline: flat.map(e => ({
+                            label: e.label,
+                            type: e.type,
+                            signature: e.signature,
+                            startLine: e.startLine,
+                            endLine: e.endLine
+                        }))
+                    };
+                }
+            }
+
+            case 'chronex_workshop_list': {
+                try {
+                    return await this.callBridge('workshop_list');
+                } catch {
+                    return {
+                        mode: 'disk_fallback',
+                        ...ChronexDiskReader.getWorkshopSummary(this.workspaceRoot)
+                    };
+                }
+            }
+
+            case 'chronex_workshop_create_workbench': {
+                return await this.callBridge('workshop_create_workbench', safeArgs);
+            }
+
+            case 'chronex_workshop_manage_files': {
+                return await this.callBridge('workshop_manage_files', safeArgs);
+            }
+
+            case 'chronex_workshop_create_or_update_note': {
+                return await this.callBridge('workshop_create_or_update_note', safeArgs);
+            }
+
+            case 'chronex_workshop_create_note': {
+                return await this.callBridge('workshop_create_note', safeArgs);
+            }
+
+            case 'chronex_workshop_delete_note': {
+                return await this.callBridge('workshop_delete_note', safeArgs);
+            }
+
+            case 'chronex_workshop_read_note': {
+                try {
+                    return await this.callBridge('workshop_read_note', safeArgs);
+                } catch {
+                    return {
+                        mode: 'disk_fallback',
+                        ...ChronexDiskReader.readNoteOnDisk(this.workspaceRoot, safeArgs)
+                    };
+                }
+            }
+
+            case 'chronex_track_files': {
+                try {
+                    return await this.callBridge('track_files', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { throw new Error('No Chronex repository found.'); }
+                    return {
+                        mode: 'disk_fallback',
+                        ...ChronexDiskReader.trackFilesOnDisk(this.workspaceRoot, this.chroniclesDir, safeArgs.paths || [])
+                    };
+                }
+            }
+
+            case 'chronex_create_file': {
+                try {
+                    return await this.callBridge('create_file', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { throw new Error('No Chronex repository found.'); }
+                    return {
+                        mode: 'disk_fallback',
+                        ...ChronexDiskReader.createFileOnDisk(this.workspaceRoot, this.chroniclesDir, safeArgs.path, safeArgs.content || '')
+                    };
+                }
+            }
+
+            case 'chronex_untrack': {
+                try {
+                    return await this.callBridge('untrack_files', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { throw new Error('No Chronex repository found.'); }
+                    return {
+                        mode: 'disk_fallback',
+                        ...ChronexDiskReader.untrackFilesOnDisk(this.workspaceRoot, this.chroniclesDir, safeArgs.paths || [])
+                    };
+                }
+            }
+
+            case 'chronex_list_untracked': {
+                try {
+                    return await this.callBridge('list_untracked', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { throw new Error('No Chronex repository found.'); }
+                    return {
+                        mode: 'disk_fallback',
+                        ...ChronexDiskReader.listUntrackedFilesOnDisk(this.workspaceRoot, this.chroniclesDir, safeArgs)
+                    };
+                }
+            }
+
+            case 'chronex_commit_changes': {
+                try {
+                    return await this.callBridge('commit_changes', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { throw new Error('No Chronex repository found.'); }
+                    return {
+                        mode: 'disk_fallback',
+                        ...ChronexDiskReader.commitChangesOnDisk(this.workspaceRoot, this.chroniclesDir, safeArgs)
+                    };
+                }
+            }
+
+            case 'chronex_begin_external_edit': {
+                try {
+                    return await this.callBridge('begin_external_edit', safeArgs);
+                } catch {
+                    return {
+                        mode: 'disk_fallback',
+                        active: true,
+                        warning: 'VS Code bridge not connected. External edit suppression is only active when VS Code extension is running.'
+                    };
+                }
+            }
+
+            case 'chronex_end_external_edit': {
+                try {
+                    return await this.callBridge('end_external_edit', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { throw new Error('No Chronex repository found.'); }
+                    const commitRes = ChronexDiskReader.commitChangesOnDisk(this.workspaceRoot, this.chroniclesDir, { source: 'ai' });
+                    return {
+                        mode: 'disk_fallback',
+                        active: false,
+                        ...commitRes
+                    };
+                }
+            }
+
+            case 'chronex_pin_track': {
+                try {
+                    return await this.callBridge('pin_track', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { throw new Error('No Chronex repository found.'); }
+                    return {
+                        mode: 'disk_fallback',
+                        ...ChronexDiskReader.pinTrackOnDisk(this.chroniclesDir, safeArgs.trackId, safeArgs.aliasName)
+                    };
+                }
+            }
+
+            case 'chronex_unpin_track': {
+                try {
+                    return await this.callBridge('unpin_track', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { throw new Error('No Chronex repository found.'); }
+                    return {
+                        mode: 'disk_fallback',
+                        ...ChronexDiskReader.unpinTrackOnDisk(this.chroniclesDir, safeArgs.trackId)
+                    };
+                }
+            }
+
+            case 'chronex_list_pinned_tracks': {
+                try {
+                    return await this.callBridge('list_pinned_tracks', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { throw new Error('No Chronex repository found.'); }
+                    return {
+                        mode: 'disk_fallback',
+                        pinnedTracks: ChronexDiskReader.getQuickAccessTracksOnDisk(this.chroniclesDir)
+                    };
+                }
+            }
+
+            default:
+                throw new Error(`Unknown tool: ${name}`);
+        }
+    }
+
+    public start(): void {
+        const rl = readline.createInterface({
+            input: process.stdin,
+            output: process.stdout,
+            terminal: false
+        });
+
+        rl.on('line', async line => {
+            const trimmed = line.trim();
+            if (!trimmed) { return; }
+
+            let request: any;
+            try {
+                request = JSON.parse(trimmed);
+            } catch {
+                return;
+            }
+
+            const { id, method, params } = request;
+
+            if (method === 'initialize') {
+                const response = {
+                    jsonrpc: '2.0',
+                    id,
+                    result: {
+                        protocolVersion: '2024-11-05',
+                        capabilities: {
+                            tools: {}
+                        },
+                        serverInfo: {
+                            name: 'chronex-mcp',
+                            version: '0.2.0'
+                        }
+                    }
+                };
+                this.send(response);
+                return;
+            }
+
+            if (method === 'notifications/initialized') {
+                return;
+            }
+
+            if (method === 'tools/list') {
+                const response = {
+                    jsonrpc: '2.0',
+                    id,
+                    result: {
+                        tools: TOOLS
+                    }
+                };
+                this.send(response);
+                return;
+            }
+
+            if (method === 'tools/call') {
+                const toolName = params?.name;
+                const toolArgs = params?.arguments || {};
+                try {
+                    const result = await this.handleToolCall(toolName, toolArgs);
+                    this.send({
+                        jsonrpc: '2.0',
+                        id,
+                        result: {
+                            content: [
+                                {
+                                    type: 'text',
+                                    text: JSON.stringify(result, null, 2)
+                                }
+                            ]
+                        }
+                    });
+                } catch (error: any) {
+                    this.send({
+                        jsonrpc: '2.0',
+                        id,
+                        result: {
+                            content: [
+                                {
+                                    type: 'text',
+                                    text: `Error executing ${toolName}: ${error.message || String(error)}`
+                                }
+                            ],
+                            isError: true
+                        }
+                    });
+                }
+                return;
+            }
+
+            if (id !== undefined) {
+                this.send({
+                    jsonrpc: '2.0',
+                    id,
+                    error: {
+                        code: -32601,
+                        message: `Method not found: ${method}`
+                    }
+                });
+            }
+        });
+    }
+
+    private send(obj: any): void {
+        process.stdout.write(JSON.stringify(obj) + '\n');
+    }
+}
+
+const server = new ChronexMcpServer();
+server.start();

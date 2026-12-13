@@ -32,3 +32,10 @@ monaco-editor/dev/**
 monaco-editor/index.js
 monaco-editor/*.d.ts
 monaco-editor/*.map
+*.rar
+*.zip
+scratch*
+
+
+# local backups made before edits
+.backup_*/**

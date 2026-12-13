@@ -13,7 +13,7 @@ import * as path from 'path';
 import { TrackService } from '../services/TrackService';
 import { HistoryService } from '../services/HistoryService';
 import { ChronicleService } from '../services/ChronicleService';
-import { ITrack, ICheckpoint, ChronicleTreeItem, ITrackFile } from '../models/chronicle.models';
+import { ITrack, ICheckpoint, ChronicleTreeItem, ITrackFile, IPinnedTrack } from '../models/chronicle.models';
 
 const SEARCH_ROOT_KEY = '@@SEARCH_ROOT@@';
 
@@ -46,36 +46,63 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
             element.itemType === 'track-main' ||
             element.itemType === 'track-active' ||
             element.itemType === 'track-inactive' ||
-            element.itemType === 'track-archived';
+            element.itemType === 'track-archived' ||
+            element.itemType === 'pinned-track-active' ||
+            element.itemType === 'pinned-track-inactive';
+
+        if (element.itemType === 'mainstream-info') {
+            element.iconPath = new vscode.ThemeIcon(
+                'star-full',
+                new vscode.ThemeColor('charts.yellow')
+            );
+            element.contextValue = 'mainstream-info';
+            return element;
+        }
 
         if (isTrack && element.entityId) {            
             if (!track) { return element; }            
+            const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+            const mainstreamTrackId = this.trackService.getMainstreamTrackId();
+            const mainstreamLineageIds = new Set(this.trackService.getMainstreamLineageIds());
+            const isMainstreamHead = element.entityId === mainstreamTrackId;
+            const isOnMainstreamPath = mainstreamLineageIds.has(element.entityId);
+            const mainstreamTag = isMainstreamHead
+                ? (isRu ? '★ Основной поток ' : '★ Mainstream ')
+                : (isOnMainstreamPath ? (isRu ? '◆ Путь Mainstream → ' : '◆ Mainstream Path → ') : '');
+
+            const isPinned = element.itemType === 'pinned-track-active' || element.itemType === 'pinned-track-inactive';
+            if (isPinned) {
+                const pinned = this.trackService.getQuickAccessTracks().find(p => p.trackId === element.entityId);
+                element.tooltip = this.createPinnedTrackTooltip(track, pinned, element.entityId === activeTrackId);
+            } else {
+                element.tooltip = this.createTrackTooltip(track, element.entityId === activeTrackId);
+            }
             const createdAtDate = new Date(track.createdAt);
             const dateString = createdAtDate.toLocaleString();
             if (isTrackingActive) {            
                 if (element.entityId === activeTrackId) {
-                    element.contextValue = 'track-active';
-                    element.description = `(Active) ${dateString}`;
+                    element.contextValue = isPinned ? 'pinned-track-active' : 'track-active';
+                    element.description = `${mainstreamTag}${isRu ? '(Активный)' : '(Active)'} ${dateString}`;
                     element.iconPath = new vscode.ThemeIcon(
                         'circle-filled',
                         new vscode.ThemeColor('testing.iconPassed')
                     );
                 } else {
-                    element.contextValue = 'track-inactive';
-                    element.description = dateString;
+                    element.contextValue = isPinned ? 'pinned-track-inactive' : 'track-inactive';
+                    element.description = `${mainstreamTag}${dateString}`;
                     element.iconPath = new vscode.ThemeIcon('circle-outline');
                 }
             } else {
                 if (element.entityId === activeTrackId) {
-                    element.contextValue = 'track-active';
-                    element.description = `(Active but Tracking Disabled) ${dateString}`;
+                    element.contextValue = isPinned ? 'pinned-track-active' : 'track-active';
+                    element.description = `${mainstreamTag}${isRu ? '(Активный, слежение выкл.)' : '(Active but Tracking Disabled)'} ${dateString}`;
                     element.iconPath = new vscode.ThemeIcon(
                         'circle-filled',
                         new vscode.ThemeColor('testing.iconErrored')
                     );
                 } else {
-                    element.contextValue = 'track-inactive';
-                    element.description = `(Tracking Disabled) ${dateString}`;
+                    element.contextValue = isPinned ? 'pinned-track-inactive' : 'track-inactive';
+                    element.description = `${mainstreamTag}${isRu ? '(Слежение выкл.)' : '(Tracking Disabled)'} ${dateString}`;
                     element.iconPath = new vscode.ThemeIcon('circle-outline');
                 }            
             }
@@ -95,7 +122,8 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
         }
         else if (element.itemType === 'track-archived') {
             if (track) {
-                element.description = `(Archived) ${new Date(track.createdAt).toLocaleString()}`;
+            const isRuArch = (vscode.env.language || '').toLowerCase().startsWith('ru');
+            element.description = `${isRuArch ? '(В архиве)' : '(Archived)'} ${new Date(track.createdAt).toLocaleString()}`;
             }
             element.iconPath = new vscode.ThemeIcon('circle-outline');
             element.contextValue = 'track-archived';
@@ -147,12 +175,49 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
         const activeTrackId = this.trackService.getActiveTrackId(); 
 
         if (!rootTrack) {
-            return [ new ChronicleTreeItem('Chronicle is not initialized for this workspace.', vscode.TreeItemCollapsibleState.None, 'placeholder', 'not-initialized') ];
+            return [ new ChronicleTreeItem((vscode.env.language || '').toLowerCase().startsWith('ru') ? 'Хроника для этой рабочей области не инициализирована.' : 'Chronicle is not initialized for this workspace.', vscode.TreeItemCollapsibleState.None, 'placeholder', 'not-initialized') ];
         }
 
         if (!element) {
+            const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+            const mainstreamLineage = this.trackService.getMainstreamLineage();
+            const mainstreamPathStr = mainstreamLineage.map(t => t.name).join(' → ');
+            const mainstreamHeadId = this.trackService.getMainstreamTrackId() || rootTrack.id;
+
+            const mainstreamInfoItem = new ChronicleTreeItem(
+                isRu ? 'Основной поток (Mainstream):' : 'Mainstream Path:',
+                vscode.TreeItemCollapsibleState.None,
+                'mainstream-info',
+                mainstreamHeadId
+            );
+            mainstreamInfoItem.description = mainstreamPathStr;
+            const infoMd = new vscode.MarkdownString('', true);
+            infoMd.isTrusted = true;
+            infoMd.appendMarkdown(
+                isRu
+                    ? `**★ Основной поток (Mainstream)**\n\n- **Путь от корня:** \`${mainstreamPathStr}\`\n- Изменить основной поток можно через контекстное меню любого трека в проводнике Хроники.`
+                    : `**★ Mainstream Path**\n\n- **Path from root:** \`${mainstreamPathStr}\`\n- You can change the Mainstream branch via the right-click context menu on any track in the Chronicle Explorer.`
+            );
+            mainstreamInfoItem.tooltip = infoMd;
+
+            const items: ChronicleTreeItem[] = [mainstreamInfoItem];
+
+            // Quick Access Section (only shown when pinned tracks exist)
+            const pinnedTracks = this.trackService.getQuickAccessTracks();
+            if (pinnedTracks.length > 0) {
+                const qaFolder = new ChronicleTreeItem(
+                    isRu ? 'Быстрый доступ' : 'Quick Access',
+                    vscode.TreeItemCollapsibleState.Expanded,
+                    'quick-access-folder',
+                    'quick-access'
+                );
+                qaFolder.iconPath = new vscode.ThemeIcon('pin');
+                qaFolder.description = `(${pinnedTracks.length})`;
+                items.push(qaFolder);
+            }
+
             const itemType = rootTrack.id === activeTrackId ? 'track-main' : 'track-inactive';
-            const trackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', path: `/${rootTrack.id}` });
+            const trackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', authority: rootTrack.id, path: `/${rootTrack.name}` });
             const rootItem = new ChronicleTreeItem(
                 rootTrack.name,
                 vscode.TreeItemCollapsibleState.Expanded,
@@ -161,17 +226,42 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
                 undefined,
                 trackUri
             );
-            return [rootItem];
+            rootItem.tooltip = this.createTrackTooltip(rootTrack, rootTrack.id === activeTrackId);
+            items.push(rootItem);
+            return items;
         }
         
-        if (element.itemType.startsWith('track-')) {
+        if (element.itemType === 'quick-access-folder') {
+            const pinnedTracks = this.trackService.getQuickAccessTracks();
+            const children: ChronicleTreeItem[] = [];
+            for (const p of pinnedTracks) {
+                const targetTrack = this.trackService.findTrackById(rootTrack, p.trackId);
+                if (!targetTrack || targetTrack.status === 'archived') continue;
+                const displayName = p.aliasName || targetTrack.name;
+                const isItemActive = targetTrack.id === activeTrackId;
+                const itemType = isItemActive ? 'pinned-track-active' : 'pinned-track-inactive';
+                const trackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', authority: targetTrack.id, path: `/${targetTrack.name}` });
+                const item = new ChronicleTreeItem(
+                    displayName,
+                    vscode.TreeItemCollapsibleState.Collapsed,
+                    itemType,
+                    targetTrack.id,
+                    undefined,
+                    trackUri
+                );
+                children.push(item);
+            }
+            return children;
+        }
+
+        if (element.itemType.startsWith('track-') || element.itemType.startsWith('pinned-track')) {
             const children: ChronicleTreeItem[] = [];
             const currentTrack = this.trackService.findTrackById(rootTrack, element.entityId);
             if (!currentTrack) { return []; }
 
             const presentFiles = currentTrack.files.filter(f => f.status === 'present');
             if (presentFiles.length > 0) {
-                const filesNode = new ChronicleTreeItem('Files', vscode.TreeItemCollapsibleState.Collapsed, 'files-folder', currentTrack.id);
+                const filesNode = new ChronicleTreeItem((vscode.env.language || '').toLowerCase().startsWith('ru') ? 'Файлы' : 'Files', vscode.TreeItemCollapsibleState.Collapsed, 'files-folder', currentTrack.id);
                 filesNode.description = `(${presentFiles.length})`;
                 filesNode.iconPath = new vscode.ThemeIcon('folder');
                 children.push(filesNode);
@@ -179,14 +269,14 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
             
             const deletedFiles = currentTrack.files.filter(f => f.status === 'deleted');
             if (deletedFiles.length > 0) {
-                const deletedFolder = new ChronicleTreeItem('Deleted', vscode.TreeItemCollapsibleState.Collapsed, 'deleted-files-folder', currentTrack.id);
+                const deletedFolder = new ChronicleTreeItem((vscode.env.language || '').toLowerCase().startsWith('ru') ? 'Удалённые' : 'Deleted', vscode.TreeItemCollapsibleState.Collapsed, 'deleted-files-folder', currentTrack.id);
                 deletedFolder.description = `(${deletedFiles.length})`;
                 deletedFolder.iconPath = new vscode.ThemeIcon('trash');
                 children.push(deletedFolder);
             }
 
             if (currentTrack.checkpoints.length > 0) {
-                const checkpointsNode = new ChronicleTreeItem('Checkpoints', vscode.TreeItemCollapsibleState.Collapsed, 'checkpoints-folder', currentTrack.id);
+                const checkpointsNode = new ChronicleTreeItem((vscode.env.language || '').toLowerCase().startsWith('ru') ? 'Чекпоинты' : 'Checkpoints', vscode.TreeItemCollapsibleState.Collapsed, 'checkpoints-folder', currentTrack.id);
                 checkpointsNode.description = `(${currentTrack.checkpoints.length})`;
                 checkpointsNode.iconPath = new vscode.ThemeIcon('checklist');
                 children.push(checkpointsNode);
@@ -215,14 +305,16 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
                 })
                 .forEach(subTrack => {
                     const itemType = subTrack.id === activeTrackId ? 'track-active' : 'track-inactive';
-                    const subTrackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', path: `/${subTrack.id}` });
-                    children.push(new ChronicleTreeItem(subTrack.name, vscode.TreeItemCollapsibleState.Collapsed, itemType, subTrack.id, undefined, subTrackUri));
+                    const subTrackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', authority: subTrack.id, path: `/${subTrack.name}` });
+                    const subItem = new ChronicleTreeItem(subTrack.name, vscode.TreeItemCollapsibleState.Collapsed, itemType, subTrack.id, undefined, subTrackUri);
+                    subItem.tooltip = this.createTrackTooltip(subTrack, subTrack.id === activeTrackId);
+                    children.push(subItem);
                 });
             
             if (filterMode === 'all') {
                 const archivedChildren = currentTrack.tracks.filter(t => t.status === 'archived');
                 if (archivedChildren.length > 0) {
-                    const archivedNode = new ChronicleTreeItem('Archived', vscode.TreeItemCollapsibleState.Collapsed, 'archived-folder', currentTrack.id);
+                    const archivedNode = new ChronicleTreeItem((vscode.env.language || '').toLowerCase().startsWith('ru') ? 'В архиве' : 'Archived', vscode.TreeItemCollapsibleState.Collapsed, 'archived-folder', currentTrack.id);
                     archivedNode.iconPath = new vscode.ThemeIcon('archive');
                     archivedNode.description = `(${archivedChildren.length})`;
                     children.push(archivedNode);
@@ -293,8 +385,10 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
                     return a.name.localeCompare(b.name);
                 })
                 .map(archivedTrack => {
-                    const archivedTrackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', path: `/${archivedTrack.id}` });
-                    return new ChronicleTreeItem(archivedTrack.name, vscode.TreeItemCollapsibleState.Collapsed, 'track-archived', archivedTrack.id, undefined, archivedTrackUri);
+                    const archivedTrackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', authority: archivedTrack.id, path: `/${archivedTrack.name}` });
+                    const archItem = new ChronicleTreeItem(archivedTrack.name, vscode.TreeItemCollapsibleState.Collapsed, 'track-archived', archivedTrack.id, undefined, archivedTrackUri);
+                    archItem.tooltip = this.createTrackTooltip(archivedTrack, false);
+                    return archItem;
                 });
         }
 
@@ -310,14 +404,76 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
         this.refresh();
     }
 
+    private getLastActivityTimestamp(track: ITrack): number {
+        let lastActivityTime = track.createdAt;
+        if (track.activityPeriods && track.activityPeriods.length > 0) {
+            for (const p of track.activityPeriods) {
+                if (p.endTime) {
+                    lastActivityTime = Math.max(lastActivityTime, p.endTime);
+                } else if (p.startTime) {
+                    lastActivityTime = Math.max(lastActivityTime, p.startTime);
+                }
+            }
+        }
+        if (track.files) {
+            for (const file of track.files) {
+                if (file.lastCommitTimestamp) {
+                    lastActivityTime = Math.max(lastActivityTime, file.lastCommitTimestamp);
+                }
+            }
+        }
+        if (track.events) {
+            for (const e of track.events) {
+                if (e.timestamp) {
+                    lastActivityTime = Math.max(lastActivityTime, e.timestamp);
+                }
+            }
+        }
+        return lastActivityTime;
+    }
+
+    private createTrackTooltip(track: ITrack, isActive: boolean): vscode.MarkdownString {
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+        const lastActivityTime = this.getLastActivityTimestamp(track);
+        const mainstreamTrackId = this.trackService.getMainstreamTrackId();
+        const mainstreamLineage = this.trackService.getMainstreamLineage();
+        const mainstreamLineageIds = new Set(mainstreamLineage.map(t => t.id));
+        const mainstreamPathStr = mainstreamLineage.map(t => t.name).join(' → ');
+
+        const md = new vscode.MarkdownString('', true);
+        md.isTrusted = true;
+        md.appendMarkdown(`**${track.name}**\n\n`);
+        const statusText = track.status === 'archived'
+            ? (isRu ? '📁 В архиве' : '📁 Archived')
+            : (isActive ? (isRu ? '🟢 Активный' : '🟢 Active') : (isRu ? '⚪ Неактивный' : '⚪ Inactive'));
+        md.appendMarkdown(`- **${isRu ? 'Статус' : 'Status'}:** ${statusText}\n`);
+        if (track.id === mainstreamTrackId) {
+            md.appendMarkdown(`- **${isRu ? 'Основной поток (Mainstream)' : 'Mainstream'}:** ${isRu ? '★ Да (конечная ветка)' : '★ Yes (head branch)'}\n`);
+        } else if (mainstreamLineageIds.has(track.id)) {
+            md.appendMarkdown(`- **${isRu ? 'Основной поток (Mainstream)' : 'Mainstream'}:** ${isRu ? '◆ В пути от корня' : '◆ On path from root'}\n`);
+        }
+        if (mainstreamPathStr) {
+            md.appendMarkdown(`- **${isRu ? 'Путь Mainstream' : 'Mainstream Path'}:** \`${mainstreamPathStr}\`\n`);
+        }
+        md.appendMarkdown(`- **${isRu ? 'Создан' : 'Created'}:** ${new Date(track.createdAt).toLocaleString()}\n`);
+        md.appendMarkdown(`- **${isRu ? 'Последняя активность' : 'Last Activity'}:** ${new Date(lastActivityTime).toLocaleString()}\n`);
+        if (track.files) {
+            const count = track.files.filter(f => f.status === 'present').length;
+            md.appendMarkdown(`- **${isRu ? 'Файлов в треке' : 'Track Files'}:** ${count}\n`);
+        }
+        return md;
+    }
+
     public provideFileDecoration(uri: vscode.Uri): vscode.ProviderResult<vscode.FileDecoration> {
         if (uri.scheme === 'chronex-chronicle') {
-            const trackId = uri.path.substring(1); 
+            const trackId = uri.authority || uri.path.substring(1); 
             const track = this.trackService.findTrackById(this.trackService.getRootTrack(), trackId);
             if (track && track.color) {
+                const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+                const lastActivity = this.getLastActivityTimestamp(track);
                 return {
-                    tooltip: 'Colored Track',
-                    color: new vscode.ThemeColor(track.color)
+                    color: new vscode.ThemeColor(track.color),
+                    tooltip: (isRu ? 'Последняя активность: ' : 'Last activity: ') + new Date(lastActivity).toLocaleString()
                 };
             }
         }
@@ -382,7 +538,7 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
                     itemType = 'track-inactive';
                 }
 
-                const trackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', path: `/${track.id}` });
+                const trackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', authority: track.id, path: `/${track.name}` });
                 const trackItem = new ChronicleTreeItem(
                     track.name, 
                     vscode.TreeItemCollapsibleState.Collapsed, 
@@ -437,8 +593,9 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
     }
 
     public findInChronicle(): void {
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const inputBox = vscode.window.createInputBox();
-        inputBox.placeholder = 'Search in Chronicle (Esc to reset)';
+        inputBox.placeholder = isRu ? 'Поиск в Хронике (Esc для сброса)' : 'Search in Chronicle (Esc to reset)';
         inputBox.value = this.searchFilter;
     
         inputBox.onDidChangeValue(text => {
@@ -457,7 +614,7 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
     
                 await vscode.window.withProgress({
                     location: vscode.ProgressLocation.Window,
-                    title: "Chronicle: Searching...",
+                    title: isRu ? "Хроника: Поиск..." : "Chronicle: Searching...",
                     cancellable: false
                 }, async () => {
                     this.performRecursiveSearch();
@@ -477,6 +634,21 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
         inputBox.show();
     }
 
+        public getTrackTreeItem(trackId: string): ChronicleTreeItem | undefined {
+        const rootTrack = this.trackService.getRootTrack();
+        if (!rootTrack) return undefined;
+        const track = this.trackService.findTrackById(rootTrack, trackId);
+        if (!track) return undefined;
+        const activeId = this.trackService.getActiveTrackId();
+        let type: any = 'track-inactive';
+        if (track.id === rootTrack.id) { type = 'track-main'; }
+        else if (track.id === activeId) { type = 'track-active'; }
+        else if (track.status === 'archived') { type = 'track-archived'; }
+
+        const trackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', path: `/${track.id}` });
+        return new ChronicleTreeItem(track.name, vscode.TreeItemCollapsibleState.Collapsed, type, track.id, undefined, trackUri);
+    }
+
     public getParent(element: ChronicleTreeItem): vscode.ProviderResult<ChronicleTreeItem> {
         const rootTrack = this.trackService.getRootTrack();
         if (!rootTrack || !element.entityId) { return undefined; }
@@ -487,7 +659,7 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
                 return undefined;
             }
             if (track.status === 'archived') {
-                return new ChronicleTreeItem('Archived', vscode.TreeItemCollapsibleState.Collapsed, 'archived-folder', track.parentId);
+                return new ChronicleTreeItem((vscode.env.language || '').toLowerCase().startsWith('ru') ? 'В архиве' : 'Archived', vscode.TreeItemCollapsibleState.Collapsed, 'archived-folder', track.parentId);
             }
             const parentTrack = this.trackService.findTrackById(rootTrack, track.parentId);
             if (parentTrack) {
@@ -511,7 +683,7 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
                  if (track.id === rootTrack.id) {type = 'track-main';}
                  else if (track.id === activeId) {type = 'track-active';}
                  
-                 const trackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', path: `/${track.id}` });
+                 const trackUri = vscode.Uri.from({ scheme: 'chronex-chronicle', authority: track.id, path: `/${track.name}` });
                  return new ChronicleTreeItem(track.name, vscode.TreeItemCollapsibleState.Collapsed, type, track.id, undefined, trackUri);
             }
         }
@@ -520,19 +692,45 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
             const checkpoints = this.trackService.getCheckpoints();
             const cp = checkpoints.find(c => c.id === element.entityId);
             if (cp) {
-                return new ChronicleTreeItem('Checkpoints', vscode.TreeItemCollapsibleState.Collapsed, 'checkpoints-folder', cp.trackId);
+                return new ChronicleTreeItem((vscode.env.language || '').toLowerCase().startsWith('ru') ? 'Чекпоинты' : 'Checkpoints', vscode.TreeItemCollapsibleState.Collapsed, 'checkpoints-folder', cp.trackId);
             }
         }
         if (element.itemType === 'trackfile') {
-            return new ChronicleTreeItem('Files', vscode.TreeItemCollapsibleState.Collapsed, 'files-folder', element.entityId);
+            return new ChronicleTreeItem((vscode.env.language || '').toLowerCase().startsWith('ru') ? 'Файлы' : 'Files', vscode.TreeItemCollapsibleState.Collapsed, 'files-folder', element.entityId);
         }
         if (element.itemType === 'trackfile-deleted') {
-            return new ChronicleTreeItem('Deleted', vscode.TreeItemCollapsibleState.Collapsed, 'deleted-files-folder', element.entityId);
+            return new ChronicleTreeItem((vscode.env.language || '').toLowerCase().startsWith('ru') ? 'Удалённые' : 'Deleted', vscode.TreeItemCollapsibleState.Collapsed, 'deleted-files-folder', element.entityId);
         }
 
         return undefined;
     }
 
 
+
+
+    private createPinnedTrackTooltip(track: ITrack, pinned?: IPinnedTrack, isActive: boolean = false): vscode.MarkdownString {
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+        const lineage = this.trackService.getTrackLineage(track.id);
+        const lineageStr = lineage.map(t => t.name).join(' → ');
+
+        const md = new vscode.MarkdownString('', true);
+        md.isTrusted = true;
+        if (pinned?.aliasName && pinned.aliasName !== track.name) {
+            md.appendMarkdown(isRu ? `### 📌 Ярлык: ${pinned.aliasName}\n\n` : `### 📌 Shortcut: ${pinned.aliasName}\n\n`);
+            md.appendMarkdown(isRu ? `- **Оригинальный трек:** \`${track.name}\`\n` : `- **Original track:** \`${track.name}\`\n`);
+        } else {
+            md.appendMarkdown(isRu ? `### 📌 Быстрый доступ: ${track.name}\n\n` : `### 📌 Quick Access: ${track.name}\n\n`);
+        }
+
+        md.appendMarkdown(isRu ? `- **Путь от корня (родословная):** \`${lineageStr}\`\n` : `- **Lineage path:** \`${lineageStr}\`\n`);
+        md.appendMarkdown(isRu ? `- **Статус:** ${isActive ? 'Активный' : 'Неактивный'}\n` : `- **Status:** ${isActive ? 'Active' : 'Inactive'}\n`);
+        md.appendMarkdown(isRu ? `- **Создан:** ${new Date(track.createdAt).toLocaleString()}\n` : `- **Created:** ${new Date(track.createdAt).toLocaleString()}\n`);
+
+        const presentFiles = track.files.filter(f => f.status === 'present');
+        md.appendMarkdown(isRu ? `- **Файлов под наблюдением:** ${presentFiles.length}\n` : `- **Tracked files:** ${presentFiles.length}\n`);
+        md.appendMarkdown(isRu ? `- **Чекпоинтов:** ${track.checkpoints.length}\n` : `- **Checkpoints:** ${track.checkpoints.length}\n`);
+
+        return md;
+    }
 
 }

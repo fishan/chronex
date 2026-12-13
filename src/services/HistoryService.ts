@@ -12,7 +12,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { CdiffService, CdiffOptions } from '@fishan/cdiff';
 import { TrackService } from './TrackService';
-import { ITrack, TCommitTuple, TChangeTuple, IHistoricalVersion, IHistoryTimeline, ITimelineItem, ICheckpoint, IOperation, IElementVersion, IWorkEpisode, ICodeEntity, IEpisodeFile, IEvolutionMapNode, IEpisodesIndex, IEpisodeMetadata } from '../models/chronicle.models';
+import { ITrack, TCommitTuple, TChangeTuple, IHistoricalVersion, IHistoryTimeline, ITimelineItem, ICheckpoint, IOperation, IElementVersion, IWorkEpisode, ICodeEntity, IEpisodeFile, IEvolutionMapNode, IEpisodesIndex, IEpisodeMetadata, IEpisodeManifest, IEpisodeManifestFile } from '../models/chronicle.models';
 import { ParserService } from './ParserService';
 import { IndexingService } from './IndexingService';
 import { ChronicleService } from './ChronicleService';
@@ -826,7 +826,7 @@ export class HistoryService {
                             startTime: startTime,
                             endTime: endTime,
                             color: colorName,
-                            title: `Track: ${track.name}`,
+                            title: `${(vscode.env.language || '').toLowerCase().startsWith('ru') ? 'Трек:' : 'Track:'} ${track.name}`,
                             type: 'background',
                             group: 'activity'
                         });
@@ -1265,7 +1265,7 @@ export class HistoryService {
             console.warn(`[Chronex Episodes] episodes_index.json is empty. Triggering full history rebuild...`);
             await vscode.window.withProgress({
                 location: vscode.ProgressLocation.Notification,
-                title: 'Chronex: Rebuilding history...',
+                title: (vscode.env.language || '').toLowerCase().startsWith('ru') ? 'Chronex: Перестроение истории...' : 'Chronex: Rebuilding history...',
                 cancellable: false
             }, (progress) => this._calculateAndSaveAllEpisodes(progress));
 
@@ -1561,7 +1561,10 @@ export class HistoryService {
         stateAfter: Map<string, string>,
         episodeOperations: IOperation[],
         endTime: number,
-        fileLastModifiedMap: Map<string, number>
+        fileLastModifiedMap: Map<string, number>,
+        fileEntitiesCache?: Map<string, ICodeEntity[]>,
+        fileContentSeen?: Set<string>,
+        onlyChanges: boolean = false
     ): Promise<IEpisodeFile[]> {
         const episodeFiles: IEpisodeFile[] = [];
         const allFilePaths = new Set([...stateBefore.keys(), ...stateAfter.keys()]);        
@@ -1589,6 +1592,28 @@ export class HistoryService {
                 continue;
             }
 
+            // Режим «только изменения»: неизменные файлы не разбираются и не отправляются вовсе —
+            // на эпизодах с сотней файлов это основная экономия времени.
+            if (onlyChanges && changeType === 'unchanged') {
+                continue;
+            }
+
+            // Файл в этом эпизоде не менялся, и его содержимое уже попало в более ранний эпизод:
+            // не дублируем ни текст, ни разбор сущностей — карта возьмёт их из ближайшего такого эпизода
+            if (changeType === 'unchanged' && fileContentSeen?.has(filePath)) {
+                episodeFiles.push({
+                    filePath,
+                    trackId,
+                    entities: [],
+                    changeType,
+                    contentAfter: '',
+                    contentBefore: '',
+                    lastModified: fileLastModifiedMap.get(filePath),
+                    slim: true
+                });
+                continue;
+            }
+
             let finalContent: string | null = null;
             let contentBeforeForCompare: string | null = null;
 
@@ -1612,122 +1637,137 @@ export class HistoryService {
             let processedEntities: ICodeEntity[] = [];
 
             if (finalContent) {
-                const entitiesAfter = this.parserService.getEntities(finalContent, filePath);               
-                
-                if (changeType === 'deleted') {
-                    processedEntities = entitiesAfter.map(entity => ({ ...entity, changeType: 'deleted' as const }));
-                } else if (changeType === 'added' || changeType === 'restored') {
-                     processedEntities = entitiesAfter.map(entity => ({ ...entity, changeType: 'added' as const }));
-                } else if (changeType === 'unchanged') {
-                    processedEntities = entitiesAfter.map(entity => ({ ...entity, changeType: 'unchanged' as const }));
+                if (changeType === 'unchanged' && fileEntitiesCache && fileEntitiesCache.has(filePath)) {
+                    processedEntities = fileEntitiesCache.get(filePath)!.map(entity => ({ ...entity, changeType: 'unchanged' as const }));
                 } else {
-                    const entitiesBeforeSourcePath = changeType === 'renamed' ? previousFilePath : filePath;
-                    const entitiesBeforeContent = changeType === 'renamed'
-                        ? stateBefore.get(entitiesBeforeSourcePath!) ?? null
-                        : contentBeforeForCompare;
-                    
-                    const entitiesBefore = entitiesBeforeContent ?
-                        this.parserService.getEntities(entitiesBeforeContent, entitiesBeforeSourcePath!) : [];
-                    
-                    // --- ИЗМЕНЕНИЕ: ИСПОЛЬЗУЕМ ТОПОЛОГИЮ (ОЧЕРЕДИ), А НЕ ПЕРЕЗАПИСЬ ---
-                    // Map хранит список (очередь) сущностей для каждой сигнатуры
-                    const beforeMap = new Map<string, ICodeEntity[]>();
-                    entitiesBefore.forEach(e => {
-                        if (!beforeMap.has(e.signature)) { beforeMap.set(e.signature, []); }
-                        beforeMap.get(e.signature)!.push(e);
-                    });
+                    const entitiesAfter = this.parserService.getEntities(finalContent, filePath);
+                    if (fileEntitiesCache) {
+                        fileEntitiesCache.set(filePath, entitiesAfter);
+                    }
 
-                    const addedCandidates: ICodeEntity[] = [];
-                    
-                    for (const entityAfter of entitiesAfter) {
-                        const candidates = beforeMap.get(entityAfter.signature);
+                    if (changeType === 'deleted') {
+                        processedEntities = entitiesAfter.map(entity => ({ ...entity, changeType: 'deleted' as const }));
+                    } else if (changeType === 'added' || changeType === 'restored') {
+                        processedEntities = entitiesAfter.map(entity => ({ ...entity, changeType: 'added' as const }));
+                    } else if (changeType === 'unchanged') {
+                        processedEntities = entitiesAfter.map(entity => ({ ...entity, changeType: 'unchanged' as const }));
+                    } else {
+                        const entitiesBeforeSourcePath = changeType === 'renamed' ? previousFilePath : filePath;
+                        const entitiesBeforeContent = changeType === 'renamed'
+                            ? stateBefore.get(entitiesBeforeSourcePath!) ?? null
+                            : contentBeforeForCompare;
                         
-                        // Берем первый попавшийся из очереди (FIFO) - сохраняем порядок
-                        const entityBefore = (candidates && candidates.length > 0) ? candidates.shift() : undefined;
+                        const entitiesBefore = entitiesBeforeContent ?
+                            this.parserService.getEntities(entitiesBeforeContent, entitiesBeforeSourcePath!) : [];
                         
-                        if (!entityBefore) {
-                            addedCandidates.push(entityAfter);
-                        } else {
-                            const contentA = this._normalizeEntityContent(entityBefore.content);
-                            const contentB = this._normalizeEntityContent(entityAfter.content);
+                        // --- ИЗМЕНЕНИЕ: ИСПОЛЬЗУЕМ ТОПОЛОГИЮ (ОЧЕРЕДИ), А НЕ ПЕРЕЗАПИСЬ ---
+                        // Map хранит список (очередь) сущностей для каждой сигнатуры
+                        const beforeMap = new Map<string, ICodeEntity[]>();
+                        entitiesBefore.forEach(e => {
+                            if (!beforeMap.has(e.signature)) { beforeMap.set(e.signature, []); }
+                            beforeMap.get(e.signature)!.push(e);
+                        });
 
-                            if (contentA !== contentB) {
-                                entityAfter.changeType = 'modified';
-                                entityAfter.contentBefore = entityBefore.content;
+                        const addedCandidates: ICodeEntity[] = [];
+                        
+                        for (const entityAfter of entitiesAfter) {
+                            const candidates = beforeMap.get(entityAfter.signature);
+                            
+                            // Берем первый попавшийся из очереди (FIFO) - сохраняем порядок
+                            const entityBefore = (candidates && candidates.length > 0) ? candidates.shift() : undefined;
+                            
+                            if (!entityBefore) {
+                                addedCandidates.push(entityAfter);
                             } else {
-                                entityAfter.changeType = 'unchanged';
-                            }
-                            processedEntities.push(entityAfter);
-                        }
-                    }
+                                const contentA = this._normalizeEntityContent(entityBefore.content);
+                                const contentB = this._normalizeEntityContent(entityAfter.content);
 
-                    // Всё, что осталось в мапе - это удаленные сущности
-                    const deletedCandidates: ICodeEntity[] = [];
-                    for (const remainingList of beforeMap.values()) {
-                        deletedCandidates.push(...remainingList);
-                    }
-
-                    const actuallyAdded: ICodeEntity[] = [];
-
-                    for (const addedEntity of addedCandidates) {
-                        let bestMatch: ICodeEntity | null = null;
-                        let bestScore = 0;
-                        let bestMatchIndex = -1;
-
-                        for (let i = 0; i < deletedCandidates.length; i++) {
-                            const deletedEntity = deletedCandidates[i];
-                            if (addedEntity.type !== deletedEntity.type) {continue;}
-                            const contentSim = this._calculateSimilarity(
-                                this._normalizeEntityContent(addedEntity.content), 
-                                this._normalizeEntityContent(deletedEntity.content)
-                            );
-                            const nameDist = this._levenshteinDistance(addedEntity.label, deletedEntity.label);
-                            const maxLen = Math.max(addedEntity.label.length, deletedEntity.label.length);
-                            const nameSim = 1 - (nameDist / maxLen);
-                            let score = 0;
-                            if (contentSim > 0.9) {score = contentSim;}
-                            else if (nameSim > 0.7 && contentSim > 0.5) {score = (nameSim + contentSim) / 2;}
-
-                            if (score > 0.7 && score > bestScore) {
-                                bestScore = score;
-                                bestMatch = deletedEntity;
-                                bestMatchIndex = i;
+                                if (contentA !== contentB) {
+                                    entityAfter.changeType = 'modified';
+                                    entityAfter.contentBefore = entityBefore.content;
+                                } else {
+                                    entityAfter.changeType = 'unchanged';
+                                }
+                                processedEntities.push(entityAfter);
                             }
                         }
 
-                        if (bestMatch && bestMatchIndex !== -1) {
-                            addedEntity.changeType = 'renamed' as any; 
-                            addedEntity.contentBefore = bestMatch.content;                            
-                            processedEntities.push(addedEntity);
-                            deletedCandidates.splice(bestMatchIndex, 1); 
-                        } else {
-                            addedEntity.changeType = 'added';
-                            actuallyAdded.push(addedEntity);
+                        // Всё, что осталось в мапе - это удаленные сущности
+                        const deletedCandidates: ICodeEntity[] = [];
+                        for (const remainingList of beforeMap.values()) {
+                            deletedCandidates.push(...remainingList);
                         }
+
+                        const actuallyAdded: ICodeEntity[] = [];
+
+                        for (const addedEntity of addedCandidates) {
+                            let bestMatch: ICodeEntity | null = null;
+                            let bestScore = 0;
+                            let bestMatchIndex = -1;
+
+                            for (let i = 0; i < deletedCandidates.length; i++) {
+                                const deletedEntity = deletedCandidates[i];
+                                if (addedEntity.type !== deletedEntity.type) {continue;}
+                                const normAdded = this._normalizeEntityContent(addedEntity.content);
+                                const normDeleted = this._normalizeEntityContent(deletedEntity.content);
+                                const maxLen = Math.max(normAdded.length, normDeleted.length);
+                                const minLen = Math.min(normAdded.length, normDeleted.length);
+                                // If length difference exceeds 50%, similarity cannot exceed 0.5
+                                if (maxLen > 0 && (maxLen - minLen) / maxLen > 0.5) {
+                                    continue;
+                                }
+                                const contentSim = this._calculateSimilarity(normAdded, normDeleted);
+                                const nameDist = this._levenshteinDistance(addedEntity.label, deletedEntity.label);
+                                const maxNameLen = Math.max(addedEntity.label.length, deletedEntity.label.length);
+                                const nameSim = maxNameLen > 0 ? 1 - (nameDist / maxNameLen) : 1;
+                                let score = 0;
+                                if (contentSim > 0.9) {score = contentSim;}
+                                else if (nameSim > 0.7 && contentSim > 0.5) {score = (nameSim + contentSim) / 2;}
+
+                                if (score > 0.7 && score > bestScore) {
+                                    bestScore = score;
+                                    bestMatch = deletedEntity;
+                                    bestMatchIndex = i;
+                                }
+                            }
+
+                            if (bestMatch && bestMatchIndex !== -1) {
+                                addedEntity.changeType = 'renamed' as any; 
+                                addedEntity.contentBefore = bestMatch.content;                            
+                                processedEntities.push(addedEntity);
+                                deletedCandidates.splice(bestMatchIndex, 1); 
+                            } else {
+                                addedEntity.changeType = 'added';
+                                actuallyAdded.push(addedEntity);
+                            }
+                        }
+                        processedEntities.push(...actuallyAdded);                    
+                        for (const entityBefore of deletedCandidates) {
+                            entityBefore.changeType = 'deleted';
+                            processedEntities.push(entityBefore);
+                        }
+                        
+                        // Сортируем обратно по позиции в файле, чтобы порядок был правильным
+                        processedEntities.sort((a, b) => a.startLine - b.startLine);
                     }
-                    processedEntities.push(...actuallyAdded);                    
-                    for (const entityBefore of deletedCandidates) {
-                        entityBefore.changeType = 'deleted';
-                        processedEntities.push(entityBefore);
-                    }
-                    
-                    // Сортируем обратно по позиции в файле, чтобы порядок был правильным
-                    processedEntities.sort((a, b) => a.startLine - b.startLine);
                 }
-                
             }
 
+            if (fileEntitiesCache && changeType === 'deleted') {
+                fileEntitiesCache.delete(filePath);
+            }
 
             episodeFiles.push({
                 filePath,
                 trackId,
                 entities: processedEntities,
                 changeType,
-                contentAfter: finalContent || '', 
+                contentAfter: finalContent || '',
                 contentBefore: contentBeforeForCompare || '',
                 lastModified: changeType !== 'unchanged' ? endTime : fileLastModifiedMap.get(filePath),
                 previousFilePath
             });
+            fileContentSeen?.add(filePath);
         }
         return episodeFiles;
     }
@@ -1832,7 +1872,9 @@ export class HistoryService {
     }
 
 
-    public async getEvolutionMapData(): Promise<{ episodes: IWorkEpisode[], mapNodes: IEvolutionMapNode[] }> {
+    public async getEvolutionMapData(
+        progress?: (stage: string, done: number, total: number) => void
+    ): Promise<{ episodes: IWorkEpisode[], mapNodes: IEvolutionMapNode[] }> {
         // console.log(`[EVO_DEBUG] (v8) getEvolutionMapData: STARTING BUILD...`);
         if (!this.trackService) { return { episodes: [], mapNodes: [] }; }
 
@@ -1857,6 +1899,9 @@ export class HistoryService {
 
         const finalWorkEpisodes: IWorkEpisode[] = [];
         const trackStates = new Map<string, Map<string, string>>();
+        const fileEntitiesCache = new Map<string, ICodeEntity[]>();
+        // пути, чьё содержимое уже вошло в какой-то эпизод: повторно текст не дублируем
+        const fileContentSeen = new Set<string>();
         const allTracks = this.trackService.getTracks();
         const fileLastModifiedMap = new Map<string, number>();
         allTracks.forEach(track => {
@@ -1865,7 +1910,14 @@ export class HistoryService {
             });
         });
 
+        let episodeNo = 0;
         for (const episodeMeta of allEpisodesMeta) {
+            episodeNo++;
+            if (episodeNo % 10 === 0) {
+                // отдаём очередь событий: сборка идёт в потоке расширения, без передышки хост «залипает»
+                await new Promise(resolve => setImmediate(resolve));
+            }
+            if (progress && episodeNo % 5 === 0) { progress('episodes', episodeNo, allEpisodesMeta.length); }
             const trackId = episodeMeta.trackId;
             let stateBefore: Map<string, string>;
 
@@ -1895,10 +1947,11 @@ export class HistoryService {
                 continue;
             }
 
-            const stateAfter = this._applyDeltaOperations(new Map(stateBefore), episodeDelta);
+            // копию состояния делает сам _applyDeltaOperations — вторая копия здесь лишняя
+            const stateAfter = this._applyDeltaOperations(stateBefore, episodeDelta);
 
             const episodeFiles = await this.processEpisodeFilesForTrack(
-                trackId, stateBefore, stateAfter, episodeDelta, episodeMeta.endTime, fileLastModifiedMap
+                trackId, stateBefore, stateAfter, episodeDelta, episodeMeta.endTime, fileLastModifiedMap, fileEntitiesCache, fileContentSeen
             );
 
             finalWorkEpisodes.push({
@@ -1907,7 +1960,8 @@ export class HistoryService {
                 endTime: episodeMeta.endTime,
                 trackId: episodeMeta.trackId,
                 files: episodeFiles,
-                entities: episodeFiles.flatMap(f => f.entities),
+                // список сущностей дублировал бы файловый (57 МБ на большой истории) — карта берёт их из файлов
+                entities: [],
             });
 
             trackStates.set(trackId, stateAfter);
@@ -1947,7 +2001,7 @@ export class HistoryService {
                 const correctedDelta = await this._correctDeltaForVirtualEpisode(pendingCommits, virtualDelta);
 
                 const episodeFiles = await this.processEpisodeFilesForTrack(
-                    activeTrackId, stateBeforeVirtual, stateAfterVirtual, correctedDelta, endTime, fileLastModifiedMap
+                    activeTrackId, stateBeforeVirtual, stateAfterVirtual, correctedDelta, endTime, fileLastModifiedMap, fileEntitiesCache, fileContentSeen
                 );
 
                 if (episodeFiles.length > 0 || correctedDelta.length > 0) {
@@ -1958,7 +2012,7 @@ export class HistoryService {
                         endTime: endTime,
                         trackId: activeTrackId,
                         files: episodeFiles,
-                        entities: episodeFiles.flatMap(f => f.entities)
+                        entities: []   // файловый список и есть источник сущностей
                     });
                     // console.log(`[EVO_DEBUG] (v8) Added ONE virtual episode with ${episodeFiles.length} files.`);
                 } else {
@@ -1980,17 +2034,19 @@ export class HistoryService {
             episode.episodeId = index;
         });
 
+        if (progress) { progress('nodes', 0, 1); }
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const nodes: IEvolutionMapNode[] = [];
         for (const track of allTracks) {
             nodes.push({
                 id: `track_start_${track.id}`, type: 'TRACK_START', timestamp: track.createdAt,
-                trackId: track.id, label: `Track '${track.name}' started`, parentId: track.parentId,
+                trackId: track.id, label: isRu ? `Начало трека '${track.name}'` : `Track '${track.name}' started`, parentId: track.parentId,
                 activityPeriods: track.activityPeriods || []
             });
             for (const checkpoint of track.checkpoints) {
                 nodes.push({
                     id: `checkpoint_${checkpoint.id}`, type: 'CHECKPOINT', timestamp: checkpoint.createdAt,
-                    trackId: checkpoint.trackId, label: `Checkpoint: ${checkpoint.name}`, data: { checkpointId: checkpoint.id }
+                    trackId: checkpoint.trackId, label: isRu ? `Контрольная точка: ${checkpoint.name}` : `Checkpoint: ${checkpoint.name}`, data: { checkpointId: checkpoint.id }
                 });
             }
         }
@@ -2001,7 +2057,7 @@ export class HistoryService {
                 type: 'EPISODE_START',
                 timestamp: episode.startTime,
                 trackId: episode.trackId,
-                label: `Episode ${episode.episodeId + 1}`,
+                label: isRu ? `Эпизод ${episode.episodeId + 1}` : `Episode ${episode.episodeId + 1}`,
                 data: {
                     episodeId: episode.episodeId,
                     startTime: episode.startTime,
@@ -2017,6 +2073,150 @@ export class HistoryService {
             episodes: finalWorkEpisodes,
             mapNodes: sortedNodes
         };
+    }
+
+    // ---- Карта эволюции: навигация из манифеста, содержимое эпизода по клику ----
+    // Полная сборка (состояния + разбор сущностей по всем эпизодам) держит поток расширения
+    // секундами и на большой истории подвешивает весь хост. Поэтому карта строится в два шага:
+    // манифест читает только дельты (пути и характер изменений), а эпизод считается по запросу.
+
+    private manifestCache: IEpisodeManifest[] | null = null;
+    private replayCache = new Map<string, { ordinal: number; state: Map<string, string>; entities: Map<string, ICodeEntity[]> }>();
+
+    private _deltaPath(trackId: string, episodeId: number): string {
+        return path.join(this.episodesDir, trackId, `${episodeId}.json`);
+    }
+
+    private _readDelta(trackId: string, episodeId: number): IOperation[] | null {
+        const deltaPath = this._deltaPath(trackId, episodeId);
+        try {
+            if (!fs.existsSync(deltaPath)) { return null; }
+            return JSON.parse(fs.readFileSync(deltaPath, 'utf-8')) as IOperation[];
+        } catch (e) {
+            console.error(`[EvolutionManifest] Дельта не прочитана: ${trackId}/${episodeId}`, e);
+            return null;
+        }
+    }
+
+    private _changeTypeOf(op: IOperation): IEpisodeManifestFile['changeType'] {
+        switch (op.type) {
+            case 'create':
+            case 'copy': return 'added';
+            case 'restore': return 'restored';
+            case 'delete': return 'deleted';
+            case 'rename': return 'renamed';
+            default: return 'modified';
+        }
+    }
+
+    /** Навигация карты: эпизоды, их файлы и узлы. Текста файлов и разбора сущностей здесь нет. */
+    public getEvolutionManifest(progress?: (stage: string, done: number, total: number) => void): { episodes: IEpisodeManifest[]; mapNodes: IEvolutionMapNode[] } {
+        this.loadEpisodesIndex();
+        const metas: IEpisodeMetadata[] = Object.values(this.episodesIndex).flatMap(trackMeta => trackMeta.episodes || []);
+        metas.sort((a, b) => a.startTime - b.startTime);
+
+        // Время рождения трека — нижняя граница времени его эпизодов: первый эпизод дочернего трека
+        // не должен вставать в навигации выше узла «начало трека», иначе ветка уходит не в ту точку.
+        const tracks = this.trackService.getTracks();
+        const trackCreatedAt = new Map<string, number>();
+        tracks.forEach(track => trackCreatedAt.set(track.id, track.createdAt));
+
+        const episodes: IEpisodeManifest[] = [];
+        metas.forEach((meta, index) => {
+            if (progress && index % 25 === 0) { progress('manifest', index, metas.length); }
+            const files = new Map<string, IEpisodeManifestFile>();
+            const ops = this._readDelta(meta.trackId, meta.episodeId);
+            if (ops) {
+                for (const op of ops) {
+                    const targetPath = op.type === 'rename' ? (op.content || op.path) : op.path;
+                    if (!targetPath) { continue; }
+                    files.set(targetPath, {
+                        filePath: targetPath,
+                        trackId: meta.trackId,
+                        changeType: this._changeTypeOf(op),
+                        previousFilePath: op.type === 'rename' ? op.path : undefined
+                    });
+                }
+            }
+            const createdAt = trackCreatedAt.get(meta.trackId);
+            const startTime = createdAt !== undefined && meta.startTime < createdAt ? createdAt : meta.startTime;
+            episodes.push({
+                index,
+                sourceEpisodeId: meta.episodeId,
+                trackId: meta.trackId,
+                startTime,
+                endTime: meta.endTime,
+                files: [...files.values()]
+            });
+        });
+
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+        const nodes: IEvolutionMapNode[] = [];
+        for (const track of tracks) {
+            nodes.push({
+                id: `track_start_${track.id}`, type: 'TRACK_START', timestamp: track.createdAt,
+                trackId: track.id, label: isRu ? `Начало трека '${track.name}'` : `Track '${track.name}' started`,
+                parentId: track.parentId, color: track.color, activityPeriods: track.activityPeriods || []
+            });
+            for (const checkpoint of track.checkpoints || []) {
+                nodes.push({
+                    id: `checkpoint_${checkpoint.id}`, type: 'CHECKPOINT', timestamp: checkpoint.createdAt, trackId: checkpoint.trackId,
+                    label: isRu ? `Контрольная точка: ${checkpoint.name}` : `Checkpoint: ${checkpoint.name}`,
+                    data: { checkpointId: checkpoint.id }
+                });
+            }
+        }
+        episodes.forEach(ep => nodes.push({
+            id: `episode_${ep.startTime}_${ep.trackId}`, type: 'EPISODE_START', timestamp: ep.startTime, trackId: ep.trackId,
+            label: isRu ? `Эпизод ${ep.index + 1}` : `Episode ${ep.index + 1}`,
+            data: { episodeId: ep.index, startTime: ep.startTime, endTime: ep.endTime }
+        }));
+
+        this.manifestCache = episodes;
+        this.replayCache.clear();
+        return { episodes, mapNodes: nodes.sort((a, b) => a.timestamp - b.timestamp) };
+    }
+
+    /** Файлы одного эпизода с текстом и разбором. Состояние трека проигрывается с кешем. */
+    public async getEpisodeFiles(index: number, onlyChanges: boolean = true): Promise<IEpisodeFile[]> {
+        const manifest = this.manifestCache;
+        const ep = manifest?.[index];
+        if (!manifest || !ep) { return []; }
+
+        const trackEpisodes = manifest.filter(e => e.trackId === ep.trackId);
+        const ordinal = trackEpisodes.findIndex(e => e.index === ep.index);
+        if (ordinal < 0) { return []; }
+
+        const tracks = this.trackService.getTracks();
+        const fileLastModifiedMap = new Map<string, number>();
+        tracks.forEach(track => track.files.forEach(f => fileLastModifiedMap.set(f.path, f.lastCommitTimestamp)));
+
+        let cache = this.replayCache.get(ep.trackId);
+        // назад или на тот же эпизод — состояние проигрывается заново от основания трека
+        if (!cache || cache.ordinal >= ordinal) {
+            const track = tracks.find(t => t.id === ep.trackId);
+            const base = track && track.parentId
+                ? await this.reconstructTrackStateAtTime(track.parentId, track.createdAt)
+                : new Map<string, string>();
+            cache = { ordinal: -1, state: base, entities: new Map<string, ICodeEntity[]>() };
+            this.replayCache.set(ep.trackId, cache);
+        }
+
+        let stateBefore: Map<string, string> = cache.state;
+        let ops: IOperation[] = [];
+        for (let k = cache.ordinal + 1; k <= ordinal; k++) {
+            const item = trackEpisodes[k];
+            const delta = this._readDelta(item.trackId, item.sourceEpisodeId) || [];
+            if (k === ordinal) { stateBefore = cache.state; ops = delta; }
+            cache.state = this._applyDeltaOperations(cache.state, delta);
+            cache.ordinal = k;
+            // передышка: проигрывание длинного трека не должно держать поток расширения
+            if (k % 8 === 0) { await new Promise(resolve => setImmediate(resolve)); }
+        }
+
+        return this.processEpisodeFilesForTrack(
+            ep.trackId, stateBefore, cache.state, ops, ep.endTime, fileLastModifiedMap, cache.entities, undefined, onlyChanges
+        );
     }
 
     public async performSearch(query: string): Promise<any[]> {

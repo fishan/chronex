@@ -51,12 +51,19 @@ export class ProjectGraphManager {
             }
 
             const colorConvertedRootTrack = convertTrackTreeColors(newRootTrack);
+            const mainstreamTrackId = this.trackService.getMainstreamTrackId();
+            const mainstreamLineage = this.trackService.getMainstreamLineage();
+            const mainstreamLineageIds = mainstreamLineage.map(t => t.id);
+            const mainstreamPath = mainstreamLineage.map(t => ({ id: t.id, name: t.name }));
 
             this.graphPanel.webview.postMessage({
                 command: 'updateData',
                 payload: {
                     rootTrack: colorConvertedRootTrack,
-                    activeTrackId: newActiveTrackId
+                    activeTrackId: newActiveTrackId,
+                    mainstreamTrackId,
+                    mainstreamLineageIds,
+                    mainstreamPath
                 }
             });
         } else {
@@ -73,9 +80,10 @@ export class ProjectGraphManager {
             return;
         }
 
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const panel = vscode.window.createWebviewPanel(
             'chronexProjectGraph',
-            'Project Chronicle',
+            isRu ? 'Хроника проекта' : 'Project Chronicle',
             vscode.ViewColumn.One,
             {
                 enableScripts: true,
@@ -175,7 +183,65 @@ export class ProjectGraphManager {
         const visNetworkUri = panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'vis-network.min.js'));
         const refreshIconUri = panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'refresh.svg'));
         const nonce = getNonce();
-        const rootTrackJson = JSON.stringify(rootTrack);
+                const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+        const i18n = {
+            title: isRu ? 'Хроника проекта' : 'Project Track Graph',
+            trackHistory: isRu ? 'Хронология трека' : 'Track History',
+            files: isRu ? 'Файлы' : 'Files',
+            fileAdded: isRu ? 'Файл добавлен' : 'File Added',
+            fileRenamed: isRu ? 'Файл переименован' : 'File Renamed',
+            fileDeleted: isRu ? 'Файл удален' : 'File Deleted',
+            fileRestored: isRu ? 'Файл восстановлен' : 'File Restored',
+            trackArchived: isRu ? 'Трек архивирован' : 'Track Archived',
+            mergedFrom: isRu ? 'Объединен из' : 'Merged from',
+            trackRestored: isRu ? 'Трек восстановлен' : 'Track Restored',
+            trackRenamedTo: isRu ? 'Трек переименован в' : 'Track Renamed to',
+            clonedFrom: isRu ? 'Клонирован из' : 'Cloned from',
+            lmbDrag: isRu ? 'ЛКМ перетаскивание' : 'LMB Drag',
+            moveView: isRu ? 'Перемещение вида' : 'Move View',
+            scroll: isRu ? 'Колёсико' : 'Scroll',
+            canvasZoom: isRu ? 'Масштаб холста' : 'Canvas Zoom',
+            ctrlScroll: isRu ? 'Ctrl+Колёсико' : 'Ctrl+Scroll',
+            timeZoom: isRu ? 'Масштаб времени' : 'Time Zoom',
+            viewSettings: isRu ? 'Настройки вида' : 'View Settings',
+            pastel: isRu ? 'Пастель' : 'Pastel',
+            transparency: isRu ? 'Прозрачность' : 'Transparency',
+            mixingColor: isRu ? 'Цвет смешивания' : 'Mixing color',
+            grey: isRu ? 'Серый' : 'Grey',
+            black: isRu ? 'Чёрный' : 'Black',
+            white: isRu ? 'Белый' : 'White',
+            showTimestamps: isRu ? 'Показывать метки времени' : 'Show Timestamps',
+            refreshGraphData: isRu ? 'Обновить данные графа' : 'Refresh graph data',
+            compressGaps: isRu ? 'Сжимать промежутки' : 'Compress Gaps',
+            compressHours: isRu ? 'Сжимать > (часов)' : 'Compress > (hours)',
+            resetLayout: isRu ? 'Сбросить макет' : 'Reset Layout',
+            resetCustomLayout: isRu ? 'Сбросить пользовательский макет' : 'Reset custom layout',
+            switchToTrack: isRu ? 'Переключиться на этот трек' : 'Switch to this Track',
+            showTrackHistory: isRu ? 'Хронология трека' : 'Track Timeline',
+            renameTrack: isRu ? 'Переименовать трек...' : 'Rename Track...',
+            cloneTrack: isRu ? 'Клонировать трек...' : 'Clone Track...',
+            createTrackFromHere: isRu ? 'Создать новый трек отсюда...' : 'Create New Track from here...',
+            restoreTrack: isRu ? 'Восстановить трек' : 'Restore Track',
+            archiveTrack: isRu ? 'Архивировать трек' : 'Archive Track',
+            openFile: isRu ? 'Открыть файл' : 'Open File',
+            openFileReadOnly: isRu ? 'Открыть файл (только чтение)' : 'Open File (Read-Only)',
+            showFileHistoryTrack: isRu ? 'История файла в треке' : 'Track File History',
+            showLinearHistory: isRu ? 'Линейная история' : 'Linear History',
+            compareWithCurrent: isRu ? 'Сравнить с текущей версией' : 'Compare with Current',
+            selectForCompare: isRu ? 'Выбрать для сравнения' : 'Select for Compare',
+            compareWithSelected: isRu ? 'Сравнить с выбранным' : 'Compare with Selected',
+            restoreFile: isRu ? 'Восстановить файл' : 'Restore File',
+            noActionsAvailable: isRu ? 'Действия недоступны' : 'No Actions Available',
+            mainstreamLabel: isRu ? '★ Основной поток (Mainstream):' : '★ Mainstream:',
+            mainstreamTooltip: isRu ? 'Путь от корня к текущему треку основного потока (нажмите на трек для перехода; изменить можно в проводнике Хроники)' : 'Path from root to the current mainstream track (click a track to focus; change in Chronicle Explorer)',
+            mainstreamHeadBadge: isRu ? '★ Mainstream' : '★ Mainstream',
+            mainstreamPathBadge: isRu ? '◆ Путь Mainstream' : '◆ Mainstream Path'
+        };
+        const rootTrackJson = JSON.stringify(rootTrack).replace(/</g, '\\u003c');
+        const mainstreamTrackId = this.trackService.getMainstreamTrackId() || '';
+        const mainstreamLineage = this.trackService.getMainstreamLineage();
+        const mainstreamLineageIdsJson = JSON.stringify(mainstreamLineage.map(t => t.id)).replace(/</g, '\\u003c');
+        const mainstreamPathJson = JSON.stringify(mainstreamLineage.map(t => ({ id: t.id, name: t.name }))).replace(/</g, '\\u003c');
 
         return `
         <!DOCTYPE html>
@@ -189,7 +255,7 @@ export class ProjectGraphManager {
                     script-src 'nonce-${nonce}';
                     img-src ${panel.webview.cspSource};
                 ">
-                <title>Project Chronicle</title>
+                <title>${i18n.title}</title>
                 <script nonce="${nonce}" src="${visNetworkUri}"></script>
                 <style>
                     html, body {
@@ -304,53 +370,98 @@ export class ProjectGraphManager {
                     .info-row { display: flex; justify-content: space-between; margin-bottom: 2px; }
                     .info-key { font-weight: normal; margin-right: 15px; color: var(--vscode-textPreformat-foreground, #ce9178); }
                     .info-desc { color: var(--vscode-descriptionForeground, #cccccc); }
+                    #mainstream-banner {
+                        position: absolute;
+                        top: 8px;
+                        left: 12px;
+                        z-index: 10;
+                        background: var(--vscode-editorWidget-background, #252526);
+                        border: 1px solid rgba(255, 215, 0, 0.45);
+                        padding: 6px 12px;
+                        border-radius: 5px;
+                        font-family: var(--vscode-editor-font-family);
+                        font-size: 12px;
+                        color: var(--vscode-editor-foreground);
+                        display: flex;
+                        align-items: center;
+                        gap: 6px;
+                        flex-wrap: wrap;
+                        max-width: calc(100vw - 240px);
+                        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+                    }
+                    #mainstream-banner .ms-label {
+                        color: #ffd700;
+                        font-weight: 600;
+                    }
+                    #mainstream-banner .ms-step {
+                        cursor: pointer;
+                        padding: 1px 6px;
+                        border-radius: 3px;
+                        background: rgba(255, 215, 0, 0.1);
+                        color: var(--vscode-foreground);
+                        transition: background 0.15s;
+                    }
+                    #mainstream-banner .ms-step:hover {
+                        background: rgba(255, 215, 0, 0.25);
+                    }
+                    #mainstream-banner .ms-step.ms-head {
+                        background: rgba(255, 215, 0, 0.25);
+                        border: 1px solid rgba(255, 215, 0, 0.6);
+                        color: #ffd700;
+                        font-weight: 600;
+                    }
+                    #mainstream-banner .ms-arrow {
+                        opacity: 0.6;
+                        font-size: 11px;
+                    }
                 </style>
             </head>
             <body>
                 <div id="graphContainer"></div>
+                <div id="mainstream-banner"></div>
                 <div id="info-panel">
-                    <div class="info-row"><span class="info-key">LMB Drag</span><span class="info-desc">Move View</span></div>
-                    <div class="info-row"><span class="info-key">Scroll</span><span class="info-desc">Canvas Zoom</span></div>
-                    <div class="info-row"><span class="info-key">Ctrl+Scroll</span><span class="info-desc">Time Zoom</span></div>
+                    <div class="info-row"><span class="info-key">${i18n.lmbDrag}</span><span class="info-desc">${i18n.moveView}</span></div>
+                    <div class="info-row"><span class="info-key">${i18n.scroll}</span><span class="info-desc">${i18n.canvasZoom}</span></div>
+                    <div class="info-row"><span class="info-key">${i18n.ctrlScroll}</span><span class="info-desc">${i18n.timeZoom}</span></div>
                 </div>
                 <div id="context-menu" class="context-menu"></div>
                 
                 <div id="settings-panel" style="position: absolute; top: 5px; right: 5px; z-index: 10; background: var(--vscode-editorWidget-background, #252526); border: 1px solid var(--vscode-editorWidget-border, #454545); padding: 8px; border-radius: 3px; font-family: var(--vscode-editor-font-family); font-size: 13px; color: var(--vscode-editor-foreground); width: 180px;">
                     <div id="settings-header" style="cursor: pointer; display: flex; justify-content: space-between; align-items: center; padding-bottom: 0px;">
-                        <strong>View Settings</strong>
+                        <strong>${i18n.viewSettings}</strong>
                         <span id="settings-toggle" style="font-family: monospace; font-weight: bold;">[-]</span>
                     </div>
                     <div id="settings-body">
                         <hr style="border-color: var(--vscode-editorWidget-border, #454545); border-style: solid; border-width: 1px 0 0 0; margin: 10px 0;">
                         <div style="margin-bottom: 10px;">
-                            <label for="blend-slider" style="display: block; margin-bottom: 5px;">Pastel <span id="blend-value" style="float: right;">30%</span></label>
+                            <label for="blend-slider" style="display: block; margin-bottom: 5px;">${i18n.pastel} <span id="blend-value" style="float: right;">30%</span></label>
                             <input type="range" id="blend-slider" min="0" max="100" value="30" style="width: 100%; cursor: pointer;">
                         </div>
                         <div style="margin-bottom: 10px;">
-                            <label for="opacity-slider" style="display: block; margin-bottom: 5px;">Transparency <span id="opacity-value" style="float: right;">75%</span></label>
+                            <label for="opacity-slider" style="display: block; margin-bottom: 5px;">${i18n.transparency} <span id="opacity-value" style="float: right;">75%</span></label>
                             <input type="range" id="opacity-slider" min="0" max="100" value="75" style="width: 100%; cursor: pointer;">
                         </div>
                         <div style="margin-bottom: 15px;">
-                            <label for="gray-slider" style="display: block; margin-bottom: 5px;">Mixing color <span id="gray-value" style="float: right;">Grey</span></label>
+                            <label for="gray-slider" style="display: block; margin-bottom: 5px;">${i18n.mixingColor} <span id="gray-value" style="float: right;">${i18n.grey}</span></label>
                             <input type="range" id="gray-slider" min="0" max="255" value="130" style="width: 100%; cursor: pointer;">
                         </div>
                         <hr style="border-color: var(--vscode-editorWidget-border, #454545); border-style: solid; border-width: 1px 0 0 0; margin: 10px 0;">
                         <div style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
-                            <label for="compress-toggle" style="cursor: pointer;">Compress Gaps</label>
+                            <label for="compress-toggle" style="cursor: pointer;">${i18n.compressGaps}</label>
                             <input type="checkbox" id="compress-toggle" checked>
                         </div>
                         <div id="gap-threshold-container" style="margin-bottom: 15px;">
-                            <label for="gap-threshold-input" style="display: block; margin-bottom: 5px;">Compress > (hours)</label>
+                            <label for="gap-threshold-input" style="display: block; margin-bottom: 5px;">${i18n.compressHours}</label>
                             <input type="number" id="gap-threshold-input" value="8" min="1" style="width: 100%; box-sizing: border-box; background-color: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); color: var(--vscode-input-foreground); border-radius: 2px; padding: 4px;">
                         </div>
                         <div style="margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center;">
-                            <label for="timestamps-toggle" style="cursor: pointer;">Show Timestamps</label>
+                            <label for="timestamps-toggle" style="cursor: pointer;">${i18n.showTimestamps}</label>
                             <input type="checkbox" id="timestamps-toggle">
                         </div>
                         <hr style="border-color: var(--vscode-editorWidget-border, #454545); border-style: solid; border-width: 1px 0 0 0; margin: 10px 0;">
                         <div class="button-group">
-                            <button id="reset-button" title="Reset custom layout">Reset Layout</button>
-                            <button id="refresh-button" title="Refresh graph data">
+                            <button id="reset-button" title="${i18n.resetCustomLayout}">${i18n.resetLayout}</button>
+                            <button id="refresh-button" title="${i18n.refreshGraphData}">
                                 <span class="icon"></span>
                             </button>
                         </div>
@@ -360,24 +471,28 @@ export class ProjectGraphManager {
                 <div id="activity-tooltip" style="display: none; position: absolute; background-color: #2a2d2e; color: #cccccc; border: 1px solid #444; padding: 5px 10px; border-radius: 3px; font-family: var(--vscode-editor-font-family); font-size: 12px; z-index: 100; pointer-events: none;"></div>
 
                 <script nonce="${nonce}">
-                    document.addEventListener('DOMContentLoaded', function () {
+                    function initializeGraph() {
                         const vscode = acquireVsCodeApi();
+                        const i18n = ${JSON.stringify(i18n)};
                         const savedSettings = ${JSON.stringify(settings || {})};
                         let rootTrack = ${rootTrackJson};
                         let activeTrackId = "${this.trackService.getActiveTrackId()}";
+                        let mainstreamTrackId = "${mainstreamTrackId}";
+                        let mainstreamLineageIds = new Set(${mainstreamLineageIdsJson});
+                        let mainstreamPath = ${mainstreamPathJson};
                         const container = document.getElementById('graphContainer');
                         const timestampsToggle = document.getElementById('timestamps-toggle');
                         let showTimestamps = false;
                         const eventVisuals = {
-                            'file_add': { icon: '▲', color: '#61d87dff', tooltip: d => \`File Added: \${d.path}\` },
-                            'file_rename': { icon: 'R', color: '#007bff', tooltip: d => \`File Renamed: \${d.path} -> \${d.newPath}\` },
-                            'file_delete': { icon: '▼', color: '#f85850ff', tooltip: d => \`File Deleted: \${d.path}\` },
-                            'file_restore': { icon: '⟳', color: '#fbea2eff', tooltip: d => \`File Restored: \${d.path}\` },
-                            'track_archive': { icon: '■', color: '#eb3333ff', tooltip: d => \`Track Archived\` },
-                            'track_merge': { icon: 'M', color: '#6f42c1', tooltip: d => \`Merged from: \${d.sourceTrackName}\` },
-                            'track_restore': { icon: '□', color: '#fced4bff', tooltip: d => \`Track Restored\` },
-                            'track_rename': { icon: 'R', color: '#007bff', tooltip: d => \`Track Renamed to: \${d.newName}\` },
-                            'track_clone': { icon: 'C', color: '#20c997', tooltip: d => \`Cloned from: \${d.sourceTrackName}\` }
+                            'file_add': { icon: '▲', color: '#61d87dff', tooltip: d => \`\${i18n.fileAdded}: \${d.path}\` },
+                            'file_rename': { icon: 'R', color: '#007bff', tooltip: d => \`\${i18n.fileRenamed}: \${d.path} -> \${d.newPath}\` },
+                            'file_delete': { icon: '▼', color: '#f85850ff', tooltip: d => \`\${i18n.fileDeleted}: \${d.path}\` },
+                            'file_restore': { icon: '⟳', color: '#fbea2eff', tooltip: d => \`\${i18n.fileRestored}: \${d.path}\` },
+                            'track_archive': { icon: '■', color: '#eb3333ff', tooltip: d => \`\${i18n.trackArchived}\` },
+                            'track_merge': { icon: 'M', color: '#6f42c1', tooltip: d => \`\${i18n.mergedFrom}: \${d.sourceTrackName}\` },
+                            'track_restore': { icon: '□', color: '#fced4bff', tooltip: d => \`\${i18n.trackRestored}\` },
+                            'track_rename': { icon: 'R', color: '#007bff', tooltip: d => \`\${i18n.trackRenamedTo}: \${d.newName}\` },
+                            'track_clone': { icon: 'C', color: '#20c997', tooltip: d => \`\${i18n.clonedFrom}: \${d.sourceTrackName}\` }
                         };
                         document.getElementById('reset-button').addEventListener('click', () => {
                             vscode.postMessage({ command: 'resetLayout' });
@@ -504,11 +619,11 @@ export class ProjectGraphManager {
                                 graySlider.value = sliderValue;
                                 activityDisplaySettings.grayLevel = sliderValue;
                                 if (sliderValue === 0) {
-                                    grayValueSpan.textContent = 'Black';
+                                    grayValueSpan.textContent = i18n.black || 'Black';
                                 } else if (sliderValue === 255) {
-                                    grayValueSpan.textContent = 'White';
+                                    grayValueSpan.textContent = i18n.white || 'White';
                                 } else {
-                                    grayValueSpan.textContent = 'Grey';
+                                    grayValueSpan.textContent = i18n.grey || 'Grey';
                                 }
                             }
                             
@@ -576,25 +691,46 @@ export class ProjectGraphManager {
                         }
 
 function calculateTrackContentWidth(track) {
-  let maxLeft = CHECKPOINT_NAME_OFFSET_LEFT;
-  let maxRight = CHECKPOINT_NAME_OFFSET_RIGHT;
-  
   const trackNameWidth = estimateTextWidth(track.name);
-  maxLeft = Math.max(maxLeft, trackNameWidth / 2 + 20);
-  maxRight = Math.max(maxRight, trackNameWidth / 2 + 20);
+  let maxLeft = Math.max(CHECKPOINT_NAME_OFFSET_LEFT, trackNameWidth / 2 + 30);
+  let maxRight = Math.max(CHECKPOINT_NAME_OFFSET_RIGHT, trackNameWidth / 2 + 30);
   
+  let maxEventLabelWidth = 0;
+  if (track.checkpoints) {
+    for (const c of track.checkpoints) {
+      maxEventLabelWidth = Math.max(maxEventLabelWidth, estimateTextWidth(c.name));
+    }
+  }
+  if (track.events) {
+    for (const e of track.events) {
+      const visual = eventVisuals[e.type];
+      if (visual && visual.tooltip) {
+        maxEventLabelWidth = Math.max(maxEventLabelWidth, estimateTextWidth(visual.tooltip(e.details || {})));
+      }
+    }
+  }
+
+  if (maxEventLabelWidth > 0) {
+    // Left labels extend from history line (110px to left of track center) further left
+    const leftExtent = 110 + maxEventLabelWidth + 50;
+    maxLeft = Math.max(maxLeft, leftExtent);
+    // Right labels (when simultaneous events exist) extend past files column
+    const rightExtent = 70 + 140 + maxEventLabelWidth + 50;
+    maxRight = Math.max(maxRight, rightExtent);
+  }
+
   if (track.files && track.files.length > 0) {
-    maxRight = Math.max(maxRight, 120);
+    let maxFileNameWidth = 100;
+    for (const f of track.files) {
+      const fn = f.path.split(/[\\/]/).pop();
+      maxFileNameWidth = Math.max(maxFileNameWidth, estimateTextWidth(fn));
+    }
+    maxRight = Math.max(maxRight, 70 + (maxFileNameWidth / 2) + 60);
   }
   
-  const hasLeftLabels = track.checkpoints?.length > 0 || track.events?.length > 0;
-  if (hasLeftLabels) {
-    maxLeft = Math.max(maxLeft, 150);
-  }
-  
-  const minWidth = MIN_TRACK_WIDTH / 2;
-  maxLeft = Math.max(maxLeft, minWidth);
-  maxRight = Math.max(maxRight, minWidth);
+  const minHalf = MIN_TRACK_WIDTH / 2;
+  maxLeft = Math.max(maxLeft, minHalf);
+  maxRight = Math.max(maxRight, minHalf);
   
   return Math.max(maxLeft + maxRight, MIN_TRACK_WIDTH);
 }
@@ -859,11 +995,51 @@ function layoutTree(track, centerX) {
                                 currentTrackInPath = allTracks.find(t => t.id === currentTrackInPath.parentId);
                             }
 
+                            const msBanner = document.getElementById('mainstream-banner');
+                            if (msBanner) {
+                                if (!mainstreamPath || mainstreamPath.length === 0) {
+                                    msBanner.style.display = 'none';
+                                } else {
+                                    msBanner.style.display = 'flex';
+                                    msBanner.innerHTML = '';
+                                    msBanner.title = i18n.mainstreamTooltip;
+                                    const labelEl = document.createElement('span');
+                                    labelEl.className = 'ms-label';
+                                    labelEl.textContent = i18n.mainstreamLabel;
+                                    msBanner.appendChild(labelEl);
+
+                                    mainstreamPath.forEach((step, idx) => {
+                                        if (idx > 0) {
+                                            const arrowEl = document.createElement('span');
+                                            arrowEl.className = 'ms-arrow';
+                                            arrowEl.textContent = '→';
+                                            msBanner.appendChild(arrowEl);
+                                        }
+                                        const stepEl = document.createElement('span');
+                                        stepEl.className = 'ms-step' + (step.id === mainstreamTrackId ? ' ms-head' : '');
+                                        stepEl.textContent = step.name;
+                                        stepEl.addEventListener('click', () => {
+                                            const targetNodeId = \`track-\${step.id}\`;
+                                            if (newNodes.get(targetNodeId)) {
+                                                network.focus(targetNodeId, {
+                                                    scale: Math.max(network.getScale(), 0.9),
+                                                    animation: { duration: 400, easingFunction: 'easeInOutQuad' }
+                                                });
+                                                network.selectNodes([targetNodeId]);
+                                            }
+                                        });
+                                        msBanner.appendChild(stepEl);
+                                    });
+                                }
+                            }
+
                             allTracks.forEach(track => {
                                 const trackY = getYForTimestamp(track.createdAt);
                                 const trackColor = track.color || '#3C3C3C';
                                 const isActive = track.id === activeTrackId;
                                 const isMain = track.parentId === null;
+                                const isMainstreamHead = track.id === mainstreamTrackId;
+                                const isOnMainstreamPath = mainstreamLineageIds && mainstreamLineageIds.has(track.id);
                                 const onActivePath = activePathIds.has(track.id);
                                 const trackX = adjustedXPositions.get(track.id);
                                 const Y_THRESHOLD = 25;
@@ -875,6 +1051,11 @@ function layoutTree(track, centerX) {
                                 
                                 const mainNodeId = \`track-\${track.id}\`;
                                 let trackLabel = track.name;
+                                if (isMainstreamHead) {
+                                    trackLabel += \`\n\${i18n.mainstreamHeadBadge}\`;
+                                } else if (isOnMainstreamPath) {
+                                    trackLabel += \`\n\${i18n.mainstreamPathBadge}\`;
+                                }
                                 if (showTimestamps) {
                                     trackLabel += \`\n\${formatTimestamp(track.createdAt, false, true)}\`;
                                 }
@@ -892,15 +1073,15 @@ function layoutTree(track, centerX) {
                                     borderWidth: 2,
                                     color: {
                                         background: trackColor,
-                                        border: isActive ? '#46f112ff' : (isMain ? '#FFC700' : '#a000d1'),
+                                        border: isActive ? '#46f112ff' : (isMainstreamHead || isOnMainstreamPath || isMain ? '#FFD700' : '#a000d1'),
                                         highlight: { background: trackColor, border: '#FFFFFF' }
                                     },
-                                    borderWidth: isActive || isMain ? 3 : 1,
+                                    borderWidth: isActive || isMainstreamHead || isOnMainstreamPath || isMain ? 3 : 1,
                                     font: { color: '#000000', size: 15, multi: 'md' },
                                     chronexData: { type: 'track', trackId: track.id, status: track.status }
                                 });
-                                newNodes.add({ id: historyNodeId, label: 'Track History', shape: 'box', x: historyX, y: trackY + 35, fixed: { y: true }, color: { background: '#4a4a4a', border: '#3c3c3c' }, font: { color: '#FFFFFF', size: 12 } });
-                                newNodes.add({ id: filesNodeId, label: 'Files', shape: 'box', x: filesX, y: trackY + 35, fixed: { y: true }, color: { background: '#4a4a4a', border: '#3c3c3c' }, font: { color: '#FFFFFF', size: 12 } });
+                                newNodes.add({ id: historyNodeId, label: i18n.trackHistory, shape: 'box', x: historyX, y: trackY + 35, fixed: { y: true }, color: { background: '#4a4a4a', border: '#3c3c3c' }, font: { color: '#FFFFFF', size: 12 } });
+                                newNodes.add({ id: filesNodeId, label: i18n.files, shape: 'box', x: filesX, y: trackY + 35, fixed: { y: true }, color: { background: '#4a4a4a', border: '#3c3c3c' }, font: { color: '#FFFFFF', size: 12 } });
                                 newEdges.add({ from: mainNodeId, to: historyNodeId, color: { color: '#00a6ffff' }, width: 1, arrows: '', smooth: false });
                                 newEdges.add({ from: mainNodeId, to: filesNodeId, color: { color: '#00a6ffff' }, width: 1, arrows: '', smooth: false });
                                 
@@ -915,9 +1096,10 @@ if (combinedHistoryItems.length > 0) {
     const activeTrackEvent = combinedHistoryItems.find(item => item.itemType === 'creation' && activePathIds.has(item.data.id));
     const trackingTimestamp = activeTrackEvent ? activeTrackEvent.timestamp : Infinity;
 
-    let prevNodeId = historyNodeId;
+                let prevNodeId = historyNodeId;
     
     const eventXPositions = new Map();
+    const eventGroupBounds = new Map();
     
     for (let i = 0; i < combinedHistoryItems.length; ) {
         let groupEnd = i;
@@ -927,9 +1109,9 @@ if (combinedHistoryItems.length > 0) {
             groupEnd++;
         }
         const group = combinedHistoryItems.slice(i, groupEnd + 1);
-        if (group.length > 1) {
-            const leftSide = [];
-            const rightSide = [];            
+        const leftSide = [];
+        const rightSide = [];
+        if (group.length > 1) {            
             group.forEach(event => {
                 if (event.itemType === 'creation') {
                     const childTrackX = adjustedXPositions.get(event.data.id);
@@ -958,17 +1140,63 @@ if (combinedHistoryItems.length > 0) {
             rightSide.forEach((event, index) => {
                 eventXPositions.set(event.id, historyX + 15 + (index * 25));
             });
+        } else if (group.length === 1) {
+            eventXPositions.set(group[0].id, historyX);
+            leftSide.push(group[0]);
         }
+        
+        const minLeftIconX = leftSide.length > 0 ? (historyX - 15 - ((leftSide.length - 1) * 25)) : (historyX - 15);
+        const maxRightIconX = rightSide.length > 0 ? (historyX + 15 + ((rightSide.length - 1) * 25)) : (historyX + 15);
+        group.forEach(event => {
+            eventGroupBounds.set(event.id, { minLeftIconX, maxRightIconX });
+        });
         
         i = groupEnd + 1;
     }
 
-                            let lastLeftLabelY = -Infinity;
-                            let leftStairStep = 0;
-                            let lastRightLabelY = -Infinity;
-                            let rightStairStep = 0;
-                            const MIN_LABEL_HEIGHT = 25;
-                            const STAIR_OFFSET = 100;
+                            // Dynamic collision avoidance system for canvas labels
+                            const placedBoxes = [];
+                            const GAP_X = 14;
+                            const GAP_Y = 6;
+                            const ICON_MARGIN = 16;
+
+                            function doesBoxOverlap(box) {
+                                for (const b of placedBoxes) {
+                                    const xOverlap = !(box.x2 + GAP_X <= b.x1 || box.x1 >= b.x2 + GAP_X);
+                                    const yOverlap = !(box.y2 + GAP_Y <= b.y1 || box.y1 >= b.y2 + GAP_Y);
+                                    if (xOverlap && yOverlap) {
+                                        return b;
+                                    }
+                                }
+                                return null;
+                            }
+
+                            // Register track node obstacle
+                            placedBoxes.push({ x1: trackX - 90, x2: trackX + 90, y1: trackY - 25, y2: trackY + 25 });
+                            // Register history and files header obstacles
+                            placedBoxes.push({ x1: historyX - 50, x2: historyX + 50, y1: trackY + 20, y2: trackY + 50 });
+                            placedBoxes.push({ x1: filesX - 45, x2: filesX + 45, y1: trackY + 20, y2: trackY + 50 });
+
+                            // Register files column obstacles
+                            let maxFileW = 100;
+                            if (track.files) {
+                                for (let fIndex = 0; fIndex < track.files.length; fIndex++) {
+                                    const f = track.files[fIndex];
+                                    const fn = f.path.split(/[\\/]/).pop();
+                                    const fW = estimateTextWidth(fn) + 16;
+                                    maxFileW = Math.max(maxFileW, fW);
+                                    const fY = trackY + 75 + (fIndex * 30);
+                                    placedBoxes.push({ x1: filesX - (fW / 2), x2: filesX + (fW / 2), y1: fY - 14, y2: fY + 14 });
+                                }
+                            }
+                            const obstacleRightBoundary = filesX + (maxFileW / 2) + 15;
+
+                            // Register all event icons as obstacles so labels never cover any icon
+                            combinedHistoryItems.forEach(item => {
+                                const icX = preservedNodePositions.get(item.id) ?? (eventXPositions.get(item.id) ?? historyX);
+                                const icY = getYForTimestamp(item.timestamp);
+                                placedBoxes.push({ x1: icX - 16, x2: icX + 16, y1: icY - 16, y2: icY + 16 });
+                            });
 
                             combinedHistoryItems.forEach(item => {
                                 const itemY = getYForTimestamp(item.timestamp);
@@ -1010,7 +1238,7 @@ if (combinedHistoryItems.length > 0) {
                                         const letterIconTypes = new Set(['file_rename', 'track_merge', 'track_rename', 'track_clone']);
 
                                         iconConfig = {
-                                            id: item.id,
+                                            id: item.id, 
                                             label: visual.icon,
                                             shape: 'circle',
                                             color: { background: visual.color, border: visual.color },
@@ -1037,42 +1265,69 @@ if (combinedHistoryItems.length > 0) {
                                     
                                     newNodes.add({ ...iconConfig, x: itemX, y: itemY, fixed: { y: true } });
                                     
-                                    let nameX;
-                                    if (preservedNodePositions.has(nameNodeId)) {
-                                        nameX = preservedNodePositions.get(nameNodeId);
-                                    } else {
-                                        const baseOffset = CHECKPOINT_NAME_OFFSET;
-                                        nameX = itemX + (side * baseOffset);
-
-                                        if (side === -1) { 
-                                            if (Math.abs(itemY - lastLeftLabelY) < MIN_LABEL_HEIGHT) {
-                                                leftStairStep++;
-                                            } else {
-                                                leftStairStep = 0;
-                                            }
-                                            lastLeftLabelY = itemY;
-                                            nameX -= (leftStairStep * STAIR_OFFSET);
-                                        } 
-                                        else if (side === 1) {
-                                            if (Math.abs(itemY - lastRightLabelY) < MIN_LABEL_HEIGHT) {
-                                                rightStairStep++;
-                                            } else {
-                                                rightStairStep = 0;
-                                            }
-                                            lastRightLabelY = itemY;                                            
-                                            nameX += (rightStairStep * STAIR_OFFSET);
-                                            const filesCenter = filesX; 
-                                            const obstacleRightBoundary = filesCenter + 80;
-                                            if (nameX < obstacleRightBoundary) {
-                                                nameX = obstacleRightBoundary;
-                                                nameX += (rightStairStep * STAIR_OFFSET); 
-                                            }
-                                        }
-                                    }
-
                                     const nameLabel = showTimestamps ? 
                                         \`\${nameText}\n\${formatTimestamp(item.timestamp, false, true)}\` : 
                                         nameText;
+                                    const labelWidth = Math.max(100, estimateTextWidth(nameText));
+                                    const labelHeight = showTimestamps ? 38 : 24;
+                                    const halfW = labelWidth / 2;
+                                    const halfH = labelHeight / 2;
+
+                                    let nameX;
+                                    if (preservedNodePositions.has(nameNodeId)) {
+                                        nameX = preservedNodePositions.get(nameNodeId);
+                                        placedBoxes.push({
+                                            x1: nameX - halfW,
+                                            x2: nameX + halfW,
+                                            y1: itemY - halfH,
+                                            y2: itemY + halfH
+                                        });
+                                    } else {
+                                        const bounds = eventGroupBounds.get(item.id) || { minLeftIconX: itemX, maxRightIconX: itemX };
+                                        let guard = 0;
+                                        if (side === -1) {
+                                            // Place on left side: must be to the left of all left-side icons in this group
+                                            const safeStartX = Math.min(itemX - 16, bounds.minLeftIconX - 16) - ICON_MARGIN;
+                                            let testX = safeStartX - halfW;
+                                            while (guard++ < 50) {
+                                                const currentBox = {
+                                                    x1: testX - halfW,
+                                                    x2: testX + halfW,
+                                                    y1: itemY - halfH,
+                                                    y2: itemY + halfH
+                                                };
+                                                const collision = doesBoxOverlap(currentBox);
+                                                if (!collision) break;
+                                                // Shift further left past the colliding box
+                                                testX = collision.x1 - GAP_X - halfW;
+                                            }
+                                            nameX = testX;
+                                        } else {
+                                            // Place on right side: must clear files column and all right-side icons
+                                            const safeStartX = Math.max(itemX + 16, bounds.maxRightIconX + 16, obstacleRightBoundary) + ICON_MARGIN;
+                                            let testX = safeStartX + halfW;
+                                            while (guard++ < 50) {
+                                                const currentBox = {
+                                                    x1: testX - halfW,
+                                                    x2: testX + halfW,
+                                                    y1: itemY - halfH,
+                                                    y2: itemY + halfH
+                                                };
+                                                const collision = doesBoxOverlap(currentBox);
+                                                if (!collision) break;
+                                                // Shift further right past the colliding box
+                                                testX = collision.x2 + GAP_X + halfW;
+                                            }
+                                            nameX = testX;
+                                        }
+
+                                        placedBoxes.push({
+                                            x1: nameX - halfW,
+                                            x2: nameX + halfW,
+                                            y1: itemY - halfH,
+                                            y2: itemY + halfH
+                                        });
+                                    }
                                         
                                     newNodes.add({ 
                                         id: nameNodeId, 
@@ -1113,14 +1368,15 @@ if (combinedHistoryItems.length > 0) {
                                     const creationNodeId = \`creation-\${child.id}\`;
                                     const childMainNodeId = \`track-\${child.id}\`;
                                     const isTrackOnActivePath = activePathIds.has(track.id) && activePathIds.has(child.id);
-                                    const trackColor = isTrackOnActivePath ? '#5eeb34' : '#999999';
+                                    const isTrackOnMainstreamPath = mainstreamLineageIds && mainstreamLineageIds.has(track.id) && mainstreamLineageIds.has(child.id);
+                                    const trackColor = isTrackOnActivePath ? '#5eeb34' : (isTrackOnMainstreamPath ? '#FFD700' : '#999999');
                                     
                                     newEdges.add({ 
                                         from: creationNodeId, 
                                         to: childMainNodeId, 
                                         color: { color: trackColor }, 
                                         dashes: false, 
-                                        width: 2, 
+                                        width: isTrackOnMainstreamPath || isTrackOnActivePath ? 3 : 2, 
                                         smooth: { type: 'cubicBezier' } 
                                     });
                                 });
@@ -1276,11 +1532,11 @@ if (combinedHistoryItems.length > 0) {
                             const value = parseInt(e.target.value, 10);
                             activityDisplaySettings.grayLevel = value;
                             if (value === 0) {
-                                grayValueSpan.textContent = 'Black';
+                                grayValueSpan.textContent = i18n.black || 'Black';
                             } else if (value === 255) {
-                                grayValueSpan.textContent = 'White';
+                                grayValueSpan.textContent = i18n.white || 'White';
                             } else {
-                                grayValueSpan.textContent = 'Grey';
+                                grayValueSpan.textContent = i18n.grey || 'Grey';
                             }
                             network.redraw();
                             saveSetting('grayLevel', value);
@@ -1382,18 +1638,18 @@ if (combinedHistoryItems.length > 0) {
                             switch(nodeData.type) {
                                 case 'track': {
                                     const { trackId, status } = nodeData;
-                                    contextMenu.appendChild(createMenuItem('Switch to this Track', 'chronex.track.switchTrack', { entityId: trackId }, trackId === activeTrackId));
+                                    contextMenu.appendChild(createMenuItem(i18n.switchToTrack, 'chronex.track.switchTrack', { entityId: trackId }, trackId === activeTrackId));
                                     contextMenu.appendChild(createMenuSeparator());
-                                    contextMenu.appendChild(createMenuItem('Show Track History', 'chronex.track.showTrackHistory', { entityId: trackId }));
+                                    contextMenu.appendChild(createMenuItem(i18n.showTrackHistory, 'chronex.track.showTrackHistory', { entityId: trackId }));
                                     contextMenu.appendChild(createMenuSeparator());
-                                    contextMenu.appendChild(createMenuItem('Rename Track...', 'chronex.track.renameTrack', { entityId: trackId }));
-                                    contextMenu.appendChild(createMenuItem('Clone Track...', 'chronex.track.cloneTrack', { entityId: trackId }));
-                                    contextMenu.appendChild(createMenuItem('Create New Track from here...', 'chronex.chronicle.createTrack', null));
+                                    contextMenu.appendChild(createMenuItem(i18n.renameTrack, 'chronex.track.renameTrack', { entityId: trackId }));
+                                    contextMenu.appendChild(createMenuItem(i18n.cloneTrack, 'chronex.track.cloneTrack', { entityId: trackId }));
+                                    contextMenu.appendChild(createMenuItem(i18n.createTrackFromHere, 'chronex.chronicle.createTrack', null));
                                     contextMenu.appendChild(createMenuSeparator());
                                     if (status === 'archived') {
-                                        contextMenu.appendChild(createMenuItem('Restore Track', 'chronex.track.restoreTrack', { entityId: trackId }));
+                                        contextMenu.appendChild(createMenuItem(i18n.restoreTrack, 'chronex.track.restoreTrack', { entityId: trackId }));
                                     } else {
-                                        contextMenu.appendChild(createMenuItem('Archive Track', 'chronex.track.archiveTrack', { entityId: trackId }));
+                                        contextMenu.appendChild(createMenuItem(i18n.archiveTrack, 'chronex.track.archiveTrack', { entityId: trackId }));
                                     }
                                     break;
                                 }
@@ -1403,17 +1659,17 @@ if (combinedHistoryItems.length > 0) {
                                     const openFilePayload = { trackId: trackId, relativePath: relativePath };                    
                                     const genericPayload = { entityId: trackId, relativePath: relativePath, itemType: itemType };
 
-                                    contextMenu.appendChild(createMenuItem('Open File', 'chronex.track.openTrackFile', openFilePayload));
-                                    contextMenu.appendChild(createMenuItem('Show File History in a Track', 'chronex.chronicle.showFileHistory', genericPayload));
+                                    contextMenu.appendChild(createMenuItem(i18n.openFile, 'chronex.track.openTrackFile', openFilePayload));
+                                    contextMenu.appendChild(createMenuItem(i18n.showFileHistoryTrack, 'chronex.chronicle.showFileHistory', genericPayload));
                                     contextMenu.appendChild(createMenuSeparator());
-                                    contextMenu.appendChild(createMenuItem('Compare with Current Version', 'chronex.trackfile.compare', genericPayload));
-                                    contextMenu.appendChild(createMenuItem('Select for Compare', 'chronex.trackfile.selectForCompare', genericPayload));
-                                    contextMenu.appendChild(createMenuItem('Compare with Selected', 'chronex.trackfile.compareWithSelected', genericPayload));
+                                    contextMenu.appendChild(createMenuItem(i18n.compareWithCurrent, 'chronex.trackfile.compare', genericPayload));
+                                    contextMenu.appendChild(createMenuItem(i18n.selectForCompare, 'chronex.trackfile.selectForCompare', genericPayload));
+                                    contextMenu.appendChild(createMenuItem(i18n.compareWithSelected, 'chronex.trackfile.compareWithSelected', genericPayload));
                                     contextMenu.appendChild(createMenuSeparator());
 
                                     const isRestorable = status === 'deleted' || status === 'missing';
                                     contextMenu.appendChild(createMenuItem(
-                                        'Restore File', 
+                                        i18n.restoreFile, 
                                         'chronex.trackfile.restore', 
                                         genericPayload,
                                         !isRestorable
@@ -1421,7 +1677,7 @@ if (combinedHistoryItems.length > 0) {
                                     break;
                                 }
                                 case 'checkpoint': {
-                                    contextMenu.appendChild(createMenuItem('No actions available', '', null, true));
+                                    contextMenu.appendChild(createMenuItem(i18n.noActionsAvailable, '', null, true));
                                     break;
                                 }
                                 case 'file-event': {
@@ -1429,12 +1685,12 @@ if (combinedHistoryItems.length > 0) {
                                     const openFilePayload = { trackId: trackId, relativePath: relativePath };
                                     const genericPayload = { entityId: trackId, relativePath: relativePath };
 
-                                    contextMenu.appendChild(createMenuItem('Open File (Read-Only)', 'chronex.track.openTrackFile', openFilePayload));
-                                    contextMenu.appendChild(createMenuItem('Show Linear History', 'chronex.chronicle.showFileHistory', genericPayload));
+                                    contextMenu.appendChild(createMenuItem(i18n.openFileReadOnly, 'chronex.track.openTrackFile', openFilePayload));
+                                    contextMenu.appendChild(createMenuItem(i18n.showLinearHistory, 'chronex.chronicle.showFileHistory', genericPayload));
                                     contextMenu.appendChild(createMenuSeparator());
-                                    contextMenu.appendChild(createMenuItem('Compare with Current Version', 'chronex.trackfile.compare', genericPayload));
-                                    contextMenu.appendChild(createMenuItem('Select for Compare', 'chronex.trackfile.selectForCompare', genericPayload));
-                                    contextMenu.appendChild(createMenuItem('Compare with Selected', 'chronex.trackfile.compareWithSelected', genericPayload));
+                                    contextMenu.appendChild(createMenuItem(i18n.compareWithCurrent, 'chronex.trackfile.compare', genericPayload));
+                                    contextMenu.appendChild(createMenuItem(i18n.selectForCompare, 'chronex.trackfile.selectForCompare', genericPayload));
+                                    contextMenu.appendChild(createMenuItem(i18n.compareWithSelected, 'chronex.trackfile.compareWithSelected', genericPayload));
                                     break;
                                 }
                             }
@@ -1523,6 +1779,15 @@ if (combinedHistoryItems.length > 0) {
 
                                     rootTrack = message.payload.rootTrack;
                                     activeTrackId = message.payload.activeTrackId;
+                                    if (message.payload.mainstreamTrackId !== undefined) {
+                                        mainstreamTrackId = message.payload.mainstreamTrackId;
+                                    }
+                                    if (Array.isArray(message.payload.mainstreamLineageIds)) {
+                                        mainstreamLineageIds = new Set(message.payload.mainstreamLineageIds);
+                                    }
+                                    if (Array.isArray(message.payload.mainstreamPath)) {
+                                        mainstreamPath = message.payload.mainstreamPath;
+                                    }
 
                                     allTracks.length = 0; 
                                     collectTracks(rootTrack);
@@ -2011,7 +2276,12 @@ if (combinedHistoryItems.length > 0) {
                         applySavedControlState();
                         rebuildAndRenderAll();
                         applySavedViewport(); 
-                    });    
+                    }
+                    if (document.readyState === 'loading') {
+                        document.addEventListener('DOMContentLoaded', initializeGraph);
+                    } else {
+                        initializeGraph();
+                    }
                 </script>
             </body>
         </html>

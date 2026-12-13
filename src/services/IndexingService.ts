@@ -340,6 +340,14 @@ export class IndexingService {
                     if (!this.globalIndex.keys[newItem.entity.label].includes(fileHash)) {
                         this.globalIndex.keys[newItem.entity.label].push(fileHash);
                     }
+                    if (newItem.entity.signature) {
+                        if (!this.globalIndex.keys[newItem.entity.signature]) {
+                            this.globalIndex.keys[newItem.entity.signature] = [];
+                        }
+                        if (!this.globalIndex.keys[newItem.entity.signature].includes(fileHash)) {
+                            this.globalIndex.keys[newItem.entity.signature].push(fileHash);
+                        }
+                    }
                     globalIndexDirty = true;
 
                     oldRec.names.push({ name: newItem.entity.label, timestamp });
@@ -398,12 +406,18 @@ export class IndexingService {
             }]
         };
         const fileHash = this._computePathHash(filePath);
-        if (!this.globalIndex.keys[entity.label]) {
-            this.globalIndex.keys[entity.label] = [];
-        }
-        if (!this.globalIndex.keys[entity.label].includes(fileHash)) {
-            this.globalIndex.keys[entity.label].push(fileHash);
-        }
+        const addIndexKey = (key: string) => {
+            if (!key) { return; }
+            if (!this.globalIndex.keys[key]) {
+                this.globalIndex.keys[key] = [];
+            }
+            if (!this.globalIndex.keys[key].includes(fileHash)) {
+                this.globalIndex.keys[key].push(fileHash);
+            }
+        };
+        addIndexKey(entity.label);
+        addIndexKey(entity.signature);
+        addIndexKey(stableId);
 
         return stableId;
     }
@@ -432,15 +446,33 @@ export class IndexingService {
     
     public async search(query: string): Promise<IEntityRecord[]> {
         const results: IEntityRecord[] = [];
-        const fileHashes = this.globalIndex.keys[query] || [];
+        let fileHashes = this.globalIndex.keys[query];
+        if (!fileHashes || fileHashes.length === 0) {
+            fileHashes = Object.keys(this.globalIndex.files);
+        }
+        const seen = new Set<string>();
         for (const hash of fileHashes) {
             const filePath = this.globalIndex.files[hash];
             if (filePath) {
                 const shard = this._loadShard(filePath);                
                 for (const id in shard.entities) {
                     const rec = shard.entities[id];
-                    if (rec.names.some(n => n.name === query) || rec.stableId === query) {
+                    if (seen.has(rec.stableId)) { continue; }
+                    
+                    const isStableIdMatch = rec.stableId === query;
+                    const lastVer = rec.versions[rec.versions.length - 1];
+                    const isDeleted = lastVer?.changeType === 'deleted';
+
+                    if (isStableIdMatch) {
+                        seen.add(rec.stableId);
                         results.push(rec);
+                    } else if (!isDeleted) {
+                        const isNameMatch = rec.names.some(n => n.name === query);
+                        const isSigMatch = lastVer && (lastVer.signature === query || lastVer.signature.includes(query));
+                        if (isNameMatch || isSigMatch) {
+                            seen.add(rec.stableId);
+                            results.push(rec);
+                        }
                     }
                 }
             }

@@ -8,7 +8,6 @@
  */
 
 import * as vscode from 'vscode';
-import { URLSearchParams } from 'url';
 import { HistoryService } from '../services/HistoryService';
 
 export class ReadOnlyContentProvider implements vscode.TextDocumentContentProvider {

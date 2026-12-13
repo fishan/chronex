@@ -114,7 +114,18 @@ export class TestHarness {
         edit.replace(fileUri, fullRange, content);
         await vscode.workspace.applyEdit(edit);
 
-        const isSaved = await document.save();
+        let isSaved = await document.save();
+        if (!isSaved) {
+            await vscode.commands.executeCommand('workbench.action.files.revert');
+            const retryEdit = new vscode.WorkspaceEdit();
+            const currentRange = new vscode.Range(
+                document.positionAt(0),
+                document.positionAt(document.getText().length)
+            );
+            retryEdit.replace(fileUri, currentRange, content);
+            await vscode.workspace.applyEdit(retryEdit);
+            isSaved = await document.save();
+        }
         if (!isSaved) {
             throw new Error(`Test failed: Could not save document ${relativePath}`);
         }
