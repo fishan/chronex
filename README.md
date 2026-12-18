@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.0.3-blue.svg" alt="Version" />
+  <img src="https://img.shields.io/badge/version-0.0.4-blue.svg" alt="Version" />
   <img src="https://img.shields.io/badge/license-Source_Available-orange.svg" alt="License" />
   <img src="https://img.shields.io/badge/platform-VS%20Code-007ACC.svg" alt="Platform" />
 </p>
@@ -178,7 +178,7 @@ Agents usually edit files from the console, not in the VS Code editor. Without A
 | `chronex.aiMode.include` | `[]` | If not empty, only matching paths are watched (e.g. `src/**`). Empty = whole workspace. |
 | `chronex.aiMode.debounce` | `1500` | Milliseconds of quiet before the batch commit. |
 
-Binary files and files over 5 MB are skipped. A rename on disk is recorded as delete + create. Changes made while AI mode was off are not scanned; they are picked up on the next change or when the file is opened. `chronex_status` reports `aiModeActive`, so an agent can check whether it still needs `chronex_commit_changes`.
+Binary files and files over 5 MB are skipped, and exclusion patterns match dot-folders and dot-files inside excluded directories (e.g. `node_modules/.cache/**`, `dist/.htaccess`). A rename on disk is recorded as delete + create. Changes made while AI mode was off are not scanned; they are picked up on the next change or when the file is opened. `chronex_status` reports `aiModeActive`, so an agent can check whether it still needs `chronex_commit_changes`.
 
 ---
 
