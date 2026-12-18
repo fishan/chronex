@@ -18,7 +18,7 @@ import { TrackService } from './TrackService';
 import { HistoryService } from './HistoryService';
 import { ParserService } from './ParserService';
 import { IndexingService } from './IndexingService';
-import { normalizePath } from '../utils';
+import { normalizePath, matchesExclude } from '../utils';
 
 type FileForCompare =
     | { type: 'explorer'; uri: vscode.Uri }
@@ -241,7 +241,7 @@ export class ChronicleService {
         const config = vscode.workspace.getConfiguration('chronex');
         const excludePatterns = config.get<string[]>('exclude', []);
 
-        if (micromatch.isMatch(relativePath, excludePatterns)) {
+        if (matchesExclude(relativePath, excludePatterns)) {
             return true;
         }
 
@@ -1169,7 +1169,7 @@ export class ChronicleService {
 
             const config = vscode.workspace.getConfiguration('chronex');
             const excludePatterns = config.get<string[]>('exclude', []);
-            if (micromatch.isMatch(relativePath, excludePatterns)) {
+            if (matchesExclude(relativePath, excludePatterns)) {
                 // console.log(`[Chronex] Ignored created file due to exclude rules: ${relativePath}`);
                 return;
             }
@@ -1211,7 +1211,7 @@ export class ChronicleService {
 
             const config = vscode.workspace.getConfiguration('chronex');
             const excludePatterns = config.get<string[]>('exclude', []);
-            if (micromatch.isMatch(oldRelativePath, excludePatterns) || micromatch.isMatch(newRelativePath, excludePatterns)) {
+            if (matchesExclude(oldRelativePath, excludePatterns) || matchesExclude(newRelativePath, excludePatterns)) {
                 // console.log(`[Chronex] Ignored rename operation due to exclude rules: ${oldRelativePath} -> ${newRelativePath}`);
                 return;
             }

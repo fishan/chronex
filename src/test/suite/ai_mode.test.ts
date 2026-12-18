@@ -104,6 +104,20 @@ suite('Chronicle Explorer: AI mode (disk watcher)', () => {
         assert.strictEqual(await lastContent('graphify-out/graph.json'), null, 'graphify-out must be ignored');
     }).timeout(testTimeout);
 
+    // Build tools write into dot folders inside excluded directories (node_modules/.cache/babel-loader,
+    // node_modules/.cache/.eslintcache): **/node_modules/** must cover them too (micromatch needs dot: true).
+    test('Excluded directories also cover dot folders and dot files inside them', async () => {
+        writeOnDisk('node_modules/.cache/babel-loader/cache_entry.json', '{}');
+        writeOnDisk('node_modules/.cache/.eslintcache', '[]');
+        writeOnDisk('dist/.htaccess', 'deny');
+        writeOnDisk('ai_marker_dot.txt', 'marker'); // proves the batch was processed
+        const processed = await waitFor(async () => (await lastContent('ai_marker_dot.txt'))?.content === 'marker');
+        assert.ok(processed, 'The control file should be committed');
+        assert.strictEqual(await lastContent('node_modules/.cache/babel-loader/cache_entry.json'), null, 'node_modules/.cache must be ignored');
+        assert.strictEqual(await lastContent('node_modules/.cache/.eslintcache'), null, 'dot files in node_modules must be ignored');
+        assert.strictEqual(await lastContent('dist/.htaccess'), null, 'dot files in dist must be ignored');
+    }).timeout(testTimeout);
+
     test('A file deleted on disk gets a DELETE entry', async () => {
         fs.unlinkSync(path.join(harness.workspaceRoot, 'ai_file.txt'));
         const ok = await waitFor(async () => (await lastContent('ai_file.txt'))?.isDeleted === true);

@@ -1039,7 +1039,7 @@ export class ChronexFileExplorerProvider implements vscode.TreeDataProvider<File
         const matches = new Set<string>();
 
         const recursiveWalk = async (dir: string) => {
-            if (micromatch.isMatch(dir, excludePatterns)) {
+            if (micromatch.isMatch(this.normalizePath(dir), excludePatterns, { dot: true })) {
                 return;
             }
 
@@ -1048,7 +1048,7 @@ export class ChronexFileExplorerProvider implements vscode.TreeDataProvider<File
             for (const dirent of dirents) {
                 const fullPath = path.join(dir, dirent.name);
 
-                if (micromatch.isMatch(fullPath, excludePatterns)) {
+                if (micromatch.isMatch(this.normalizePath(fullPath), excludePatterns, { dot: true })) {
                     continue;
                 }
 
