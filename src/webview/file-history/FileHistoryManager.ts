@@ -114,8 +114,10 @@ export class FileHistoryManager {
             async message => {
                 switch (message.command) {
                     case 'getDataForCommit': {
-                        const modifiedContent = await this.historyService.reconstructFileAtCommit(trackId, relativePath, message.commitId);
-                        const originalContent = await this.historyService.reconstructFileAtParentCommit(trackId, relativePath, message.commitId);
+                        const fullHistory = await this.historyService.getFileHistory(trackId, relativePath);
+                        const targetIndex = fullHistory.findIndex(v => v.commitId === message.commitId);
+                        const modifiedContent = targetIndex >= 0 ? fullHistory[targetIndex].content : null;
+                        const originalContent = targetIndex > 0 ? (fullHistory[targetIndex - 1]?.content || '') : '';
                         const commitTimestamp = parseInt(message.commitId.split('-')[0], 10);
                         panel.webview.postMessage({
                             command: 'receiveData',
@@ -816,7 +818,51 @@ export class FileHistoryManager {
                     { label: 'VS Light (Native)', id: 'vs' }
                 ];                
                 require.config({ paths: { 'vs': \`${monacoBaseUriStr}\` }});
-                require(['vs/editor/editor.main'], function() {                    
+                require(['vs/editor/editor.main'], function() {
+                    let diffProviderOverride = undefined;
+                    try {
+                        const diffComputersModule = require('vs/editor/common/diff/linesDiffComputers');
+                        const standaloneServicesModule = require('vs/editor/standalone/browser/standaloneServices');
+                        if (diffComputersModule && diffComputersModule.linesDiffComputers) {
+                            const diffComputer = diffComputersModule.linesDiffComputers.getDefault();
+                            const mainThreadDiffProviderFactory = {
+                                createDiffProvider: function() {
+                                    return {
+                                        onDidChange: function() { return { dispose: function() {} }; },
+                                        computeDiff: async function(original, modified, options) {
+                                            if (original.isDisposed() || modified.isDisposed()) {
+                                                return { identical: true, quitEarly: false, changes: [], moves: [] };
+                                            }
+                                            const originalLines = original.getLinesContent();
+                                            const modifiedLines = modified.getLinesContent();
+                                            const result = diffComputer.computeDiff(originalLines, modifiedLines, {
+                                                ignoreTrimWhitespace: !!(options && options.ignoreTrimWhitespace),
+                                                maxComputationTimeMs: (options && typeof options.maxComputationTimeMs === 'number') ? options.maxComputationTimeMs : 5000,
+                                                computeMoves: !!(options && options.computeMoves)
+                                            });
+                                            let identical = result.changes.length === 0;
+                                            if (identical) {
+                                                identical = originalLines.length === modifiedLines.length &&
+                                                    originalLines.every((line, idx) => line === modifiedLines[idx]);
+                                            }
+                                            return {
+                                                identical: identical,
+                                                quitEarly: !!result.hitTimeout,
+                                                changes: result.changes,
+                                                moves: result.moves || []
+                                            };
+                                        }
+                                    };
+                                }
+                            };
+                            diffProviderOverride = { diffProviderFactoryService: mainThreadDiffProviderFactory };
+                            if (standaloneServicesModule && standaloneServicesModule.StandaloneServices) {
+                                standaloneServicesModule.StandaloneServices.initialize(diffProviderOverride);
+                            }
+                        }
+                    } catch (e) {
+                        console.error('[Chronex] Failed to initialize main-thread diff provider:', e);
+                    }
                     function registerFunctionHighlighter() {
                         const legend = { tokenTypes: ['function'], tokenModifiers: [] };
                         const funcPatterns = {
@@ -920,8 +966,14 @@ export class FileHistoryManager {
                                 colors: {
                                     'editor.background': bg,
                                     'editor.foreground': fg,
-                                    'editor.lineHighlightBorder': '#00000000', 
-                                    'editorOverviewRuler.border': '#00000000'
+                                    'editor.lineHighlightBorder': '#00000000',
+                                    'editorOverviewRuler.border': '#00000000',
+                                    'diffEditor.insertedLineBackground': isDark ? '#2ea04338' : '#2ea0432e',
+                                    'diffEditor.insertedTextBackground': isDark ? '#2ea04366' : '#2ea04355',
+                                    'diffEditor.removedLineBackground': isDark ? '#f8514938' : '#f851492e',
+                                    'diffEditor.removedTextBackground': isDark ? '#f8514966' : '#f8514955',
+                                    'diffEditorGutter.insertedLineBackground': isDark ? '#2ea04355' : '#2ea04344',
+                                    'diffEditorGutter.removedLineBackground': isDark ? '#f8514955' : '#f8514944'
                                 }
                             });
                             monaco.editor.setTheme('custom-dynamic');
@@ -955,7 +1007,7 @@ export class FileHistoryManager {
                             scrollBeyondLastLine: true, 
                             minimap: { enabled: true},
                             enableCommandService: true
-                        });
+                        }, diffProviderOverride);
 
                         diffEditor = monaco.editor.createDiffEditor(diffEditorContainer, {
                             originalEditable: false, 
@@ -966,9 +1018,10 @@ export class FileHistoryManager {
                             minimap: { enabled: false }, 
                             renderSideBySide: true,
                             renderIndicators: true,
+                            renderOverviewRuler: true,
                             ignoreTrimWhitespace: false,
                             enableCommandService: true
-                        });
+                        }, diffProviderOverride);
                         prevChangeBtn.disabled = true;
                         nextChangeBtn.disabled = true;
 
