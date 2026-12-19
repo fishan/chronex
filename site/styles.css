@@ -118,27 +118,56 @@ a:hover {
   text-decoration: none;
 }
 
-.lang-switch {
-  display: inline-flex;
+.lang-select {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.03);
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
 }
 
-.lang-switch button {
+.lang-select option {
+  background: #121821;
+  color: var(--text);
+}
+
+.billing-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border-strong);
+  background: rgba(255, 255, 255, 0.03);
+  margin: 0 auto 28px;
+}
+
+.billing-toggle button {
   background: transparent;
   border: none;
   color: var(--muted);
-  padding: 5px 10px;
-  font-size: 12px;
+  padding: 7px 16px;
+  border-radius: 7px;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.lang-switch button.active {
-  background: rgba(88, 166, 255, 0.2);
+.billing-toggle button.active {
+  background: rgba(88, 166, 255, 0.22);
   color: var(--text);
+}
+
+.payment-note {
+  text-align: center;
+  margin-top: 22px;
+  font-size: 13px;
+  color: var(--muted);
 }
 
 /* Hero */

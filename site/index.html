@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Chronex (Chron Explorer) — The Code Time Machine for VS Code</title>
-  <meta name="description" content="Local Time Machine for VS Code powered by cdiff & myers-core-diff. Zero data loss, isolated Tracks, AI Mode + 31 MCP tools, Margin Notes, and Pro Explorer." />
+  <meta name="description" content="Local Time Machine for VS Code powered by cdiff & myers-core-diff. Zero data loss, isolated Tracks, AI Mode + 31 MCP tools, built-in Notes, and Pro Explorer." />
   <meta property="og:title" content="Chronex — The Code Time Machine for VS Code" />
-  <meta property="og:description" content="100% local time machine powered by cdiff, AI-agent safety net (AI Mode + MCP), Workshop Margin Notes, and multi-language Pro Explorer." />
+  <meta property="og:description" content="100% local time machine powered by cdiff, AI-agent safety net (AI Mode + MCP), Workshop Notes, and multi-language Pro Explorer." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://chronexplorer.dev/" />
   <meta property="og:image" content="https://chronexplorer.dev/assets/promo_banner.jpg" />
@@ -30,10 +30,7 @@
         <a href="#contact" data-i18n="navContact">Contact</a>
         <a href="https://github.com/fishan/chronex" target="_blank" rel="noopener">GitHub</a>
       </nav>
-      <div class="lang-switch" aria-label="Language">
-        <button id="lang-en" type="button" class="active">EN</button>
-        <button id="lang-ru" type="button">RU</button>
-      </div>
+      <select id="lang-select" class="lang-select" aria-label="Language"></select>
     </div>
   </header>
 
@@ -48,7 +45,7 @@
 
         <h1><span class="gradient-text" data-i18n="heroTitle">The Code Time Machine for VS Code</span></h1>
         <p class="hero-lead" data-i18n="heroLead">
-          Travel back to any micro-save, branch ideas in instant Tracks, isolate AI agent experiments automatically, and attach Margin Notes without polluting your code or Git.
+          Travel back to any micro-save, branch ideas in instant Tracks, isolate AI agent experiments automatically, and write notes right in your sidebar without polluting Git.
         </p>
 
         <div class="cta-row">
@@ -143,7 +140,7 @@
       <div class="container">
         <div class="section-header">
           <span class="eyebrow" data-i18n="wsEyebrow">Modular Workspace</span>
-          <h2 data-i18n="wsTitle">The Workshop, Margin Notes &amp; Pro Explorer</h2>
+          <h2 data-i18n="wsTitle">The Workshop, Built-in Notes &amp; Pro Explorer</h2>
           <p data-i18n="wsDesc">
             Deeply connected to the Time Machine — yet every module can be used independently alongside the standard VS Code Explorer.
           </p>
@@ -151,9 +148,9 @@
 
         <div class="showcase">
           <div>
-            <h3 style="margin-top:0; font-size:22px;" data-i18n="wsSubTitle">Keep Your Thoughts Next to Code — Not Inside Git</h3>
+            <h3 style="margin-top:0; font-size:22px;" data-i18n="wsSubTitle">Keep Your Notes Right Beside Code — Never Inside Git</h3>
             <ul class="feature-list">
-              <li><span class="dot amber"></span><span data-i18n="wsBullet1"><strong>Margin Notes:</strong> Leave notes right beside your code without cluttering source files or pull requests.</span></li>
+              <li><span class="dot amber"></span><span data-i18n="wsBullet1"><strong>Sidebar &amp; Editor Notes:</strong> Edit Markdown notes and interactive checklists right inside the Workshop sidebar, or open any note in the main editor via context menu.</span></li>
               <li><span class="dot green"></span><span data-i18n="wsBullet2"><strong>Contextual Workbenches:</strong> Group files by feature or task across folders, with built-in Markdown notes and live checklists.</span></li>
               <li><span class="dot cyan"></span><span data-i18n="wsBullet3"><strong>Pro Explorer Sorting &amp; Colors:</strong> Independent folder/file sorting (by name or activity) and color zones with inheritance.</span></li>
               <li><span class="dot violet"></span><span data-i18n="wsBullet4"><strong>Multi-Language Collect Links:</strong> Resolve local imports under any file for JS/TS (with tsconfig aliases), Python, C/C++, SCSS, Rust, Go, PHP, Java/Kotlin/C#, HTML, and Markdown.</span></li>
@@ -184,7 +181,7 @@
           </div>
           <div class="card">
             <h3 data-i18n="use3Title">📚 Writing &amp; Books</h3>
-            <p data-i18n="use3Desc">Draft chapters nonlinearly, test alternative plotlines in separate tracks, and keep Margin Notes without ever losing a paragraph.</p>
+            <p data-i18n="use3Desc">Draft chapters nonlinearly, test alternative plotlines in separate tracks, and keep notes without ever losing a paragraph.</p>
           </div>
         </div>
       </div>
@@ -196,8 +193,15 @@
           <span class="eyebrow" data-i18n="pricingEyebrow">Transparent Licensing</span>
           <h2 data-i18n="pricingTitle">Free for Personal Use. Fair for Teams.</h2>
           <p data-i18n="pricingDesc">
-            Chronex is Source Available: inspect the full codebase for security and transparency.
+            Chronex is Source Available. Pay monthly or save 18% annually — global payments via Stripe.
           </p>
+        </div>
+
+        <div style="text-align: center;">
+          <div class="billing-toggle" role="group" aria-label="Billing Period">
+            <button id="bill-monthly" type="button" data-i18n="billMonthly">Monthly</button>
+            <button id="bill-yearly" type="button" class="active" data-i18n="billYearly">Yearly (-18%)</button>
+          </div>
         </div>
 
         <div class="pricing-grid">
@@ -205,7 +209,7 @@
             <div>
               <span class="pill green" data-i18n="tierPersonalBadge">Personal &amp; Education</span>
               <div class="price-tag">€0</div>
-              <div class="price-sub" data-i18n="tierPersonalSub">Free forever for individuals &amp; learning</div>
+              <div class="price-sub" data-i18n="tierPersonalSub">Free forever · 1-click personal license inside VS Code</div>
               <ul class="feature-list">
                 <li><span class="dot"></span><span data-i18n="p1">Personal projects, hobbies &amp; research</span></li>
                 <li><span class="dot"></span><span data-i18n="p2">Non-commercial Open Source projects</span></li>
@@ -221,13 +225,16 @@
           <div class="price-card featured">
             <div>
               <span class="pill cyan" data-i18n="tierCommBadge">Commercial · 1 Seat</span>
-              <div class="price-tag">€49 <span class="price-period" data-i18n="perYear">/ year</span></div>
-              <div class="price-sub" data-i18n="tierCommSub">~€4/mo · For freelancers &amp; company developers</div>
+              <div class="price-tag">
+                <span id="comm-price">€49</span>
+                <span id="comm-period" class="price-period" data-i18n="perYear">/ year</span>
+              </div>
+              <div id="comm-sub" class="price-sub" data-i18n="tierCommSubYearly">~€4.08/mo · Save 18% with annual billing</div>
               <ul class="feature-list">
                 <li><span class="dot cyan"></span><span data-i18n="c1">Commercial use in companies &amp; client projects</span></li>
                 <li><span class="dot cyan"></span><span data-i18n="c2">Offline Ed25519 license key (zero telemetry)</span></li>
                 <li><span class="dot cyan"></span><span data-i18n="c3">Official EU / global invoice via Stripe</span></li>
-                <li><span class="dot cyan"></span><span data-i18n="c4">All v0.x &amp; v1.x updates during subscription</span></li>
+                <li><span class="dot cyan"></span><span data-i18n="c4">All updates during active subscription</span></li>
               </ul>
             </div>
             <div style="margin-top:24px;">
@@ -238,8 +245,11 @@
           <div class="price-card">
             <div>
               <span class="pill violet" data-i18n="tierTeamBadge">Teams · 5+ Seats</span>
-              <div class="price-tag">€39 <span class="price-period" data-i18n="perSeatYear">/ seat / year</span></div>
-              <div class="price-sub" data-i18n="tierTeamSub">Volume discount for engineering teams</div>
+              <div class="price-tag">
+                <span id="team-price">€39</span>
+                <span id="team-period" class="price-period" data-i18n="perSeatYear">/ seat / year</span>
+              </div>
+              <div id="team-sub" class="price-sub" data-i18n="tierTeamSubYearly">Volume discount · Single annual B2B invoice</div>
               <ul class="feature-list">
                 <li><span class="dot violet"></span><span data-i18n="t1">Single consolidated B2B invoice (EU VAT ready)</span></li>
                 <li><span class="dot violet"></span><span data-i18n="t2">Multi-seat offline license key for your org</span></li>
@@ -252,6 +262,10 @@
             </div>
           </div>
         </div>
+
+        <p class="payment-note" data-i18n="paymentNote">
+          Global checkout via Stripe: Visa, Mastercard, Apple Pay, Google Pay, Alipay, WeChat Pay, SEPA, JCB &amp; Multibanco.
+        </p>
       </div>
     </section>
 
@@ -284,7 +298,7 @@
           </div>
           <div class="form-field">
             <label for="fb-message" data-i18n="fbMessageLabel">Message</label>
-            <textarea id="fb-message" name="message" required placeholder="Describe your idea, issue, or license request..."></textarea>
+            <textarea id="fb-message" name="message" required placeholder="..."></textarea>
           </div>
           <button id="fb-submit" class="btn btn-primary" type="submit" style="width:100%;" data-i18n="fbSubmit">Send Message</button>
           <div id="fb-status" class="form-status" role="status" aria-live="polite"></div>
@@ -305,202 +319,51 @@
     </div>
   </footer>
 
+  <script src="i18n.js"></script>
   <script>
-    const DICT = {
-      en: {
-        navTimeMachine: "Time Machine",
-        navAi: "AI & MCP",
-        navWorkshop: "Workshop & Explorer",
-        navPricing: "Pricing",
-        navContact: "Contact",
-        pillLocal: "100% Local · Zero Telemetry",
-        pillGit: "Never touches your .git",
-        heroTitle: "The Code Time Machine for VS Code",
-        heroLead: "Travel back to any micro-save, branch ideas in instant Tracks, isolate AI agent experiments automatically, and write notes right in your sidebar without polluting Git.",
-        ctaInstall: "Download for VS Code",
-        ctaGithub: "Inspect Source on GitHub",
-        ctaPricing: "Commercial License",
-        tmEyebrow: "Core Engine",
-        tmTitle: "Ultra-Compact Deltas. Native Instant Rollback.",
-        tmDesc: "Built on custom-engineered @fishan/cdiff and @fishan/myers-core-diff — producing industry-leading tiny patches with native reverse rollback that runs locally in milliseconds.",
-        card1Title: "⏳ Zero Data Loss History",
-        card1Desc: "Every edit is stored locally in .chronicles. Step through any file's timeline with full-color Monaco Diff and 3-state cyclic sizing (hidden → 50% → 100%).",
-        card2Title: "🧪 Instant Tracks & Checkpoints",
-        card2Desc: "Create isolated idea sandboxes without Git branch clutter or stash conflicts. Pin Checkpoints and switch entire workspace realities in one click.",
-        card3Title: "🗺️ Visual Evolution Map",
-        card3Desc: "Watch files and functions evolve episode by episode on an interactive canvas. Scroll inside diffs with Ctrl + Wheel and collect all historical versions of any function.",
-        aiEyebrow: "AI-Ready Safety Net",
-        aiTitle: "AI Mode & Built-in MCP Server (31 Tools)",
-        aiDesc: "Let Claude Code, Gemini Antigravity, Cursor, Roo-Code, or Cline refactor boldly — Chronex catches every edit automatically and rolls back regressions in one click.",
-        aiModeTitle: "🤖 AI Mode: Automatic Disk Watcher",
-        aiModeDesc: "Toggle the robot icon in the Chronicle toolbar. Edits written by agents on disk are batched into commits marked source: \"ai\" with zero \"modified outside of VS Code\" dialogs — while your own typing stays untouched.",
-        aiBullet1: "<strong>Isolated AI Tracks:</strong> Agents branch experiments without touching your Git history.",
-        aiBullet2: "<strong>Token-Saving AST Search:</strong> Query functions, callers, and cross-track diffs without reading whole files.",
-        aiBullet3: "<strong>Shared Workshop Notes:</strong> Agents create and update live Markdown notes and checklists for you.",
-        copyBtn: "Copy",
-        copiedBtn: "Copied!",
-        wsEyebrow: "Modular Workspace",
-        wsTitle: "The Workshop, Built-in Notes & Pro Explorer",
-        wsDesc: "Deeply connected to the Time Machine — yet every module can be used independently alongside the standard VS Code Explorer.",
-        wsSubTitle: "Keep Your Notes Right Beside Code — Never Inside Git",
-        wsBullet1: "<strong>Sidebar & Editor Notes:</strong> Edit Markdown notes and interactive checklists right inside the Workshop sidebar, or open any note in the main editor via context menu.",
-        wsBullet2: "<strong>Contextual Workbenches:</strong> Group files by feature or task across folders, with built-in Markdown notes and live checklists.",
-        wsBullet3: "<strong>Pro Explorer Sorting & Colors:</strong> Independent folder/file sorting (by name or activity) and color zones with inheritance.",
-        wsBullet4: "<strong>Multi-Language Collect Links:</strong> Resolve local imports under any file for JS/TS (with tsconfig aliases), Python, C/C++, SCSS, Rust, Go, PHP, Java/Kotlin/C#, HTML, and Markdown.",
-        beyondEyebrow: "Built for Creative & Technical Work",
-        beyondTitle: "Not Just for Coding",
-        use1Title: "🎓 Education & Replay",
-        use1Desc: "Export and share entire tracks or episodes in kilobytes. Teachers and mentors can replay how a solution evolved step by step.",
-        use2Title: "🔬 Scientific Experiments",
-        use2Desc: "Branch hypotheses, compare script and parameter iterations side by side, and roll back cleanly to any checkpoint.",
-        use3Title: "📚 Writing & Books",
-        use3Desc: "Draft chapters nonlinearly, test alternative plotlines in separate tracks, and keep Margin Notes without ever losing a paragraph.",
-        pricingEyebrow: "Transparent Licensing",
-        pricingTitle: "Free for Personal Use. Fair for Teams.",
-        pricingDesc: "Chronex is Source Available: inspect the full codebase for security and transparency.",
-        tierPersonalBadge: "Personal & Education",
-        tierPersonalSub: "Free forever for individuals & learning",
-        p1: "Personal projects, hobbies & research",
-        p2: "Non-commercial Open Source projects",
-        p3: "Students & teachers in academic settings",
-        p4: "Full local Time Machine, AI Mode & MCP",
-        tierPersonalBtn: "Get Started Free",
-        tierCommBadge: "Commercial · 1 Seat",
-        perYear: "/ year",
-        tierCommSub: "~€4/mo · For freelancers & company developers",
-        c1: "Commercial use in companies & client projects",
-        c2: "Offline Ed25519 license key (zero telemetry)",
-        c3: "Official EU / global invoice via Stripe",
-        c4: "All v0.x & v1.x updates during subscription",
-        tierCommBtn: "Get Commercial License",
-        tierTeamBadge: "Teams · 5+ Seats",
-        perSeatYear: "/ seat / year",
-        tierTeamSub: "Volume discount for engineering teams",
-        t1: "Single consolidated B2B invoice (EU VAT ready)",
-        t2: "Multi-seat offline license key for your org",
-        t3: "Priority bug fixes & feature requests",
-        t4: "100% local — air-gapped & enterprise friendly",
-        tierTeamBtn: "Contact for Team Seats",
-        contactEyebrow: "Feedback & Support",
-        contactTitle: "Send a Message",
-        contactDesc: "Suggest a feature, report a bug, or request a commercial / team license. Messages go directly to the author.",
-        fbTopicLabel: "Topic",
-        fbTopicFeature: "Feature Request / Suggestion",
-        fbTopicBug: "Bug Report",
-        fbTopicLicense: "Commercial / Team License",
-        fbTopicOther: "General Question",
-        fbEmailLabel: "Your Email (for reply)",
-        fbMessageLabel: "Message",
-        fbSubmit: "Send Message",
-        fbSending: "Sending...",
-        fbSentOk: "Thank you! Your message has been sent.",
-        fbSentErr: "Could not send automatically. Please email chronexplorer@gmail.com directly.",
-        fbMissing: "Please enter a valid email and message.",
-        footLicense: "License"
-      },
-      ru: {
-        navTimeMachine: "Машина времени",
-        navAi: "ИИ и MCP",
-        navWorkshop: "Мастерская и Проводник",
-        navPricing: "Лицензии",
-        navContact: "Обратная связь",
-        pillLocal: "100% локально · Без телеметрии",
-        pillGit: "Не затрагивает ваш .git",
-        heroTitle: "Машина Времени для кода в VS Code",
-        heroLead: "Возвращайтесь к любому микро-изменению, ветвите идеи в мгновенных Треках, страхуйте правки ИИ-агентов в AI Mode и ведите заметки прямо в боковой панели, не засоряя Git.",
-        ctaInstall: "Скачать для VS Code",
-        ctaGithub: "Исходный код на GitHub",
-        ctaPricing: "Коммерческая лицензия",
-        tmEyebrow: "Ядро системы",
-        tmTitle: "Сверхкомпактные дельты. Мгновенный нативный откат.",
-        tmDesc: "Работает на собственных движках @fishan/cdiff и @fishan/myers-core-diff — рекордная компактность патчей и сверхбыстрый нативный откат полностью локально за миллисекунды.",
-        card1Title: "⏳ История без потерь",
-        card1Desc: "Каждая правка сохраняется локально в .chronicles. Листайте историю любого файла с цветным Monaco Diff и 3 режимами высоты (скрыто → 50% → 100%).",
-        card2Title: "🧪 Треки и Чекпоинты",
-        card2Desc: "Создавайте изолированные песочницы идей без мусора в Git и конфликтов stash. Фиксируйте чекпоинты и переключайте состояние всего проекта в один клик.",
-        card3Title: "🗺️ Карта Эволюции",
-        card3Desc: "Наблюдайте, как файлы и функции развиваются эпизод за эпизодом на интерактивном холсте. Прокручивайте diff через Ctrl + колесо и собирайте все версии любой функции.",
-        aiEyebrow: "Страховка для ИИ-разработки",
-        aiTitle: "AI Mode и встроенный MCP-сервер (31 инструмент)",
-        aiDesc: "Позвольте Claude Code, Gemini Antigravity, Cursor, Roo-Code или Cline смело рефакторить — Chronex фиксирует все правки автоматически и откатывает ошибки одним кликом.",
-        aiModeTitle: "🤖 AI Mode: автоотслеживание диска",
-        aiModeDesc: "Включите кнопку робота на панели Хроники. Правки агентов на диске автоматически собираются в коммиты source: \"ai\" без диалогов «файл изменён вне VS Code», не мешая вашей обычной работе в редакторе.",
-        aiBullet1: "<strong>Изолированные ИИ-треки:</strong> агенты проверяют гипотезы в песочницах, не трогая Git.",
-        aiBullet2: "<strong>Экономия токенов (AST-поиск):</strong> поиск функций, вызовов и сравнение между треками без чтения целых файлов.",
-        aiBullet3: "<strong>Общие заметки в Мастерской:</strong> агенты ведут для вас Markdown-заметки и интерактивные чек-листы.",
-        copyBtn: "Копировать",
-        copiedBtn: "Скопировано!",
-        wsEyebrow: "Модульная архитектура",
-        wsTitle: "Мастерская, Встроенные заметки и Pro Explorer",
-        wsDesc: "Тесно связаны с Машиной Времени — при этом любую часть можно использовать отдельно вместе со стандартным проводником VS Code.",
-        wsSubTitle: "Держите заметки рядом с кодом — а не внутри Git",
-        wsBullet1: "<strong>Редактор заметок в боковой панели и основном окне:</strong> ведите Markdown-заметки и интерактивные чек-листы прямо в боковой панели Мастерской или открывайте их в редакторе через контекстное меню.",
-        wsBullet2: "<strong>Контекстные верстаки:</strong> объединяйте файлы по задачам из любых папок, добавляйте заметки и живые чек-листы.",
-        wsBullet3: "<strong>Pro Explorer:</strong> независимая сортировка папок и файлов (по имени или активности) и цветовые зоны с наследованием.",
-        wsBullet4: "<strong>Многоязычный Collect Links:</strong> сбор локальных зависимостей под файлом для JS/TS (с алиасами tsconfig), Python, C/C++, SCSS, Rust, Go, PHP, Java/Kotlin/C#, HTML и Markdown.",
-        beyondEyebrow: "Для творческих и инженерных задач",
-        beyondTitle: "Не только для программирования",
-        use1Title: "🎓 Обучение и Replay",
-        use1Desc: "Экспортируйте треки и эпизоды размером в килобайты. Преподаватели и менторы могут шаг за шагом воспроизвести ход мысли.",
-        use2Title: "🔬 Научные эксперименты",
-        use2Desc: "Ветвите гипотезы, сравнивайте итерации скриптов и параметров, откатывайтесь к любому чекпоинту без усилий.",
-        use3Title: "📚 Написание книг и текстов",
-        use3Desc: "Пишите главы нелинейно, пробуйте альтернативные сюжетные линии в отдельных треках и ведите заметки на полях.",
-        pricingEyebrow: "Прозрачное лицензирование",
-        pricingTitle: "Бесплатно для себя. Честно для команд.",
-        pricingDesc: "Chronex — Source Available: открытый для аудита безопасности исходный код.",
-        tierPersonalBadge: "Личное и обучение",
-        tierPersonalSub: "Бесплатно навсегда для личных задач",
-        p1: "Личные проекты, хобби и исследования",
-        p2: "Некоммерческие Open Source проекты",
-        p3: "Студенты и преподаватели в учебных заведениях",
-        p4: "Полная локальная Машина Времени, AI Mode и MCP",
-        tierPersonalBtn: "Начать бесплатно",
-        tierCommBadge: "Коммерция · 1 место",
-        perYear: "/ год",
-        tierCommSub: "~€4/мес · Для фрилансеров и разработчиков в компаниях",
-        c1: "Коммерческое использование в компаниях и клиентских проектах",
-        c2: "Офлайн-ключ Ed25519 (без телеметрии и слежки)",
-        c3: "Официальный инвойс (ЕС и мир через Stripe)",
-        c4: "Все обновления v0.x и v1.x в течение подписки",
-        tierCommBtn: "Получить коммерческую лицензию",
-        tierTeamBadge: "Команды · от 5 мест",
-        perSeatYear: "/ место / год",
-        tierTeamSub: "Скидка на объём для инженерных команд",
-        t1: "Единый B2B-инвойс (поддержка EU VAT)",
-        t2: "Командный офлайн-ключ на вашу организацию",
-        t3: "Приоритетные исправления и запросы функций",
-        t4: "100% локально — подходит для закрытых контуров",
-        tierTeamBtn: "Запросить командные места",
-        contactEyebrow: "Обратная связь и поддержка",
-        contactTitle: "Написать автору",
-        contactDesc: "Предложите новую функцию, сообщите об ошибке или запросите коммерческую/командную лицензию.",
-        fbTopicLabel: "Тема обращения",
-        fbTopicFeature: "Предложение / новая функция",
-        fbTopicBug: "Сообщение об ошибке",
-        fbTopicLicense: "Коммерческая / командная лицензия",
-        fbTopicOther: "Общий вопрос",
-        fbEmailLabel: "Ваш Email (для ответа)",
-        fbMessageLabel: "Сообщение",
-        fbSubmit: "Отправить сообщение",
-        fbSending: "Отправка...",
-        fbSentOk: "Спасибо! Ваше сообщение отправлено.",
-        fbSentErr: "Не удалось отправить автоматически. Напишите напрямую на chronexplorer@gmail.com.",
-        fbMissing: "Пожалуйста, укажите корректный email и текст сообщения.",
-        footLicense: "Лицензия"
-      }
-    };
-
+    const DICT = window.CHRONEX_I18N || {};
+    const LANGS = window.CHRONEX_LANGS || [{ code: 'en', label: 'English' }];
     const htmlKeys = new Set(["aiBullet1","aiBullet2","aiBullet3","wsBullet1","wsBullet2","wsBullet3","wsBullet4"]);
-    let currentLang = localStorage.getItem("chronex_site_lang") || ((navigator.language || "").toLowerCase().startsWith("ru") ? "ru" : "en");
+
+    function detectInitialLang() {
+      const saved = localStorage.getItem("chronex_site_lang");
+      if (saved && DICT[saved]) return saved;
+      const nav = (navigator.language || "en").toLowerCase().split("-")[0];
+      return DICT[nav] ? nav : "en";
+    }
+
+    let currentLang = detectInitialLang();
+    let billingMode = "yearly"; // 'monthly' | 'yearly'
+
+    const langSelect = document.getElementById("lang-select");
+    LANGS.forEach(item => {
+      const opt = document.createElement("option");
+      opt.value = item.code;
+      opt.textContent = item.label;
+      langSelect.appendChild(opt);
+    });
+
+    function updateBillingDisplay() {
+      const dict = DICT[currentLang] || DICT.en;
+      const isMonthly = billingMode === "monthly";
+      document.getElementById("bill-monthly").classList.toggle("active", isMonthly);
+      document.getElementById("bill-yearly").classList.toggle("active", !isMonthly);
+
+      document.getElementById("comm-price").textContent = isMonthly ? "€5" : "€49";
+      document.getElementById("comm-period").textContent = isMonthly ? dict.perMonth : dict.perYear;
+      document.getElementById("comm-sub").textContent = isMonthly ? dict.tierCommSubMonthly : dict.tierCommSubYearly;
+
+      document.getElementById("team-price").textContent = isMonthly ? "€4" : "€39";
+      document.getElementById("team-period").textContent = isMonthly ? dict.perSeatMonth : dict.perSeatYear;
+      document.getElementById("team-sub").textContent = isMonthly ? dict.tierTeamSubMonthly : dict.tierTeamSubYearly;
+    }
 
     function applyLang(lang) {
-      currentLang = lang;
-      localStorage.setItem("chronex_site_lang", lang);
-      document.documentElement.lang = lang;
-      document.getElementById("lang-en").classList.toggle("active", lang === "en");
-      document.getElementById("lang-ru").classList.toggle("active", lang === "ru");
-      const dict = DICT[lang] || DICT.en;
+      currentLang = DICT[lang] ? lang : "en";
+      localStorage.setItem("chronex_site_lang", currentLang);
+      document.documentElement.lang = currentLang;
+      langSelect.value = currentLang;
+      const dict = DICT[currentLang] || DICT.en;
       document.querySelectorAll("[data-i18n]").forEach(el => {
         const key = el.getAttribute("data-i18n");
         if (dict[key] !== undefined) {
@@ -508,19 +371,19 @@
           else el.textContent = dict[key];
         }
       });
+      updateBillingDisplay();
     }
 
-    document.getElementById("lang-en").addEventListener("click", () => applyLang("en"));
-    document.getElementById("lang-ru").addEventListener("click", () => applyLang("ru"));
+    langSelect.addEventListener("change", (e) => applyLang(e.target.value));
+    document.getElementById("bill-monthly").addEventListener("click", () => { billingMode = "monthly"; updateBillingDisplay(); });
+    document.getElementById("bill-yearly").addEventListener("click", () => { billingMode = "yearly"; updateBillingDisplay(); });
 
     document.getElementById("copy-mcp-btn").addEventListener("click", async (e) => {
       const text = document.getElementById("mcp-snippet").textContent;
       try {
         await navigator.clipboard.writeText(text);
         e.target.textContent = (DICT[currentLang] || DICT.en).copiedBtn;
-        setTimeout(() => {
-          e.target.textContent = (DICT[currentLang] || DICT.en).copyBtn;
-        }, 1600);
+        setTimeout(() => { e.target.textContent = (DICT[currentLang] || DICT.en).copyBtn; }, 1600);
       } catch {}
     });
 
@@ -557,7 +420,7 @@
           const resp = await fetch('/api/feedback', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ topic, email, message, website, source: 'web' })
+            body: JSON.stringify({ topic, email, message, website, source: 'web', meta: { lang: currentLang, billingMode } })
           });
           if (resp.ok) {
             statusEl.className = 'form-status ok';

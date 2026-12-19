@@ -12,7 +12,7 @@ import * as crypto from 'crypto';
 export interface LicensePayload {
     licensee: string;
     email?: string;
-    plan: 'commercial' | 'team';
+    plan: 'personal' | 'commercial' | 'team';
     seats: number;
     issuedAt: string;
     expiresAt?: string;
@@ -28,6 +28,7 @@ export interface LicenseValidationResult {
 
 const LICENSE_STORAGE_KEY = 'chronex.licenseKey';
 const LICENSE_PREFIX = 'CHX1';
+const FREE_LICENSE_ENDPOINT = 'https://chronexplorer.dev/api/license-free';
 
 // Ed25519 public key used for 100% offline license verification (zero telemetry, no network calls).
 const CHRONEX_PUBLIC_KEY_PEM = [
@@ -114,11 +115,18 @@ export class LicenseService {
         const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const lic = this.getCurrentLicense();
         if (lic.status === 'valid' && lic.payload) {
-            const planLabel = lic.payload.plan === 'team' ? (isRu ? 'Team' : 'Team') : (isRu ? 'Pro' : 'Pro');
+            const planLabel = lic.payload.plan === 'team'
+                ? 'Team'
+                : lic.payload.plan === 'commercial'
+                    ? 'Pro'
+                    : (isRu ? 'Personal' : 'Personal');
+            const titleLabel = lic.payload.plan === 'personal'
+                ? (isRu ? 'Бесплатная персональная лицензия Chronex' : 'Chronex Free Personal License')
+                : (isRu ? 'Коммерческая лицензия Chronex' : 'Chronex Commercial License');
             this.statusBarItem.text = `$(verified) Chronex ${planLabel}`;
             this.statusBarItem.tooltip = isRu
-                ? `Коммерческая лицензия Chronex\nВладелец: ${lic.payload.licensee}\nМест: ${lic.payload.seats || 1}${lic.payload.expiresAt ? `\nДействительна до: ${lic.payload.expiresAt.slice(0, 10)}` : ''}`
-                : `Chronex Commercial License\nLicensed to: ${lic.payload.licensee}\nSeats: ${lic.payload.seats || 1}${lic.payload.expiresAt ? `\nValid until: ${lic.payload.expiresAt.slice(0, 10)}` : ''}`;
+                ? `${titleLabel}\nВладелец: ${lic.payload.licensee}\nМест: ${lic.payload.seats || 1}${lic.payload.expiresAt ? `\nДействительна до: ${lic.payload.expiresAt.slice(0, 10)}` : ''}`
+                : `${titleLabel}\nLicensed to: ${lic.payload.licensee}\nSeats: ${lic.payload.seats || 1}${lic.payload.expiresAt ? `\nValid until: ${lic.payload.expiresAt.slice(0, 10)}` : ''}`;
             this.statusBarItem.show();
         } else if (lic.status === 'expired' && lic.payload) {
             this.statusBarItem.text = `$(warning) Chronex (${isRu ? 'Лицензия истекла' : 'License Expired'})`;
@@ -140,9 +148,14 @@ export class LicenseService {
         if (current.status === 'valid' && current.payload) {
             const p = current.payload;
             const exp = p.expiresAt ? p.expiresAt.slice(0, 10) : (isRu ? 'бессрочно' : 'perpetual');
+            const planText = p.plan === 'team'
+                ? (isRu ? 'Командная' : 'Team')
+                : p.plan === 'commercial'
+                    ? (isRu ? 'Коммерческая' : 'Commercial')
+                    : (isRu ? 'Личная (бесплатная)' : 'Personal (Free)');
             statusDetail = isRu
-                ? `Активна (${p.plan === 'team' ? 'Командная' : 'Коммерческая'}): ${p.licensee} · Мест: ${p.seats || 1} · До: ${exp}`
-                : `Active (${p.plan === 'team' ? 'Team' : 'Commercial'}): ${p.licensee} · Seats: ${p.seats || 1} · Until: ${exp}`;
+                ? `Активна (${planText}): ${p.licensee} · Мест: ${p.seats || 1} · До: ${exp}`
+                : `Active (${planText}): ${p.licensee} · Seats: ${p.seats || 1} · Until: ${exp}`;
         } else if (current.status === 'expired' && current.payload) {
             const exp = current.payload.expiresAt ? current.payload.expiresAt.slice(0, 10) : '';
             statusDetail = isRu
@@ -150,22 +163,32 @@ export class LicenseService {
                 : `Expired (${current.payload.licensee}, ended ${exp})`;
         } else {
             statusDetail = isRu
-                ? 'Личная (Бесплатно · для некоммерческого и учебного использования)'
-                : 'Personal (Free · for non-commercial & educational use)';
+                ? 'Личная (Бесплатно · без ключа · для некоммерческого и учебного использования)'
+                : 'Personal (Free · unregistered · for non-commercial & educational use)';
         }
 
-        const items: Array<vscode.QuickPickItem & { action: 'enter' | 'remove' | 'buy' | 'info' }> = [
+        const items: Array<vscode.QuickPickItem & { action: 'free' | 'enter' | 'remove' | 'buy' }> = [];
+
+        if (current.status === 'personal') {
+            items.push({
+                label: `$(sparkle) ${isRu ? 'Получить бесплатную лицензию Personal (1 клик)' : 'Get Free Personal License (1-Click)'}`,
+                description: isRu ? 'Мгновенная регистрация для личного/учебного использования' : 'Instant key for personal, OSS & educational use',
+                action: 'free'
+            });
+        }
+
+        items.push(
             {
                 label: `$(key) ${isRu ? 'Ввести лицензионный ключ' : 'Enter Commercial License Key'}`,
                 description: isRu ? 'Офлайн-проверка Ed25519 (без отправки данных)' : '100% offline Ed25519 verification',
                 action: 'enter'
             },
             {
-                label: `$(globe) ${isRu ? 'Приобрести коммерческую лицензию' : 'Get a Commercial License'}`,
+                label: `$(globe) ${isRu ? 'Приобрести коммерческую лицензию (€5/мес или €49/год)' : 'Get a Commercial License (€5/mo or €49/yr)'}`,
                 description: 'https://chronexplorer.dev/#pricing',
                 action: 'buy'
             }
-        ];
+        );
 
         if (current.status === 'valid' || current.status === 'expired' || current.status === 'invalid') {
             items.push({
@@ -181,6 +204,11 @@ export class LicenseService {
         });
 
         if (!picked) { return; }
+
+        if (picked.action === 'free') {
+            await this.requestOneClickPersonalLicense();
+            return;
+        }
 
         if (picked.action === 'buy') {
             vscode.env.openExternal(vscode.Uri.parse('https://chronexplorer.dev/#pricing'));
@@ -225,5 +253,51 @@ export class LicenseService {
                 );
             }
         }
+    }
+
+    private async requestOneClickPersonalLicense(): Promise<void> {
+        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
+        await vscode.window.withProgress(
+            {
+                location: vscode.ProgressLocation.Notification,
+                title: isRu ? 'Получение бесплатной лицензии Chronex...' : 'Issuing free Chronex Personal license...',
+                cancellable: false
+            },
+            async () => {
+                try {
+                    const resp = await fetch(FREE_LICENSE_ENDPOINT, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            language: vscode.env.language || 'en',
+                            source: 'vscode-extension'
+                        })
+                    });
+                    if (!resp.ok) {
+                        throw new Error(`HTTP ${resp.status}`);
+                    }
+                    const data = await resp.json() as { ok?: boolean; licenseKey?: string };
+                    if (!data?.ok || !data.licenseKey) {
+                        throw new Error('Missing license key in response');
+                    }
+                    const res = await this.setLicenseKey(data.licenseKey);
+                    if (res.status === 'valid') {
+                        vscode.window.showInformationMessage(
+                            isRu
+                                ? 'Бесплатная персональная лицензия Chronex активирована! Спасибо, что пользуетесь Chronex.'
+                                : 'Chronex Free Personal License activated! Thank you for using Chronex.'
+                        );
+                    } else {
+                        throw new Error('Signature verification failed');
+                    }
+                } catch {
+                    vscode.window.showWarningMessage(
+                        isRu
+                            ? 'Не удалось получить ключ с chronexplorer.dev. Расширение продолжает работать бесплатно в личном режиме.'
+                            : 'Could not reach chronexplorer.dev to issue a key. Chronex continues working normally in free personal mode.'
+                    );
+                }
+            }
+        );
     }
 }
