@@ -147,18 +147,23 @@
           </p>
         </div>
 
-        <div class="showcase">
-          <div>
-            <h3 style="margin-top:0; font-size:22px;" data-i18n="wsSubTitle">Keep Your Notes Right Beside Code — Never Inside Git</h3>
+        <div class="grid-2">
+          <div class="card card-accent-amber">
+            <h3 data-i18n="wsCard1Title">🏛️ The Workshop &amp; Inline Margin Notes</h3>
             <ul class="feature-list">
-              <li><span class="dot amber"></span><span data-i18n="wsBullet1"><strong>Sidebar &amp; Editor Notes:</strong> Edit Markdown notes and interactive checklists right inside the Workshop sidebar, or open any note in the main editor via context menu.</span></li>
+              <li><span class="dot amber"></span><span data-i18n="wsBullet1"><strong>Inline Margin Notes &amp; Sidebar Notebook:</strong> Attach private Markdown notes directly to any code line (tracks line shifts automatically, never touches Git), plus edit Workshop notes in the sidebar or main editor.</span></li>
               <li><span class="dot green"></span><span data-i18n="wsBullet2"><strong>Contextual Workbenches:</strong> Group files by feature or task across folders, with built-in Markdown notes and live checklists.</span></li>
-              <li><span class="dot cyan"></span><span data-i18n="wsBullet3"><strong>Pro Explorer Sorting &amp; Colors:</strong> Independent folder/file sorting (by name or activity) and color zones with inheritance.</span></li>
-              <li><span class="dot violet"></span><span data-i18n="wsBullet4"><strong>Multi-Language Collect Links:</strong> Resolve local imports under any file for JS/TS (with tsconfig aliases), Python, C/C++, SCSS, Rust, Go, PHP, Java/Kotlin/C#, HTML, and Markdown.</span></li>
+              <li><span class="dot violet"></span><span data-i18n="wsExtra1"><strong>Clean Up Files, Keep Knowledge:</strong> Clear temporary file links when a task finishes while preserving all notes and checklists.</span></li>
             </ul>
           </div>
-          <div class="showcase-media">
-            <img src="assets/workshop.png" alt="Chronex Workshop and Pro Explorer" />
+
+          <div class="card card-accent-cyan">
+            <h3 data-i18n="wsCard2Title">🧭 Pro Explorer &amp; Multi-Language Links</h3>
+            <ul class="feature-list">
+              <li><span class="dot cyan"></span><span data-i18n="wsBullet3"><strong>Pro Explorer Sorting &amp; Colors:</strong> Independent folder/file sorting (by name or activity) and color zones with inheritance.</span></li>
+              <li><span class="dot violet"></span><span data-i18n="wsBullet4"><strong>Multi-Language Collect Links:</strong> Resolve local imports under any file for JS/TS (with tsconfig aliases), Python, C/C++, SCSS, Rust, Go, PHP, Java/Kotlin/C#, HTML, and Markdown.</span></li>
+              <li><span class="dot green"></span><span data-i18n="wsExtra2"><strong>Modular Integration:</strong> Use Chronex Explorer or inject Chronicle &amp; Workshop directly into the native VS Code Explorer in one click.</span></li>
+            </ul>
           </div>
         </div>
       </div>
@@ -324,7 +329,7 @@
   <script>
     const DICT = window.CHRONEX_I18N || {};
     const LANGS = window.CHRONEX_LANGS || [{ code: 'en', label: 'English' }];
-    const htmlKeys = new Set(["aiBullet1","aiBullet2","aiBullet3","wsBullet1","wsBullet2","wsBullet3","wsBullet4"]);
+    const htmlKeys = new Set(["aiBullet1","aiBullet2","aiBullet3","wsBullet1","wsBullet2","wsBullet3","wsBullet4","wsExtra1","wsExtra2"]);
 
     function detectInitialLang() {
       const saved = localStorage.getItem("chronex_site_lang");
