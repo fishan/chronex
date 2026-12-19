@@ -30,8 +30,16 @@ import { ParserService } from './services/ParserService';
 import { IndexingService } from './services/IndexingService';
 import { TransferService } from './services/TransferService';
 import { McpBridgeService } from './mcp/bridge';
+import { LicenseService } from './services/LicenseService';
+import { FeedbackService } from './services/FeedbackService';
 
 export function activate(context: vscode.ExtensionContext) {
+    const licenseService = new LicenseService(context);
+    const feedbackService = new FeedbackService(context);
+    context.subscriptions.push(
+        vscode.commands.registerCommand('chronex.license.manage', () => licenseService.showManageDialog()),
+        vscode.commands.registerCommand('chronex.sendFeedback', () => feedbackService.showSendFeedbackDialog())
+    );
     // console.log('[Chronicle Explorer] Activating extension...');
     if (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0) {
         initializeExtension(context);

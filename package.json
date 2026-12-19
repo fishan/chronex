@@ -632,6 +632,18 @@
                 "icon": "$(book)"
             },
             {
+                "command": "chronex.license.manage",
+                "title": "%chronex.command.chronex.license.manage.title%",
+                "category": "Chronex",
+                "icon": "$(key)"
+            },
+            {
+                "command": "chronex.sendFeedback",
+                "title": "%chronex.command.chronex.sendFeedback.title%",
+                "category": "Chronex",
+                "icon": "$(feedback)"
+            },
+            {
                 "command": "chronex.track.setMainstream",
                 "title": "%chronex.command.chronex.track.setMainstream.title%",
                 "icon": "$(star-full)"

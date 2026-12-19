@@ -41,3 +41,5 @@ scratch*
 .backup_*/**
 examples/**
 site/**
+scripts/**
+*.pem

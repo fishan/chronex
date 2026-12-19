@@ -45,7 +45,7 @@ You know the feeling. You wrote a brilliant function three days ago, deleted it,
 * **🤖 Fearless AI Coding & Rapid Prototyping:** Spin up isolated **Tracks** (idea sandboxes), pin **Checkpoints**, and let AI agents iterate freely with automatic **AI Mode** recording and instant one-click rollback.
 * **🎓 Education, Mentoring & Collaboration:** Export and share entire tracks or work episodes with teammates or students, and replay the exact thought process step by step.
 * **🔬 Scientific Experiments & Creative Writing:** Branch hypotheses, compare iterations of scripts, datasets, research notes, or book chapters side-by-side without Git overhead.
-* **🧩 Modular by Design:** The **Time Machine (Chronicle)** is tightly integrated with **The Workshop** (workbenches & **Margin Notes** outside your source files) and **Pro Explorer** (independent sorting, color zones, multi-language link collection) — yet every module can be used independently alongside the standard VS Code Explorer.
+* **🧩 Modular by Design:** The **Time Machine (Chronicle)** is tightly integrated with **The Workshop** (workbenches & a built-in **Sidebar Notes Editor** that also opens in the main editor, kept cleanly outside Git) and **Pro Explorer** (independent sorting, color zones, multi-language link collection) — yet every module can be used independently alongside the standard VS Code Explorer.
 
 ---
 
@@ -57,7 +57,7 @@ The standard File Explorer is dumb. It shows you the file system. **The Workshop
 * **📊 Rich Workbench Telemetry:** Hover over any Workbench, Note, or File Link to see its creation timestamp, associated Track (`[main]`, `[feature/...]`), last modification time, file/note counts, and live checklist completion progress (`checked / total (%)`).
 * **🧹 Clean Up Files, Keep the Knowledge:** Since switching tracks reconstructs workspace files to that track's state, once a task is finished you can run **"Clear Workbench Files (Keep Notes)"** in one click — removing temporary file links from the workbench while preserving all architectural notes and checklists inside it.
 * **🎨 Independent Coloring:** Paint your collections (`Green`, `Blue`, `Purple`, `Orange`, `Red`, `Grey`) with optional color inheritance to nested items.
-* **📓 The Handy Notebook & Margin Notes:** A built-in Markdown & interactive Checklist (`- [ ]` / `- [x]`) notebook right in your explorer, plus **Margin Notes** attached directly to code without polluting your source files or Git commits.
+* **📓 Sidebar & Editor Notebook:** A built-in Markdown & interactive Checklist (`- [ ]` / `- [x]`) notes editor right inside the Workshop sidebar — write ideas, code snippets, or task plans right beside your code without leaving your workspace, or open any note in the main editor via the context menu (stored locally in `.workshop`, never polluting Git).
 
 > **Native Integration:** Love the native VS Code explorer? Chronex can inject its Workshop and Chronicle views directly into it with one click.
 

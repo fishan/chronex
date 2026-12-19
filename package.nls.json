@@ -118,6 +118,8 @@
   "chronex.walkthrough.step3.title": "3. Explore the Evolution Map",
   "chronex.walkthrough.step4.title": "4. Connect AI Agents via MCP",
   "chronex.command.chronex.openWalkthrough.title": "Chronex: Open Welcome & Guide (Walkthrough)",
+  "chronex.command.chronex.license.manage.title": "Manage License",
+  "chronex.command.chronex.sendFeedback.title": "Send Feedback / Report Issue",
   "chronex.walkthrough.step1.desc": "Local Time Machine powered by cdiff — continuous micro-deltas with zero data loss",
   "chronex.walkthrough.step2.desc": "Isolated Tracks, Checkpoints, Workshop Margin Notes, and Pro Explorer",
   "chronex.walkthrough.step3.desc": "Visual Evolution Map and Monaco Diff Time-Machine for every file",

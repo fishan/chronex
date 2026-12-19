@@ -118,6 +118,8 @@
   "chronex.walkthrough.step3.title": "3. Исследование Карты Эволюции",
   "chronex.walkthrough.step4.title": "4. Подключение ИИ-агентов через MCP",
   "chronex.command.chronex.openWalkthrough.title": "Chronex: Открыть руководство пользователя (Walkthrough)",
+  "chronex.command.chronex.license.manage.title": "Управление лицензией",
+  "chronex.command.chronex.sendFeedback.title": "Обратная связь / Сообщить об ошибке",
   "chronex.walkthrough.step1.desc": "Локальная Машина Времени на базе cdiff — непрерывные микро-дельты без потери данных",
   "chronex.walkthrough.step2.desc": "Изолированные треки, чекпоинты, Мастерская с заметками на полях и Pro Explorer",
   "chronex.walkthrough.step3.desc": "Наглядная Карта Эволюции и История файла с полноэкранным Monaco Diff",

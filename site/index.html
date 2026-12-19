@@ -27,6 +27,7 @@
         <a href="#ai-agents" data-i18n="navAi">AI &amp; MCP</a>
         <a href="#workshop" data-i18n="navWorkshop">Workshop &amp; Explorer</a>
         <a href="#pricing" data-i18n="navPricing">Pricing</a>
+        <a href="#contact" data-i18n="navContact">Contact</a>
         <a href="https://github.com/fishan/chronex" target="_blank" rel="noopener">GitHub</a>
       </nav>
       <div class="lang-switch" aria-label="Language">
@@ -203,7 +204,7 @@
           <div class="price-card">
             <div>
               <span class="pill green" data-i18n="tierPersonalBadge">Personal &amp; Education</span>
-              <div class="price-tag">$0</div>
+              <div class="price-tag">€0</div>
               <div class="price-sub" data-i18n="tierPersonalSub">Free forever for individuals &amp; learning</div>
               <ul class="feature-list">
                 <li><span class="dot"></span><span data-i18n="p1">Personal projects, hobbies &amp; research</span></li>
@@ -219,21 +220,75 @@
 
           <div class="price-card featured">
             <div>
-              <span class="pill cyan" data-i18n="tierCommBadge">Commercial &amp; Teams</span>
-              <div class="price-tag" data-i18n="tierCommPrice">Per-Seat</div>
-              <div class="price-sub" data-i18n="tierCommSub">For companies, agencies &amp; paid freelance work</div>
+              <span class="pill cyan" data-i18n="tierCommBadge">Commercial · 1 Seat</span>
+              <div class="price-tag">€49 <span class="price-period" data-i18n="perYear">/ year</span></div>
+              <div class="price-sub" data-i18n="tierCommSub">~€4/mo · For freelancers &amp; company developers</div>
               <ul class="feature-list">
-                <li><span class="dot cyan"></span><span data-i18n="c1">Commercial use in organizations &amp; client projects</span></li>
-                <li><span class="dot cyan"></span><span data-i18n="c2">Official EU / global B2B invoicing (Stripe)</span></li>
-                <li><span class="dot cyan"></span><span data-i18n="c3">Volume discounts for engineering teams</span></li>
-                <li><span class="dot cyan"></span><span data-i18n="c4">100% local — zero telemetry or cloud lock-in</span></li>
+                <li><span class="dot cyan"></span><span data-i18n="c1">Commercial use in companies &amp; client projects</span></li>
+                <li><span class="dot cyan"></span><span data-i18n="c2">Offline Ed25519 license key (zero telemetry)</span></li>
+                <li><span class="dot cyan"></span><span data-i18n="c3">Official EU / global invoice via Stripe</span></li>
+                <li><span class="dot cyan"></span><span data-i18n="c4">All v0.x &amp; v1.x updates during subscription</span></li>
               </ul>
             </div>
             <div style="margin-top:24px;">
-              <a class="btn btn-primary" style="width:100%;" href="mailto:chronexplorer@gmail.com?subject=Chronex%20Commercial%20License" data-i18n="tierCommBtn">Request Commercial License</a>
+              <a class="btn btn-primary" style="width:100%;" href="#contact" data-topic="license" data-i18n="tierCommBtn">Get Commercial License</a>
+            </div>
+          </div>
+
+          <div class="price-card">
+            <div>
+              <span class="pill violet" data-i18n="tierTeamBadge">Teams · 5+ Seats</span>
+              <div class="price-tag">€39 <span class="price-period" data-i18n="perSeatYear">/ seat / year</span></div>
+              <div class="price-sub" data-i18n="tierTeamSub">Volume discount for engineering teams</div>
+              <ul class="feature-list">
+                <li><span class="dot violet"></span><span data-i18n="t1">Single consolidated B2B invoice (EU VAT ready)</span></li>
+                <li><span class="dot violet"></span><span data-i18n="t2">Multi-seat offline license key for your org</span></li>
+                <li><span class="dot violet"></span><span data-i18n="t3">Priority bug fixes &amp; feature requests</span></li>
+                <li><span class="dot violet"></span><span data-i18n="t4">100% local — air-gapped &amp; enterprise friendly</span></li>
+              </ul>
+            </div>
+            <div style="margin-top:24px;">
+              <a class="btn btn-secondary" style="width:100%;" href="#contact" data-topic="license" data-i18n="tierTeamBtn">Contact for Team Seats</a>
             </div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <section id="contact">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow" data-i18n="contactEyebrow">Feedback &amp; Support</span>
+          <h2 data-i18n="contactTitle">Send a Message</h2>
+          <p data-i18n="contactDesc">
+            Suggest a feature, report a bug, or request a commercial / team license. Messages go directly to the author.
+          </p>
+        </div>
+
+        <form id="feedback-form" class="contact-card" novalidate>
+          <input type="text" name="website" class="hp-field" tabindex="-1" autocomplete="off" />
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="fb-topic" data-i18n="fbTopicLabel">Topic</label>
+              <select id="fb-topic" name="topic">
+                <option value="feature" data-i18n="fbTopicFeature">Feature Request / Suggestion</option>
+                <option value="bug" data-i18n="fbTopicBug">Bug Report</option>
+                <option value="license" data-i18n="fbTopicLicense">Commercial / Team License</option>
+                <option value="other" data-i18n="fbTopicOther">General Question</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="fb-email" data-i18n="fbEmailLabel">Your Email (for reply)</label>
+              <input id="fb-email" name="email" type="email" placeholder="you@company.com" required />
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="fb-message" data-i18n="fbMessageLabel">Message</label>
+            <textarea id="fb-message" name="message" required placeholder="Describe your idea, issue, or license request..."></textarea>
+          </div>
+          <button id="fb-submit" class="btn btn-primary" type="submit" style="width:100%;" data-i18n="fbSubmit">Send Message</button>
+          <div id="fb-status" class="form-status" role="status" aria-live="polite"></div>
+        </form>
       </div>
     </section>
   </main>
@@ -257,10 +312,11 @@
         navAi: "AI & MCP",
         navWorkshop: "Workshop & Explorer",
         navPricing: "Pricing",
+        navContact: "Contact",
         pillLocal: "100% Local · Zero Telemetry",
         pillGit: "Never touches your .git",
         heroTitle: "The Code Time Machine for VS Code",
-        heroLead: "Travel back to any micro-save, branch ideas in instant Tracks, isolate AI agent experiments automatically, and attach Margin Notes without polluting your code or Git.",
+        heroLead: "Travel back to any micro-save, branch ideas in instant Tracks, isolate AI agent experiments automatically, and write notes right in your sidebar without polluting Git.",
         ctaInstall: "Download for VS Code",
         ctaGithub: "Inspect Source on GitHub",
         ctaPricing: "Commercial License",
@@ -284,10 +340,10 @@
         copyBtn: "Copy",
         copiedBtn: "Copied!",
         wsEyebrow: "Modular Workspace",
-        wsTitle: "The Workshop, Margin Notes & Pro Explorer",
+        wsTitle: "The Workshop, Built-in Notes & Pro Explorer",
         wsDesc: "Deeply connected to the Time Machine — yet every module can be used independently alongside the standard VS Code Explorer.",
-        wsSubTitle: "Keep Your Thoughts Next to Code — Not Inside Git",
-        wsBullet1: "<strong>Margin Notes:</strong> Leave notes right beside your code without cluttering source files or pull requests.",
+        wsSubTitle: "Keep Your Notes Right Beside Code — Never Inside Git",
+        wsBullet1: "<strong>Sidebar & Editor Notes:</strong> Edit Markdown notes and interactive checklists right inside the Workshop sidebar, or open any note in the main editor via context menu.",
         wsBullet2: "<strong>Contextual Workbenches:</strong> Group files by feature or task across folders, with built-in Markdown notes and live checklists.",
         wsBullet3: "<strong>Pro Explorer Sorting & Colors:</strong> Independent folder/file sorting (by name or activity) and color zones with inheritance.",
         wsBullet4: "<strong>Multi-Language Collect Links:</strong> Resolve local imports under any file for JS/TS (with tsconfig aliases), Python, C/C++, SCSS, Rust, Go, PHP, Java/Kotlin/C#, HTML, and Markdown.",
@@ -309,14 +365,37 @@
         p3: "Students & teachers in academic settings",
         p4: "Full local Time Machine, AI Mode & MCP",
         tierPersonalBtn: "Get Started Free",
-        tierCommBadge: "Commercial & Teams",
-        tierCommPrice: "Per-Seat",
-        tierCommSub: "For companies, agencies & paid freelance work",
-        c1: "Commercial use in organizations & client projects",
-        c2: "Official EU / global B2B invoicing (Stripe)",
-        c3: "Volume discounts for engineering teams",
-        c4: "100% local — zero telemetry or cloud lock-in",
-        tierCommBtn: "Request Commercial License",
+        tierCommBadge: "Commercial · 1 Seat",
+        perYear: "/ year",
+        tierCommSub: "~€4/mo · For freelancers & company developers",
+        c1: "Commercial use in companies & client projects",
+        c2: "Offline Ed25519 license key (zero telemetry)",
+        c3: "Official EU / global invoice via Stripe",
+        c4: "All v0.x & v1.x updates during subscription",
+        tierCommBtn: "Get Commercial License",
+        tierTeamBadge: "Teams · 5+ Seats",
+        perSeatYear: "/ seat / year",
+        tierTeamSub: "Volume discount for engineering teams",
+        t1: "Single consolidated B2B invoice (EU VAT ready)",
+        t2: "Multi-seat offline license key for your org",
+        t3: "Priority bug fixes & feature requests",
+        t4: "100% local — air-gapped & enterprise friendly",
+        tierTeamBtn: "Contact for Team Seats",
+        contactEyebrow: "Feedback & Support",
+        contactTitle: "Send a Message",
+        contactDesc: "Suggest a feature, report a bug, or request a commercial / team license. Messages go directly to the author.",
+        fbTopicLabel: "Topic",
+        fbTopicFeature: "Feature Request / Suggestion",
+        fbTopicBug: "Bug Report",
+        fbTopicLicense: "Commercial / Team License",
+        fbTopicOther: "General Question",
+        fbEmailLabel: "Your Email (for reply)",
+        fbMessageLabel: "Message",
+        fbSubmit: "Send Message",
+        fbSending: "Sending...",
+        fbSentOk: "Thank you! Your message has been sent.",
+        fbSentErr: "Could not send automatically. Please email chronexplorer@gmail.com directly.",
+        fbMissing: "Please enter a valid email and message.",
         footLicense: "License"
       },
       ru: {
@@ -324,10 +403,11 @@
         navAi: "ИИ и MCP",
         navWorkshop: "Мастерская и Проводник",
         navPricing: "Лицензии",
+        navContact: "Обратная связь",
         pillLocal: "100% локально · Без телеметрии",
         pillGit: "Не затрагивает ваш .git",
         heroTitle: "Машина Времени для кода в VS Code",
-        heroLead: "Возвращайтесь к любому микро-изменению, ветвите идеи в мгновенных Треках, страхуйте правки ИИ-агентов в AI Mode и оставляйте заметки на полях, не засоряя код и Git.",
+        heroLead: "Возвращайтесь к любому микро-изменению, ветвите идеи в мгновенных Треках, страхуйте правки ИИ-агентов в AI Mode и ведите заметки прямо в боковой панели, не засоряя Git.",
         ctaInstall: "Скачать для VS Code",
         ctaGithub: "Исходный код на GitHub",
         ctaPricing: "Коммерческая лицензия",
@@ -351,10 +431,10 @@
         copyBtn: "Копировать",
         copiedBtn: "Скопировано!",
         wsEyebrow: "Модульная архитектура",
-        wsTitle: "Мастерская, Заметки на полях и Pro Explorer",
+        wsTitle: "Мастерская, Встроенные заметки и Pro Explorer",
         wsDesc: "Тесно связаны с Машиной Времени — при этом любую часть можно использовать отдельно вместе со стандартным проводником VS Code.",
-        wsSubTitle: "Держите мысли рядом с кодом — а не внутри Git",
-        wsBullet1: "<strong>Заметки на полях:</strong> оставляйте пометки прямо рядом с кодом, не засоряя сами исходники и Pull Request.",
+        wsSubTitle: "Держите заметки рядом с кодом — а не внутри Git",
+        wsBullet1: "<strong>Редактор заметок в боковой панели и основном окне:</strong> ведите Markdown-заметки и интерактивные чек-листы прямо в боковой панели Мастерской или открывайте их в редакторе через контекстное меню.",
         wsBullet2: "<strong>Контекстные верстаки:</strong> объединяйте файлы по задачам из любых папок, добавляйте заметки и живые чек-листы.",
         wsBullet3: "<strong>Pro Explorer:</strong> независимая сортировка папок и файлов (по имени или активности) и цветовые зоны с наследованием.",
         wsBullet4: "<strong>Многоязычный Collect Links:</strong> сбор локальных зависимостей под файлом для JS/TS (с алиасами tsconfig), Python, C/C++, SCSS, Rust, Go, PHP, Java/Kotlin/C#, HTML и Markdown.",
@@ -376,14 +456,37 @@
         p3: "Студенты и преподаватели в учебных заведениях",
         p4: "Полная локальная Машина Времени, AI Mode и MCP",
         tierPersonalBtn: "Начать бесплатно",
-        tierCommBadge: "Коммерция и команды",
-        tierCommPrice: "Per-Seat",
-        tierCommSub: "Для компаний, студий и платного фриланса",
+        tierCommBadge: "Коммерция · 1 место",
+        perYear: "/ год",
+        tierCommSub: "~€4/мес · Для фрилансеров и разработчиков в компаниях",
         c1: "Коммерческое использование в компаниях и клиентских проектах",
-        c2: "Официальные B2B-инвойсы (ЕС и мир через Stripe)",
-        c3: "Скидки на объём для инженерных команд",
-        c4: "100% локально — без телеметрии и облачной привязки",
-        tierCommBtn: "Запросить коммерческую лицензию",
+        c2: "Офлайн-ключ Ed25519 (без телеметрии и слежки)",
+        c3: "Официальный инвойс (ЕС и мир через Stripe)",
+        c4: "Все обновления v0.x и v1.x в течение подписки",
+        tierCommBtn: "Получить коммерческую лицензию",
+        tierTeamBadge: "Команды · от 5 мест",
+        perSeatYear: "/ место / год",
+        tierTeamSub: "Скидка на объём для инженерных команд",
+        t1: "Единый B2B-инвойс (поддержка EU VAT)",
+        t2: "Командный офлайн-ключ на вашу организацию",
+        t3: "Приоритетные исправления и запросы функций",
+        t4: "100% локально — подходит для закрытых контуров",
+        tierTeamBtn: "Запросить командные места",
+        contactEyebrow: "Обратная связь и поддержка",
+        contactTitle: "Написать автору",
+        contactDesc: "Предложите новую функцию, сообщите об ошибке или запросите коммерческую/командную лицензию.",
+        fbTopicLabel: "Тема обращения",
+        fbTopicFeature: "Предложение / новая функция",
+        fbTopicBug: "Сообщение об ошибке",
+        fbTopicLicense: "Коммерческая / командная лицензия",
+        fbTopicOther: "Общий вопрос",
+        fbEmailLabel: "Ваш Email (для ответа)",
+        fbMessageLabel: "Сообщение",
+        fbSubmit: "Отправить сообщение",
+        fbSending: "Отправка...",
+        fbSentOk: "Спасибо! Ваше сообщение отправлено.",
+        fbSentErr: "Не удалось отправить автоматически. Напишите напрямую на chronexplorer@gmail.com.",
+        fbMissing: "Пожалуйста, укажите корректный email и текст сообщения.",
         footLicense: "Лицензия"
       }
     };
@@ -420,6 +523,58 @@
         }, 1600);
       } catch {}
     });
+
+    document.querySelectorAll('a[data-topic]').forEach(link => {
+      link.addEventListener('click', () => {
+        const topic = link.getAttribute('data-topic');
+        const sel = document.getElementById('fb-topic');
+        if (sel && topic) sel.value = topic;
+      });
+    });
+
+    const fbForm = document.getElementById('feedback-form');
+    if (fbForm) {
+      fbForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const dict = DICT[currentLang] || DICT.en;
+        const statusEl = document.getElementById('fb-status');
+        const submitBtn = document.getElementById('fb-submit');
+        const email = document.getElementById('fb-email').value.trim();
+        const topic = document.getElementById('fb-topic').value;
+        const message = document.getElementById('fb-message').value.trim();
+        const website = fbForm.querySelector('input[name="website"]').value;
+
+        statusEl.className = 'form-status';
+        if (!email || !email.includes('@') || !message) {
+          statusEl.className = 'form-status err';
+          statusEl.textContent = dict.fbMissing;
+          return;
+        }
+
+        submitBtn.disabled = true;
+        submitBtn.textContent = dict.fbSending;
+        try {
+          const resp = await fetch('/api/feedback', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ topic, email, message, website, source: 'web' })
+          });
+          if (resp.ok) {
+            statusEl.className = 'form-status ok';
+            statusEl.textContent = dict.fbSentOk;
+            fbForm.reset();
+          } else {
+            throw new Error('HTTP ' + resp.status);
+          }
+        } catch {
+          statusEl.className = 'form-status err';
+          statusEl.textContent = dict.fbSentErr;
+        } finally {
+          submitBtn.disabled = false;
+          submitBtn.textContent = dict.fbSubmit;
+        }
+      });
+    }
 
     applyLang(currentLang);
   </script>

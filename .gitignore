@@ -9,3 +9,12 @@ test-reports
 
 # local backups made before edits
 .backup_*/
+
+# private signing keys (NEVER commit)
+scripts/*.pem
+*.pem
+
+# demo workspace runtime data
+examples/**/.chronicles/
+examples/**/.workshop/
+examples/**/.chronex
