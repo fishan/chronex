@@ -17,6 +17,7 @@ import { TrackService } from '../services/TrackService';
 import { WorkshopProvider } from './WorkshopProvider';
 import { DndService } from '../services/DndService';
 import { IconService } from '../services/IconService';
+import { LinkCollectorService } from '../services/LinkCollectorService';
 
 
 interface LinkedFileData {
@@ -1260,27 +1261,8 @@ export class ChronexFileExplorerProvider implements vscode.TreeDataProvider<File
     }
     
     private findFileLinks(filePath: string): string[] {
-        try {
-            const content = fs.readFileSync(filePath, 'utf-8');
-            const fileDir = path.dirname(filePath);
-            const foundLinks = new Set<string>();
-            const importRegex = /(?:import|from|require|@import|#include)\s*(?:[^\s"']*\s*from\s*)?["'](\.{1,2}\/[^"']+)["']/g;
-            
-            let match;
-            while ((match = importRegex.exec(content)) !== null) {
-                const relativePath = match[1];
-                const absolutePath = path.resolve(fileDir, relativePath);
-                
-                if (fs.existsSync(absolutePath) || fs.existsSync(absolutePath + '.js') || fs.existsSync(absolutePath + '.ts')) {
-                    foundLinks.add(relativePath);
-                }
-            }
-            return Array.from(foundLinks);
-
-        } catch (error) {
-            console.error(`[Chronicle Explorer] Error reading file for links: ${filePath}`, error);
-            return [];
-        }
+        const workspaceRoot = this.rootPath || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+        return LinkCollectorService.collectLinks(filePath, workspaceRoot);
     }
 
 
