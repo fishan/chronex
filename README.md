@@ -1,16 +1,17 @@
-# Chronex: Welcome to the Code Fairytale
+# Chronex: The Code Time Machine for VS Code
 
 > **⚠️ PRELIMINARY VERSION**
 > This is an early preview of Chronex. Features are subject to change, and active development is ongoing.
 
----
 <p align="center">
-  <img src="media/chronex_logo.png" alt="Chronex Logo" width="160" />
+  <img src="media/promo_banner.jpg" alt="Chronex — The Code Time Machine" width="100%" />
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/version-0.0.4-blue.svg" alt="Version" />
-  <img src="https://img.shields.io/badge/license-Source_Available-orange.svg" alt="License" />
+  <img src="https://img.shields.io/badge/100%25_Local-Zero_Telemetry-3fb950.svg" alt="100% Local" />
+  <img src="https://img.shields.io/badge/engine-cdiff_%2B_myers--core--diff-8957e5.svg" alt="Powered by cdiff" />
+  <img src="https://img.shields.io/badge/license-Free_Personal_%7C_Paid_Commercial-orange.svg" alt="License" />
   <img src="https://img.shields.io/badge/platform-VS%20Code-007ACC.svg" alt="Platform" />
 </p>
 
@@ -31,11 +32,17 @@
   </a>
 </p>
 
-# 🌌 The Pain Ends Here.
+# ⏳ The Time Machine at the Heart of Your Workspace
 
-You know the feeling. You wrote a perfect function three days ago, deleted it, and now you need it back. You are lost in a project with 50 folders, trying to remember where that one utility file lives. You are afraid to refactor because you might break something stable.
+You know the feeling. You wrote a brilliant function three days ago, deleted it, and now you need it back. An AI agent rewrote 10 files before you committed to Git. You want to try a bold architecture, run an experiment, or rewrite a chapter — without risking what already works.
 
-**Chronex** is the cure. It is not just an extension; it is a **Project Evolution Laboratory**. It replaces anxiety with absolute control, transforming VS Code into a workspace where **code is never lost** and **chaos is strictly forbidden**.
+**Chronex** is a **local Time Machine for your files**, powered by custom-built **`@fishan/cdiff`** and **`@fishan/myers-core-diff`** engines designed specifically for ultra-compact delta patches and ultra-fast native rollback. It never touches your `.git` repository, runs 100% locally with zero telemetry, and turns VS Code into a workspace where **nothing is ever lost**.
+
+### 🌍 Built for More Than Just Coding
+* **🤖 Fearless AI Coding & Rapid Prototyping:** Spin up isolated **Tracks** (idea sandboxes), pin **Checkpoints**, and let AI agents iterate freely with automatic **AI Mode** recording and instant one-click rollback.
+* **🎓 Education, Mentoring & Collaboration:** Export and share entire tracks or work episodes with teammates or students, and replay the exact thought process step by step.
+* **🔬 Scientific Experiments & Creative Writing:** Branch hypotheses, compare iterations of scripts, datasets, research notes, or book chapters side-by-side without Git overhead.
+* **🧩 Modular by Design:** The **Time Machine (Chronicle)** is tightly integrated with **The Workshop** (workbenches & **Margin Notes** outside your source files) and **Pro Explorer** (independent sorting, color zones, multi-language link collection) — yet every module can be used independently alongside the standard VS Code Explorer.
 
 ---
 
@@ -47,7 +54,7 @@ The standard File Explorer is dumb. It shows you the file system. **The Workshop
 * **📊 Rich Workbench Telemetry:** Hover over any Workbench, Note, or File Link to see its creation timestamp, associated Track (`[main]`, `[feature/...]`), last modification time, file/note counts, and live checklist completion progress (`checked / total (%)`).
 * **🧹 Clean Up Files, Keep the Knowledge:** Since switching tracks reconstructs workspace files to that track's state, once a task is finished you can run **"Clear Workbench Files (Keep Notes)"** in one click — removing temporary file links from the workbench while preserving all architectural notes and checklists inside it.
 * **🎨 Independent Coloring:** Paint your collections (`Green`, `Blue`, `Purple`, `Orange`, `Red`, `Grey`) with optional color inheritance to nested items.
-* **📓 The Handy Notebook:** A built-in Markdown & interactive Checklist (`- [ ]` / `- [x]`) notebook right in your explorer. Write down ideas, code snippets, or task plans without switching windows.
+* **📓 The Handy Notebook & Margin Notes:** A built-in Markdown & interactive Checklist (`- [ ]` / `- [x]`) notebook right in your explorer, plus **Margin Notes** attached directly to code without polluting your source files or Git commits.
 
 > **Native Integration:** Love the native VS Code explorer? Chronex can inject its Workshop and Chronicle views directly into it with one click.
 
@@ -62,7 +69,7 @@ We didn't just replace the standard file tree — we gave every folder and file 
 * **⇅ Independent Folder & File Sorting (`Toggle Folder Sort` / `Toggle File Sort`):** Every directory has its own independent sorting mode for **subfolders** and **files** — switch between **Alphabetical (By Name)** and **Activity (By Last Modified Time)** on a per-folder basis. Keep your active `/src` files sorted by recent activity at the very top while keeping `/docs` or `/configs` sorted alphabetically.
 * **🎨 Visual Color Zones & Inheritance (`Set Color`):** Highlight critical architectural folders (`Core`, `API`, `Experimental`, `Legacy`) in `Green`, `Blue`, `Purple`, `Orange`, `Red`, or `Grey`. Choose whether to color **only the folder itself** or **inherit the color across all nested subfolders and files**.
 * **⭐ Live Workshop Badges:** Files that belong to one or more Workshop Workbenches are automatically badged with `⭐` right in Pro Explorer, with a hover card listing every Workbench they belong to.
-* **🔗 Live Import Link Collector (`Collect Links`):** Right-click any source file and select **Collect Links**. Chronex parses `import`, `from`, `require`, `@import`, and `#include` statements and attaches a virtual `<filename>.` dependency folder directly underneath the file. Jump to any imported module in one click, or automatically resolve moved/renamed imports.
+* **🔗 Multi-Language Live Link Collector (`Collect Links`):** Right-click any source file and select **Collect Links**. Chronex resolves local dependencies across **JS/TS/JSX/TSX** (including `tsconfig.json` aliases and `index.*`), **Python**, **C/C++**, **CSS/SCSS/Less** (including partials), **Rust**, **Go** (`go.mod`), **PHP** (PSR-4), **Java/Kotlin/C#**, **HTML**, and **Markdown** — attaching a virtual dependency folder directly underneath the file.
 * **📁 Dynamic Root Switching & Fast Scoped Search:** Temporarily re-root the Explorer into any deep sub-package (`Change Root Folder`) to eliminate visual noise, or filter the tree in real time with `Find in Chronicle Explorer`.
 
 ![Pro Explorer Preview](media/screenshots/explorer.png)
@@ -109,7 +116,7 @@ Dive inside any single Track to inspect its chronological rhythm and activity se
 
 ### 4. 📜 File History (File History & Diff Time-Machine)
 A dedicated Monaco-powered time machine for any individual file (in the current track or across its entire lineage).
-* **Commit & Change Stepping:** Step backward and forward through every micro-save and checkpoint, jumping directly from diff hunk to diff hunk.
+* **Commit & Change Stepping:** Step backward and forward through every micro-save and checkpoint, jumping directly from diff hunk to diff hunk, with one-click **Expand Diff to Full Height** right in the diff header.
 * **Arbitrary Two-Point Comparison:** Select any historical version (`Select for Compare`) and compare it side-by-side against any other commit or checkpoint on the timeline.
 * **Custom Syntax Highlighting & Instant Restore:** Includes custom syntax palettes (`Chronex`, `Monokai`, `VS Dark`, `VS Light`), one-click file export (`Save As`), and instant **Create Track from This Version**.
 

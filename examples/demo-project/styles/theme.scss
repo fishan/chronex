@@ -1,0 +1,8 @@
+@use 'palette';
+
+.timeline-card {
+    background: palette.$surface-dark;
+    border: 1px solid palette.$accent-green;
+    border-radius: 6px;
+    padding: 12px 16px;
+}

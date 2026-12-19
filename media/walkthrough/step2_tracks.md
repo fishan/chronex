@@ -1,10 +1,9 @@
-### 🧪 Fearless Branching with Tracks
+### 🧪 Tracks, Workshop & Pro Explorer
 
-Want to try an experimental refactor or a radical new algorithm without messing up your working tree?
+Branch ideas fearlessly and organize your workspace around how you think — or use any module independently alongside the standard VS Code Explorer.
 
-* **Instant Sandboxes**: Create a **Track** to test an idea in parallel.
-* **Instant Switching**: Switch between tracks at any time. Your workspace files will seamlessly morph to match the selected track.
-* **Saved History**: Even abandoned attempts remain preserved so you can reuse ideas later.
+* **Parallel Tracks & Checkpoints**: Spin up isolated idea sandboxes (`Tracks`), pin milestones (`Checkpoints`), and switch realities in one click.
+* **The Workshop & Margin Notes**: Group files by task in Workbenches and attach **Margin Notes** & interactive checklists without polluting your source files or Git.
+* **Pro Explorer**: Per-folder sorting (by name or activity), visual color zones with inheritance, and multi-language **Collect Links** (JS/TS, Python, C/C++, SCSS, Rust, Go, PHP, Java/C#, HTML, Markdown).
 
 [Create Track](command:chronex.chronicle.createTrack)
-

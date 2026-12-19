@@ -1199,7 +1199,7 @@
                         "title": "%chronex.walkthrough.step1.title%",
                         "description": "%chronex.walkthrough.step1.desc%",
                         "media": {
-                            "markdown": "media/walkthrough/step1_tracking.md"
+                            "markdown": "%chronex.walkthrough.step1.markdown%"
                         }
                     },
                     {
@@ -1207,7 +1207,7 @@
                         "title": "%chronex.walkthrough.step2.title%",
                         "description": "%chronex.walkthrough.step2.desc%",
                         "media": {
-                            "markdown": "media/walkthrough/step2_tracks.md"
+                            "markdown": "%chronex.walkthrough.step2.markdown%"
                         }
                     },
                     {
@@ -1215,7 +1215,7 @@
                         "title": "%chronex.walkthrough.step3.title%",
                         "description": "%chronex.walkthrough.step3.desc%",
                         "media": {
-                            "markdown": "media/walkthrough/step3_evolution.md"
+                            "markdown": "%chronex.walkthrough.step3.markdown%"
                         }
                     },
                     {
@@ -1223,7 +1223,7 @@
                         "title": "%chronex.walkthrough.step4.title%",
                         "description": "%chronex.walkthrough.step4.desc%",
                         "media": {
-                            "markdown": "media/walkthrough/step4_ai_mcp.md"
+                            "markdown": "%chronex.walkthrough.step4.markdown%"
                         }
                     }
                 ]

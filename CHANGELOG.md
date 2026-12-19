@@ -2,17 +2,34 @@
 
 All notable changes to the "Chronex" extension will be documented in this file.
 
-## [0.0.4] - 2026-12-13
+## [0.0.4] - 2026-12-19
 
 ### Added
-- **AI mode**: a toolbar button in the Chronicle panel. While on, Chronex watches the workspace on disk and commits what changed there in batches, marked `source: "ai"`, without the "modified outside of VS Code" dialog. Deletions of files and folders are recorded and can be restored. Human edits in the editor keep the usual batching (debounce, interval, manual save) and are not marked `ai`.
-- Settings `chronex.aiMode.enabled`, `chronex.aiMode.exclude`, `chronex.aiMode.include`, `chronex.aiMode.debounce`.
-- MCP tools `chronex_workshop_create_note` (always creates a new note) and `chronex_workshop_delete_note` (removes a note and moves its file to the trash).
-- `chronex_status` reports `aiModeActive`.
+- **AI Mode (Automatic Disk Watcher)**: Toggleable toolbar button in the Chronicle panel. Watches workspace changes made on disk by AI agents, scripts, or CLI tools and batches them into commits marked `source: "ai"` without modal "modified outside of VS Code" dialogs. Deletions of files and folders are recorded and restorable. Human edits in the editor keep normal batching and are not marked `ai`.
+- **AI Mode Settings**: `chronex.aiMode.enabled`, `chronex.aiMode.exclude`, `chronex.aiMode.include`, and `chronex.aiMode.debounce`.
+- **Multi-Language Collect Links (`LinkCollectorService`)**: Local dependency collection in Chronex File Explorer now supports **JS/TS/JSX/TSX/Vue/Svelte** (including `tsconfig.json` / `jsconfig.json` path aliases, `index.*`, and TS ESM `.js` → `.ts`), **Python** (relative and absolute imports + `__init__.py`), **C/C++/Obj-C**, **CSS/SCSS/Sass/Less** (including partials and `_index.scss`), **Rust** (`mod` / `use crate::`), **Go** (`go.mod`), **PHP** (`require`/`include` and PSR-4 via `composer.json`), **Java/Kotlin/C#**, **HTML**, and **Markdown**.
+- **Full-Height Diff Toggle in File History**: Added an Expand / Restore button directly in the Diff header to expand the Monaco Diff Editor to full viewport height.
+- **Ctrl + Mouse Wheel Diff Scrolling in Evolution Map**: Hold `Ctrl` while scrolling over any diff or code block (`.diff-view`, `.entity-content`, `.version-diff-container`) to scroll its contents instead of zooming the canvas (`Ctrl + Shift + Wheel` scrolls horizontally).
+- **Localized Welcome Walkthrough**: Walkthrough pages now automatically match the VS Code display language (Russian when VS Code is in Russian, English by default) and reflect Time Machine, AI Mode, MCP, Margin Notes, and Pro Explorer features.
+- **MCP Workshop Note Tools & Status**: Added `chronex_workshop_create_note`, `chronex_workshop_delete_note`, and `aiModeActive` reporting in `chronex_status`.
+
+### Improved
+- **Evolution Map Loading Performance**: Added keyframe state snapshots every 10 episodes, last-episode replay cache, in-memory delta cache, LRU entity parser cache by content hash, in-place intermediate delta replay, and chunked `requestAnimationFrame` syntax highlighting.
+- **Smooth Evolution Map Canvas Panning**: Switched to lazy per-layer `panzoom` initialization with automatic `pause()` for inactive layers and `dispose()` on refresh, eliminating pan startup lag on large histories.
+- **Documentation & Demo Assets**: Updated README positioning around the Code Time Machine (`@fishan/cdiff` + `@fishan/myers-core-diff`), added a hero promo banner, and included a clean multi-language demo project (`examples/demo-project`) for recording walkthrough animations.
 
 ### Fixed
-- `chronex_begin_external_edit` now really suppresses the "modified outside of VS Code" dialog for the files it covers.
-- The dialog no longer appears while an editor commit for the same file is still pending (timer lookup used the wrong key).
+- **Monaco Diff Editor Highlighting in File History**: Switched Diff computation to Monaco's built-in main-thread `DefaultLinesDiffComputer` via `diffProviderFactoryService` and defined explicit dark/light diff colors, ensuring added, modified, and removed lines highlight reliably across all commits.
+- **Exclude Pattern Matching for Dot-Folders/Files**: Updated `chronex.exclude` matching (`matchesExclude` with `{ dot: true }`) so patterns like `**/node_modules/**` and `**/dist/**` also ignore hidden directories and dot-files inside them (e.g., `node_modules/.cache/**`, `dist/.htaccess`).
+- **External Edit Dialog Suppression**: Fixed `chronex_begin_external_edit` and pending editor commit timer lookup so "modified outside of VS Code" dialogs no longer appear unexpectedly.
+
+## [0.0.2] - 2026-12-13
+
+### Added
+- Initial preview of AI mode disk watcher and MCP Workshop note tools (`chronex_workshop_create_note`, `chronex_workshop_delete_note`).
+
+### Fixed
+- Fixed external edit suppression and pending editor commit key lookup.
 
 ## [0.0.1] - 2025-12-10
 
