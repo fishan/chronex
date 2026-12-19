@@ -872,7 +872,7 @@ export class EvolutionMapManager {
                 #main-canvas-container { flex-grow: 1; position: relative; overflow: hidden; width: 100%; height: 100%; }
                 #main-canvas { position: absolute; top: 0; left: 0; min-width: 100%; min-height: 100%; width: 100%; height: 100%; }
                 .canvas-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: none; }
-                .canvas-layer.active { display: block; }
+                .canvas-layer.active { display: block; will-change: transform; }
                 .episode-loading { padding: 40px; text-align: center; color: var(--vscode-descriptionForeground); font-size: 13px; }                
                 .file-group { position: absolute; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background-color: var(--vscode-side-bar-background); width: 350px !important; box-shadow: 0 2px 8px rgba(0,0,0,0.3); transition: border-color 0.3s ease; }
                 .file-group:hover { border-color: var(--vscode-focus-border); }
@@ -941,7 +941,7 @@ export class EvolutionMapManager {
 
                 pre { margin: 0; padding: 0;}
                 
-                .diff-view { font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); white-space: pre; overflow-x: auto; max-height: 250px; border-radius: 3px; padding: 8px; }
+                .diff-view { font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size); white-space: pre; overflow: auto; max-height: 250px; border-radius: 3px; padding: 8px; }
 
                 .diff-line { display: block; } .diff-add { background-color: rgba(63, 185, 80, 0.2); } .diff-remove { background-color: rgba(248, 81, 73, 0.2); }
                 .entity-content > code.hljs { padding: 8px; border-radius: 3px; }
@@ -2563,11 +2563,25 @@ function renderFileGroup(file, position, episodeIndex) {
                         layer.innerHTML = layerContent;
                     }
                     
-                    setTimeout(() => {
-                        layer.querySelectorAll('pre code').forEach((block) => {
-                            hljs.highlightElement(block);
-                        });
-                    }, 0);
+                    const codeBlocks = Array.from(layer.querySelectorAll('pre code'));
+                    if (codeBlocks.length > 0 && window.hljs) {
+                        const CHUNK_SIZE = 12;
+                        let offset = 0;
+                        const highlightChunk = () => {
+                            if (!layer.isConnected) {
+                                return;
+                            }
+                            const end = Math.min(offset + CHUNK_SIZE, codeBlocks.length);
+                            for (let i = offset; i < end; i++) {
+                                try { hljs.highlightElement(codeBlocks[i]); } catch { /* ignore */ }
+                            }
+                            offset = end;
+                            if (offset < codeBlocks.length) {
+                                requestAnimationFrame(highlightChunk);
+                            }
+                        };
+                        requestAnimationFrame(highlightChunk);
+                    }
                 
                     if (globalLayoutMode === 'folder') {
                         layer.querySelectorAll('.folder-label.no-pan').forEach(label => {
@@ -2983,6 +2997,7 @@ function renderFileGroup(file, position, episodeIndex) {
                     }
 
                     if (episodeIndex === -1) {
+                        panzoomInstances.forEach(inst => { try { inst.pause(); } catch {} });
                         document.querySelectorAll('.canvas-layer').forEach(l => l.classList.remove('active'));
                         if (welcomeScreen) {
                             welcomeScreen.classList.remove('hidden');
@@ -3009,6 +3024,7 @@ function renderFileGroup(file, position, episodeIndex) {
                         }
                         newActiveLayer.classList.add('active');
                     }
+                    activatePanzoomForEpisode(episodeIndex);
                     
                     if (isNeutral) {
                         document.getElementById('episode-counter').textContent = formatNodeLabel(activeNode.label);
@@ -3026,6 +3042,71 @@ function renderFileGroup(file, position, episodeIndex) {
                     
                     currentEpisodeIndex = episodeIndex;
                     restoreCameraState(currentEpisodeIndex);
+                }
+
+                function ensurePanzoom(index) {
+                    if (index === undefined || index === null || index < 0) { return null; }
+                    let instance = panzoomInstances.get(index);
+                    if (instance) { return instance; }
+                    const layer = document.getElementById(\`layer-\${index}\`);
+                    if (!layer || typeof panzoom === 'undefined') { return null; }
+
+                    instance = panzoom(layer, {
+                        maxZoom: 1, minZoom: 0.1,
+                        filterTarget: (e) => { return e.target.closest('.no-pan'); },
+                        beforeWheel: (e) => {
+                            if (e.ctrlKey && e.target && e.target.closest) {
+                                const scrollable = e.target.closest('.diff-view, .entity-content, .version-diff-container');
+                                if (scrollable) {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    const deltaY = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
+                                    const deltaX = e.deltaMode === 1 ? e.deltaX * 32 : e.deltaX;
+                                    if (e.shiftKey) {
+                                        scrollable.scrollLeft += deltaY;
+                                    } else {
+                                        scrollable.scrollTop += deltaY;
+                                        if (deltaX) {
+                                            scrollable.scrollLeft += deltaX;
+                                        }
+                                    }
+                                    return true;
+                                }
+                            }
+                            return false;
+                        }
+                    });
+
+                    const savedState = cameraStates.get(index);
+                    if (savedState) {
+                        instance.zoomAbs(0, 0, savedState.scale);
+                        instance.moveTo(savedState.x, savedState.y);
+                    } else {
+                        instance.zoomAbs(0, 0, 1);
+                        instance.moveTo(0, 0);
+                    }
+
+                    instance.on('pan', () => {
+                        saveCameraState(index);
+                    });
+                    instance.on('zoom', () => {
+                        saveCameraState(index);
+                    });
+
+                    panzoomInstances.set(index, instance);
+                    return instance;
+                }
+
+                function activatePanzoomForEpisode(episodeIndex) {
+                    panzoomInstances.forEach((inst, idx) => {
+                        if (idx !== episodeIndex) {
+                            try { inst.pause(); } catch {}
+                        }
+                    });
+                    const activeInstance = ensurePanzoom(episodeIndex);
+                    if (activeInstance) {
+                        activeInstance.resume();
+                    }
                 }
 
                 function saveCameraState(index) {
@@ -3928,8 +4009,14 @@ function renderFileGroup(file, position, episodeIndex) {
                     const centerX = containerRect.width / 4;
                     const centerY = containerRect.height / 4;
                     const defaultScale = 0.8;
+                    const activeInstance = ensurePanzoom(currentEpisodeIndex);
+                    if (activeInstance) {
+                        activeInstance.zoomAbs(0, 0, defaultScale);
+                        activeInstance.moveTo(centerX, centerY);
+                        saveCameraState(currentEpisodeIndex);
+                    }
                     panzoomInstances.forEach((instance, episodeIndex) => {
-                        if (instance && !instance.isPaused()) {
+                        if (instance && episodeIndex !== currentEpisodeIndex) {
                             instance.zoomAbs(0, 0, defaultScale);
                             instance.moveTo(centerX, centerY);
                             saveCameraState(episodeIndex);
@@ -4649,6 +4736,7 @@ function renderFileGroup(file, position, episodeIndex) {
                         trackColumns.clear();
                     }
                     
+                    panzoomInstances.forEach(inst => { try { inst.dispose(); } catch {} });
                     panzoomInstances.clear();
                     buildFileDataIndex();
                     calculateStablePositions(globalLayoutMode);
@@ -4661,29 +4749,6 @@ function renderFileGroup(file, position, episodeIndex) {
                         layer.className = 'canvas-layer';
                         layer.id = \`layer-\${index}\`;
                         canvas.appendChild(layer);
-                        
-                        const instance = panzoom(layer, {
-                            maxZoom: 1, minZoom: 0.1,
-                            filterTarget: (e) => { return e.target.closest('.no-pan'); }
-                        });
-                        
-                        panzoomInstances.set(index, instance);
-                        
-                        if (isRefresh && cameraStates.has(index)) {
-                            const savedState = cameraStates.get(index);
-                            instance.zoomAbs(0, 0, savedState.scale);
-                            instance.moveTo(savedState.x, savedState.y);
-                        } else {
-                            instance.zoomAbs(0, 0, 1);
-                            instance.moveTo(0, 0);
-                        }
-
-                        instance.on('pan', () => {
-                            saveCameraState(index);
-                        });
-                        instance.on('zoom', () => {
-                            saveCameraState(index);
-                        });
                     });
 
                     renderNavigator(); 

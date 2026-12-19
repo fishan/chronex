@@ -308,6 +308,10 @@ export class FileHistoryManager {
             showChangesDiff: isRu ? 'Показать изменения (Diff)' : 'Show Changes (Diff)',
             prevChange: isRu ? 'Предыдущее изменение' : 'Previous Change',
             nextChange: isRu ? 'Следующее изменение' : 'Next Change',
+            diffModeCollapsed: isRu ? 'Скрыто · клик → 50%' : 'Hidden · click → 50%',
+            diffModeHalf: isRu ? '50% · клик → 100%' : '50% · click → 100%',
+            diffModeFull: isRu ? '100% · клик → скрыть' : '100% · click → hide',
+            diffToggleTitle: isRu ? 'Кликните, чтобы переключить размер: скрыто → 50% → 100%' : 'Click to cycle Diff size: hidden → 50% → 100%',
             changeEditorTheme: isRu ? 'Сменить тему редактора' : 'Change Editor Theme',
             selectForCompare: isRu ? 'Выбрать для сравнения' : 'Select for Compare',
             compareWithSelected: isRu ? 'Сравнить с выбранным' : 'Compare with Selected',
@@ -448,30 +452,74 @@ export class FileHistoryManager {
                     flex-direction: column;
                     overflow: hidden;
                 }
+                #diff-section {
+                    border: 1px solid #555;
+                    border-radius: 2px;
+                    display: flex;
+                    flex-direction: column;
+                    min-height: 0;
+                    overflow: hidden;
+                }
+                #diff-section.diff-mode-collapsed {
+                    flex: 0 0 auto;
+                    margin-bottom: 0;
+                }
+                #diff-section.diff-mode-collapsed #diff-editor-container {
+                    display: none;
+                }
+                #diff-section.diff-mode-half {
+                    flex: 1 1 50%;
+                    margin-bottom: 6px;
+                }
+                #diff-section.diff-mode-full {
+                    flex: 1 1 100%;
+                    margin-bottom: 0;
+                }
                 #diff-editor-container {
                     width: 100%;
-                    height: 250px;
-                    border: 1px solid var(--vscode-panel-border, #333);
+                    flex: 1 1 0;
+                    min-height: 0;
+                    border-top: 1px solid var(--vscode-panel-border, #333);
                 }
-                details { 
-                    border: 1px solid #555; 
-                    border-radius: 2px;
-                    flex-shrink: 0;
+                .code-container.diff-mode-full #editor-container {
+                    display: none;
                 }
-                details[open] {
-                    margin-bottom: 10px;
+                .code-container.diff-mode-half #editor-container {
+                    flex: 1 1 50%;
+                    min-height: 0;
                 }
-                summary {
+                .code-container.diff-mode-collapsed #editor-container {
+                    flex: 1 1 100%;
+                    min-height: 0;
+                }
+                #diff-header {
                     display: flex;
                     align-items: center;
                     background-color: var(--vscode-panel-background, #3c3d36);
                     color: var(--vscode-foreground, #ccc);
-                    padding: 8px;
+                    padding: 7px 10px;
                     cursor: pointer;
                     user-select: none;
+                    flex-shrink: 0;
                 }
-                summary > span {
-                    flex: 1 0 auto;
+                #diff-header:hover {
+                    background-color: var(--vscode-list-hoverBackground, #454640);
+                }
+                #diff-mode-icon {
+                    display: inline-block;
+                    width: 16px;
+                    text-align: center;
+                    margin-right: 6px;
+                    font-size: 13px;
+                }
+                #diff-mode-hint {
+                    font-size: 11px;
+                    color: var(--vscode-descriptionForeground, #aaa);
+                    padding: 2px 7px;
+                    border-radius: 3px;
+                    background: rgba(255, 255, 255, 0.06);
+                    border: 1px solid rgba(255, 255, 255, 0.12);
+                    white-space: nowrap;
                 }
                 #nav-buttons {
                     flex: 0 0 auto;
@@ -510,6 +558,11 @@ export class FileHistoryManager {
                     cursor: pointer;
                     margin-left: 5px;
                     border-radius: 2px;
+                }
+                .summary-cell-right {
+                    display: flex;
+                    align-items: center;
+                    justify-content: flex-end;
                 }
                 #diff-nav-buttons button:hover { background-color: #5a5a5a; }               
                 
@@ -708,11 +761,11 @@ export class FileHistoryManager {
             </div>        
             <div id="checkpoint-details"></div>
             <div class="content-wrapper">                
-                <div class="code-container">
-                    <details open>
-                        <summary>
+                <div class="code-container diff-mode-half">
+                    <div id="diff-section" class="diff-mode-half">
+                        <div id="diff-header" title="${i18n.diffToggleTitle}">
                             <div class="summary-cell-left">
-                                <span>${i18n.showChangesDiff}</span>
+                                <span id="diff-mode-icon">▾</span><span>${i18n.showChangesDiff}</span>
                             </div>
                             <div class="summary-cell-center">
                                 <div id="diff-nav-buttons">
@@ -720,10 +773,12 @@ export class FileHistoryManager {
                                     <button id="next-change" title="${i18n.nextChange}">↓</button>
                                 </div>
                             </div>
-                            <div class="summary-cell-right"></div>
-                        </summary>
+                            <div class="summary-cell-right">
+                                <span id="diff-mode-hint">${i18n.diffModeHalf}</span>
+                            </div>
+                        </div>
                         <div id="diff-editor-container"></div>
-                    </details>
+                    </div>
                     <div id="editor-container"></div>                    
                 </div>
                                
@@ -1025,14 +1080,52 @@ export class FileHistoryManager {
                         prevChangeBtn.disabled = true;
                         nextChangeBtn.disabled = true;
 
-                        const diffDetails = document.querySelector('.code-container details');
-                        if (diffDetails) {
-                            diffDetails.addEventListener('toggle', () => {
-                                if (diffDetails.open && diffEditor) {
-                                    setTimeout(() => diffEditor.layout(), 50);
+                        const diffSection = document.getElementById('diff-section');
+                        const diffHeader = document.getElementById('diff-header');
+                        const codeContainer = document.querySelector('.code-container');
+                        const diffModeIcon = document.getElementById('diff-mode-icon');
+                        const diffModeHint = document.getElementById('diff-mode-hint');
+                        const DIFF_MODES = ['collapsed', 'half', 'full'];
+                        let diffModeIndex = 1; // start at 'half'
+
+                        const applyDiffMode = (mode) => {
+                            const classes = ['diff-mode-collapsed', 'diff-mode-half', 'diff-mode-full'];
+                            if (diffSection) {
+                                diffSection.classList.remove(...classes);
+                                diffSection.classList.add('diff-mode-' + mode);
+                            }
+                            if (codeContainer) {
+                                codeContainer.classList.remove(...classes);
+                                codeContainer.classList.add('diff-mode-' + mode);
+                            }
+                            if (diffModeIcon) {
+                                diffModeIcon.textContent = mode === 'collapsed' ? '▸' : (mode === 'half' ? '▾' : '⤢');
+                            }
+                            if (diffModeHint) {
+                                diffModeHint.textContent = mode === 'collapsed'
+                                    ? i18n.diffModeCollapsed
+                                    : (mode === 'half' ? i18n.diffModeHalf : i18n.diffModeFull);
+                            }
+                            requestAnimationFrame(() => {
+                                if (diffEditor && mode !== 'collapsed') {
+                                    diffEditor.layout();
+                                }
+                                if (editor && mode !== 'full') {
+                                    editor.layout();
                                 }
                             });
+                        };
+
+                        if (diffHeader) {
+                            diffHeader.addEventListener('click', (e) => {
+                                if (e.target && e.target.closest && e.target.closest('#diff-nav-buttons')) {
+                                    return;
+                                }
+                                diffModeIndex = (diffModeIndex + 1) % DIFF_MODES.length;
+                                applyDiffMode(DIFF_MODES[diffModeIndex]);
+                            });
                         }
+                        applyDiffMode('half');
 
                         const revealChange = (index) => {
                             const changes = diffEditor.getLineChanges();

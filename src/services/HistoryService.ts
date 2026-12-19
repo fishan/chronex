@@ -1640,7 +1640,7 @@ export class HistoryService {
                 if (changeType === 'unchanged' && fileEntitiesCache && fileEntitiesCache.has(filePath)) {
                     processedEntities = fileEntitiesCache.get(filePath)!.map(entity => ({ ...entity, changeType: 'unchanged' as const }));
                 } else {
-                    const entitiesAfter = this.parserService.getEntities(finalContent, filePath);
+                    const entitiesAfter = this._getParsedEntitiesCached(finalContent, filePath);
                     if (fileEntitiesCache) {
                         fileEntitiesCache.set(filePath, entitiesAfter);
                     }
@@ -1658,7 +1658,7 @@ export class HistoryService {
                             : contentBeforeForCompare;
                         
                         const entitiesBefore = entitiesBeforeContent ?
-                            this.parserService.getEntities(entitiesBeforeContent, entitiesBeforeSourcePath!) : [];
+                            this._getParsedEntitiesCached(entitiesBeforeContent, entitiesBeforeSourcePath!) : [];
                         
                         // --- ИЗМЕНЕНИЕ: ИСПОЛЬЗУЕМ ТОПОЛОГИЮ (ОЧЕРЕДИ), А НЕ ПЕРЕЗАПИСЬ ---
                         // Map хранит список (очередь) сущностей для каждой сигнатуры
@@ -1837,8 +1837,8 @@ export class HistoryService {
         return operations;
     }
 
-    private _applyDeltaOperations(baseState: Map<string, string>, delta: IOperation[]): Map<string, string> {
-        const newState = new Map(baseState);
+    private _applyDeltaOperations(baseState: Map<string, string>, delta: IOperation[], inPlace: boolean = false): Map<string, string> {
+        const newState = inPlace ? baseState : new Map(baseState);
         for (const op of delta) {
             switch (op.type) {
                 case 'restore':
@@ -2080,18 +2080,61 @@ export class HistoryService {
     // секундами и на большой истории подвешивает весь хост. Поэтому карта строится в два шага:
     // манифест читает только дельты (пути и характер изменений), а эпизод считается по запросу.
 
+    private static readonly REPLAY_KEYFRAME_INTERVAL = 10;
+    private static readonly ENTITY_CACHE_MAX_SIZE = 2000;
+
     private manifestCache: IEpisodeManifest[] | null = null;
-    private replayCache = new Map<string, { ordinal: number; state: Map<string, string>; entities: Map<string, ICodeEntity[]> }>();
+    private deltaCache = new Map<string, IOperation[]>();
+    private replayKeyframes = new Map<string, Array<{ ordinal: number; state: Map<string, string> }>>();
+    private lastEpisodeCache = new Map<string, { ordinal: number; stateBefore: Map<string, string>; stateAfter: Map<string, string>; ops: IOperation[] }>();
+    private parsedEntitiesCache = new Map<string, ICodeEntity[]>();
+
+    private _fastStringHash(str: string): string {
+        let h1 = 0xdeadbeef ^ str.length;
+        let h2 = 0x41c6ce57 ^ str.length;
+        for (let i = 0; i < str.length; i++) {
+            const ch = str.charCodeAt(i);
+            h1 = Math.imul(h1 ^ ch, 2654435761);
+            h2 = Math.imul(h2 ^ ch, 1597334677);
+        }
+        h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+        h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+        return (h2 >>> 0).toString(36) + '-' + (h1 >>> 0).toString(36);
+    }
+
+    private _getParsedEntitiesCached(content: string, filePath: string): ICodeEntity[] {
+        const key = `${filePath}\0${content.length}:${this._fastStringHash(content)}`;
+        const cached = this.parsedEntitiesCache.get(key);
+        if (cached) {
+            return cached;
+        }
+        const parsed = this.parserService.getEntities(content, filePath);
+        if (this.parsedEntitiesCache.size >= HistoryService.ENTITY_CACHE_MAX_SIZE) {
+            const oldestKey = this.parsedEntitiesCache.keys().next().value;
+            if (oldestKey !== undefined) {
+                this.parsedEntitiesCache.delete(oldestKey);
+            }
+        }
+        this.parsedEntitiesCache.set(key, parsed);
+        return parsed;
+    }
 
     private _deltaPath(trackId: string, episodeId: number): string {
         return path.join(this.episodesDir, trackId, `${episodeId}.json`);
     }
 
     private _readDelta(trackId: string, episodeId: number): IOperation[] | null {
+        const cacheKey = `${trackId}:${episodeId}`;
+        const cached = this.deltaCache.get(cacheKey);
+        if (cached !== undefined) {
+            return cached;
+        }
         const deltaPath = this._deltaPath(trackId, episodeId);
         try {
             if (!fs.existsSync(deltaPath)) { return null; }
-            return JSON.parse(fs.readFileSync(deltaPath, 'utf-8')) as IOperation[];
+            const parsed = JSON.parse(fs.readFileSync(deltaPath, 'utf-8')) as IOperation[];
+            this.deltaCache.set(cacheKey, parsed);
+            return parsed;
         } catch (e) {
             console.error(`[EvolutionManifest] Дельта не прочитана: ${trackId}/${episodeId}`, e);
             return null;
@@ -2173,11 +2216,13 @@ export class HistoryService {
         }));
 
         this.manifestCache = episodes;
-        this.replayCache.clear();
+        this.deltaCache.clear();
+        this.replayKeyframes.clear();
+        this.lastEpisodeCache.clear();
         return { episodes, mapNodes: nodes.sort((a, b) => a.timestamp - b.timestamp) };
     }
 
-    /** Файлы одного эпизода с текстом и разбором. Состояние трека проигрывается с кешем. */
+    /** Файлы одного эпизода с текстом и разбором. Состояние трека проигрывается с опорными снапшотами (keyframes). */
     public async getEpisodeFiles(index: number, onlyChanges: boolean = true): Promise<IEpisodeFile[]> {
         const manifest = this.manifestCache;
         const ep = manifest?.[index];
@@ -2191,31 +2236,73 @@ export class HistoryService {
         const fileLastModifiedMap = new Map<string, number>();
         tracks.forEach(track => track.files.forEach(f => fileLastModifiedMap.set(f.path, f.lastCommitTimestamp)));
 
-        let cache = this.replayCache.get(ep.trackId);
-        // назад или на тот же эпизод — состояние проигрывается заново от основания трека
-        if (!cache || cache.ordinal >= ordinal) {
+        // Повторный запрос того же эпизода (например, переключение «только изменения» ↔ «все файлы»)
+        const lastCached = this.lastEpisodeCache.get(ep.trackId);
+        if (lastCached && lastCached.ordinal === ordinal) {
+            return this.processEpisodeFilesForTrack(
+                ep.trackId, lastCached.stateBefore, lastCached.stateAfter, lastCached.ops, ep.endTime, fileLastModifiedMap, undefined, undefined, onlyChanges
+            );
+        }
+
+        let keyframes = this.replayKeyframes.get(ep.trackId);
+        if (!keyframes) {
             const track = tracks.find(t => t.id === ep.trackId);
             const base = track && track.parentId
                 ? await this.reconstructTrackStateAtTime(track.parentId, track.createdAt)
                 : new Map<string, string>();
-            cache = { ordinal: -1, state: base, entities: new Map<string, ICodeEntity[]>() };
-            this.replayCache.set(ep.trackId, cache);
+            keyframes = [{ ordinal: -1, state: base }];
+            this.replayKeyframes.set(ep.trackId, keyframes);
         }
 
-        let stateBefore: Map<string, string> = cache.state;
+        // Выбираем ближайший keyframe строго до целевого эпизода (или последний кэшированный, если он ближе)
+        let startOrdinal = keyframes[0].ordinal;
+        let startState = keyframes[0].state;
+        for (const kf of keyframes) {
+            if (kf.ordinal < ordinal && kf.ordinal > startOrdinal) {
+                startOrdinal = kf.ordinal;
+                startState = kf.state;
+            }
+        }
+        if (lastCached && lastCached.ordinal < ordinal && lastCached.ordinal > startOrdinal) {
+            startOrdinal = lastCached.ordinal;
+            startState = lastCached.stateAfter;
+        }
+
+        const workingState = new Map(startState);
+        let stateBefore: Map<string, string> = workingState;
+        let stateAfter: Map<string, string> = workingState;
         let ops: IOperation[] = [];
-        for (let k = cache.ordinal + 1; k <= ordinal; k++) {
+
+        const saveKeyframeIfMissing = (ord: number, st: Map<string, string>) => {
+            if (!keyframes!.some(kf => kf.ordinal === ord)) {
+                keyframes!.push({ ordinal: ord, state: new Map(st) });
+            }
+        };
+
+        for (let k = startOrdinal + 1; k <= ordinal; k++) {
             const item = trackEpisodes[k];
             const delta = this._readDelta(item.trackId, item.sourceEpisodeId) || [];
-            if (k === ordinal) { stateBefore = cache.state; ops = delta; }
-            cache.state = this._applyDeltaOperations(cache.state, delta);
-            cache.ordinal = k;
+            if (k === ordinal) {
+                stateBefore = workingState;
+                ops = delta;
+                stateAfter = this._applyDeltaOperations(stateBefore, delta, false);
+                if (k % HistoryService.REPLAY_KEYFRAME_INTERVAL === 0) {
+                    saveKeyframeIfMissing(k, stateAfter);
+                }
+            } else {
+                this._applyDeltaOperations(workingState, delta, true);
+                if (k % HistoryService.REPLAY_KEYFRAME_INTERVAL === 0) {
+                    saveKeyframeIfMissing(k, workingState);
+                }
+            }
             // передышка: проигрывание длинного трека не должно держать поток расширения
-            if (k % 8 === 0) { await new Promise(resolve => setImmediate(resolve)); }
+            if ((k - startOrdinal) % 10 === 0) { await new Promise(resolve => setImmediate(resolve)); }
         }
 
+        this.lastEpisodeCache.set(ep.trackId, { ordinal, stateBefore, stateAfter, ops });
+
         return this.processEpisodeFilesForTrack(
-            ep.trackId, stateBefore, cache.state, ops, ep.endTime, fileLastModifiedMap, cache.entities, undefined, onlyChanges
+            ep.trackId, stateBefore, stateAfter, ops, ep.endTime, fileLastModifiedMap, undefined, undefined, onlyChanges
         );
     }
 
