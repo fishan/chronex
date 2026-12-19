@@ -1508,8 +1508,14 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                     return;
                 }
 
-                const noteFilePath = path.join(workspaceRoot, '.chronicles', 'notes', `${noteItem.id}.md`);
-                const noteFileUri = vscode.Uri.file(noteFilePath);
+                const workshopNotePath = path.join(workspaceRoot, '.workshop', 'notes', `${noteItem.id}.md`);
+                const legacyNotePath = path.join(workspaceRoot, '.chronicles', 'notes', `${noteItem.id}.md`);
+                let noteFileUri = vscode.Uri.file(workshopNotePath);
+                try {
+                    await vscode.workspace.fs.stat(noteFileUri);
+                } catch {
+                    noteFileUri = vscode.Uri.file(legacyNotePath);
+                }
 
                 try {
                     await vscode.workspace.fs.stat(noteFileUri);

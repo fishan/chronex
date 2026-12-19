@@ -58,10 +58,23 @@ The standard File Explorer is dumb. It shows you the file system. **The Workshop
 * **🧹 Clean Up Files, Keep the Knowledge:** Since switching tracks reconstructs workspace files to that track's state, once a task is finished you can run **"Clear Workbench Files (Keep Notes)"** in one click — removing temporary file links from the workbench while preserving all architectural notes and checklists inside it.
 * **🎨 Independent Coloring:** Paint your collections (`Green`, `Blue`, `Purple`, `Orange`, `Red`, `Grey`) with optional color inheritance to nested items.
 * **📓 Sidebar & Editor Notebook:** A built-in Markdown & interactive Checklist (`- [ ]` / `- [x]`) notes editor right inside the Workshop sidebar — write ideas, code snippets, or task plans right beside your code without leaving your workspace, or open any note in the main editor via the context menu (stored locally in `.workshop`, never polluting Git).
+* **📝 Private Margin Notes on Any Code Line:** Hover the editor gutter and click **`+`** (or right-click any line → **Add Margin Note at Cursor**) to attach private Markdown notes directly to code lines. Stored locally in `.workshop/margin-notes.json` (never modifying source code or Git), they automatically track line shifts as you edit above, collapse to a clean gutter icon, and jump straight to the anchored line from the VS Code Comments panel.
 
 > **Native Integration:** Love the native VS Code explorer? Chronex can inject its Workshop and Chronicle views directly into it with one click.
 
-![Workshop Preview](media/screenshots/workshop.png)
+#### Workshop & Built-in Sidebar Notes
+Create a focused Workbench, attach project files without moving them on disk, write checklist notes right beside your code, and open any note full-screen in the main editor:
+
+<p align="center">
+  <img src="media/gifs/notes_and_workshop.gif" alt="Chronex Workshop & Sidebar Notes Editor" width="100%" />
+</p>
+
+#### Private Margin Notes (Zero Git Noise)
+Attach notes to exact lines via the gutter **`+`** or right-click menu, collapse them anytime, watch them shift automatically as you edit code above, and jump back from the Comments panel:
+
+<p align="center">
+  <img src="media/gifs/margin_notes.gif" alt="Chronex Private Margin Notes" width="100%" />
+</p>
 
 ---
 
@@ -72,10 +85,12 @@ We didn't just replace the standard file tree — we gave every folder and file 
 * **⇅ Independent Folder & File Sorting (`Toggle Folder Sort` / `Toggle File Sort`):** Every directory has its own independent sorting mode for **subfolders** and **files** — switch between **Alphabetical (By Name)** and **Activity (By Last Modified Time)** on a per-folder basis. Keep your active `/src` files sorted by recent activity at the very top while keeping `/docs` or `/configs` sorted alphabetically.
 * **🎨 Visual Color Zones & Inheritance (`Set Color`):** Highlight critical architectural folders (`Core`, `API`, `Experimental`, `Legacy`) in `Green`, `Blue`, `Purple`, `Orange`, `Red`, or `Grey`. Choose whether to color **only the folder itself** or **inherit the color across all nested subfolders and files**.
 * **⭐ Live Workshop Badges:** Files that belong to one or more Workshop Workbenches are automatically badged with `⭐` right in Pro Explorer, with a hover card listing every Workbench they belong to.
-* **🔗 Multi-Language Live Link Collector (`Collect Links`):** Right-click any source file and select **Collect Links**. Chronex resolves local dependencies across **JS/TS/JSX/TSX** (including `tsconfig.json` aliases and `index.*`), **Python**, **C/C++**, **CSS/SCSS/Less** (including partials), **Rust**, **Go** (`go.mod`), **PHP** (PSR-4), **Java/Kotlin/C#**, **HTML**, and **Markdown** — attaching a virtual dependency folder directly underneath the file.
+* **🔗 Multi-Language Live Link Collector (`Collect Links` / `Remove Links`):** Right-click any source file and select **Explorer: Collect Links**. Chronex resolves local dependencies across **JS/TS/JSX/TSX** (including `tsconfig.json` aliases and `index.*`), **Python**, **C/C++**, **CSS/SCSS/Less** (including partials), **Rust**, **Go** (`go.mod`), **PHP** (PSR-4), **Java/Kotlin/C#**, **HTML**, and **Markdown** — attaching a virtual dependency folder directly underneath the file. Clean it up anytime with **Explorer: Remove Links** without touching your original files.
 * **📁 Dynamic Root Switching & Fast Scoped Search:** Temporarily re-root the Explorer into any deep sub-package (`Change Root Folder`) to eliminate visual noise, or filter the tree in real time with `Find in Chronicle Explorer`.
 
-![Pro Explorer Preview](media/screenshots/explorer.png)
+<p align="center">
+  <img src="media/gifs/pro_explorer_links.gif" alt="Chronex Pro Explorer — Collect and Remove Links" width="100%" />
+</p>
 
 ---
 
@@ -93,8 +108,11 @@ This is not a flat Git log. It is a living **Architectural Canvas of Your Projec
 * **Hierarchical Display Modes with Inheritance:** Configure how code is rendered globally, per folder, per file, or per element type (signatures only, full code, or changed code only), complete with visual checkmarks (`✓`) in every menu.
 * **Cross-Track Element Version Collector:** Right-click any function or class on the canvas to collect and compare **all historical versions of that single element** across every track in the project.
 * **Collapsible & Resizable Episode Details:** Click the episode details header in the navigator sidebar to collapse it downward into a compact status bar, keeping the metro-style branch map completely unobstructed even when an episode touches dozens of files. Drag the top edge of the details container to dynamically resize its height with persistent memory.
+* **Smooth `Ctrl + Wheel` Diff Scrolling:** Hold `Ctrl` while scrolling over any expanded diff card on the canvas to read long code changes effortlessly without zooming the canvas.
 
-![Evolution Map Preview](media/screenshots/evolution_map.png)
+<p align="center">
+  <img src="media/gifs/ai_mode_evolution_map.gif" alt="Chronex AI Mode and Evolution Map" width="100%" />
+</p>
 
 ---
 
@@ -104,8 +122,6 @@ A bird's-eye interactive network graph of your entire repository's branching evo
 * **★ Mainstream Lineage Path:** Clearly highlights the accepted **Mainstream** path (`main → ...`) from the root track to the current Mainstream tip, both on the graph nodes and in the interactive header bar.
 * **Direct Graph Context Menu:** Right-click any track or file node directly on the graph to switch tracks, open a track's timeline, clone/rename/archive a branch, or compare a historical file against your current workspace.
 
-![Structure of History Preview](media/screenshots/structure_of_history.png)
-
 ---
 
 ### 3. ⏱️ Track History (Track Timeline)
@@ -113,17 +129,17 @@ Dive inside any single Track to inspect its chronological rhythm and activity se
 * **Activity Heat-Bars & Idle Gap Compression:** Automatically compresses long idle breaks (e.g. overnight or weekend gaps) so active coding sessions sit side-by-side on an interactive 2D timeline.
 * **Interactive Time Ruler:** Drag the vertical time cursor to any moment in the track's life, inspect the exact state of files at the start or end of an activity block, or **branch a brand-new Track from any exact timestamp**.
 
-![Track History Preview](media/screenshots/track_history.png)
-
 ---
 
 ### 4. 📜 File History (File History & Diff Time-Machine)
 A dedicated Monaco-powered time machine for any individual file (in the current track or across its entire lineage).
-* **Commit & Change Stepping:** Step backward and forward through every micro-save and checkpoint, jumping directly from diff hunk to diff hunk, with one-click **Expand Diff to Full Height** right in the diff header.
+* **Commit & Change Stepping:** Step backward and forward through every micro-save and checkpoint with colored Monaco Diff highlights, and click the Diff header to cycle smoothly between **50% → 100% full screen → hidden → 50%**.
 * **Arbitrary Two-Point Comparison:** Select any historical version (`Select for Compare`) and compare it side-by-side against any other commit or checkpoint on the timeline.
 * **Custom Syntax Highlighting & Instant Restore:** Includes custom syntax palettes (`Chronex`, `Monokai`, `VS Dark`, `VS Light`), one-click file export (`Save As`), and instant **Create Track from This Version**.
 
-![File History Preview](media/screenshots/file_history.png)
+<p align="center">
+  <img src="media/gifs/time_machine_diff.gif" alt="Chronex File History and 3-Mode Monaco Diff" width="100%" />
+</p>
 
 ---
 
@@ -133,7 +149,9 @@ A dedicated Monaco-powered time machine for any individual file (in the current 
 * **📌 Quick Access (Root Shortcuts):** Deeply nested experimental tracks can be pinned directly to the root of the explorer as shortcuts (`Pin to Quick Access`). They mirror the underlying track with full subfolders (`Files`, `Checkpoints`), custom display aliases, and rich lineage tooltips without messy physical branch merges.
 * **🧰 Workshop Track Links:** Attach direct shortcuts to specific tracks into your Workshop workbenches for seamless cross-branch navigation while organizing research and tasks.
 
-![Chronicle Explorer View](media/screenshots/timeline.png)
+<p align="center">
+  <img src="media/gifs/tracks_and_checkpoints.gif" alt="Chronex Tracks and Checkpoints" width="100%" />
+</p>
 
 ---
 
@@ -336,10 +354,10 @@ For full details, credits, and license texts, please refer to [THIRD_PARTY_NOTIC
 
 ## 🔧 Getting Started
 
-1.  Install **Chronex** from the VS Code Marketplace.
-2.  Click the **Chronex** icon in the Activity Bar.
-3.  **Start tracking.** Chronex will start watching and recording the history of changes.
-4.  **Just write code.** Chronex will catch you if you fall.
+1. Install **Chronex** from the VS Code Marketplace.
+2. Click the **Chronex** icon in the Activity Bar.
+3. Click **Start Chronicle Tracking** (`▶`) in the **Chronicle** panel. On the very first launch in a workspace, Chronex runs a quick **Initialization Wizard** where you choose where to store `.chronicles` (inside the project or in an external folder) and confirm exclusion rules.
+4. **Just write code.** Chronex records compact deltas in the background and catches you if you fall.
 
 ---
 

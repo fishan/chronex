@@ -130,7 +130,7 @@
   "chronex.walkthrough.step1.desc": "Локальная Машина Времени на базе cdiff — непрерывные микро-дельты без потери данных",
   "chronex.walkthrough.step2.desc": "Изолированные треки, чекпоинты, Мастерская с заметками на полях и Pro Explorer",
   "chronex.walkthrough.step3.desc": "Наглядная Карта Эволюции и История файла с полноэкранным Monaco Diff",
-  "chronex.walkthrough.step4.desc": "Автоматический AI Mode и 31 MCP-инструмент для ИИ-агентов",
+  "chronex.walkthrough.step4.desc": "Автоматический AI Mode и 34 MCP-инструмента для ИИ-агентов",
   "chronex.walkthrough.step1.markdown": "media/walkthrough/step1_tracking.ru.md",
   "chronex.walkthrough.step2.markdown": "media/walkthrough/step2_tracks.ru.md",
   "chronex.walkthrough.step3.markdown": "media/walkthrough/step3_evolution.ru.md",

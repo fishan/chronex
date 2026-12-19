@@ -1,9 +1,12 @@
-### 🧪 Tracks, Workshop & Pro Explorer
+### 🧪 Tracks, Checkpoints & Margin Notes
 
-Branch ideas fearlessly and organize your workspace around how you think — or use any module independently alongside the standard VS Code Explorer.
+Branch ideas fearlessly and attach private notes right onto code lines without polluting Git.
 
-* **Parallel Tracks & Checkpoints**: Spin up isolated idea sandboxes (`Tracks`), pin milestones (`Checkpoints`), and switch realities in one click.
-* **The Workshop & Built-in Notes**: Group files by task in Workbenches and write Markdown notes & interactive checklists right in the sidebar (or open them in the main editor via context menu) without polluting your source files or Git.
-* **Pro Explorer**: Per-folder sorting (by name or activity), visual color zones with inheritance, and multi-language **Collect Links** (JS/TS, Python, C/C++, SCSS, Rust, Go, PHP, Java/C#, HTML, Markdown).
+* **Parallel Tracks & Checkpoints**: Spin up isolated idea sandboxes (`Tracks`), pin milestones (`Checkpoints`), and switch back to `main` in one click.
+* **Private Margin Notes**: Hover the editor gutter and click **`+`** (or right-click → **Add Margin Note at Cursor**). Notes live in `.workshop/margin-notes.json`, automatically shift as you edit code above, collapse cleanly, and reopen from the Comments panel.
+
+![Tracks and Checkpoints](../gifs/tracks_and_checkpoints.gif)
+
+![Private Margin Notes](../gifs/margin_notes.gif)
 
 [Create Track](command:chronex.chronicle.createTrack)
