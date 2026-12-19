@@ -40,3 +40,4 @@ scratch*
 # local backups made before edits
 .backup_*/**
 examples/**
+site/**

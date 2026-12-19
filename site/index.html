@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chronex (Chron Explorer) — The Code Time Machine for VS Code</title>
+  <meta name="description" content="Local Time Machine for VS Code powered by cdiff & myers-core-diff. Zero data loss, isolated Tracks, AI Mode + 31 MCP tools, Margin Notes, and Pro Explorer." />
+  <meta property="og:title" content="Chronex — The Code Time Machine for VS Code" />
+  <meta property="og:description" content="100% local time machine powered by cdiff, AI-agent safety net (AI Mode + MCP), Workshop Margin Notes, and multi-language Pro Explorer." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://chronexplorer.dev/" />
+  <meta property="og:image" content="https://chronexplorer.dev/assets/promo_banner.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="icon" type="image/png" href="assets/chronex_logo.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <img src="assets/chronex_logo.png" alt="Chronex logo" />
+        <span>Chronex</span>
+        <span class="brand-sub">chronexplorer.dev</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#time-machine" data-i18n="navTimeMachine">Time Machine</a>
+        <a href="#ai-agents" data-i18n="navAi">AI &amp; MCP</a>
+        <a href="#workshop" data-i18n="navWorkshop">Workshop &amp; Explorer</a>
+        <a href="#pricing" data-i18n="navPricing">Pricing</a>
+        <a href="https://github.com/fishan/chronex" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="lang-switch" aria-label="Language">
+        <button id="lang-en" type="button" class="active">EN</button>
+        <button id="lang-ru" type="button">RU</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero" style="border-top: none;">
+      <div class="container">
+        <div class="pill-row">
+          <span class="pill green" data-i18n="pillLocal">100% Local · Zero Telemetry</span>
+          <span class="pill violet">Powered by @fishan/cdiff &amp; myers-core-diff</span>
+          <span class="pill cyan" data-i18n="pillGit">Never touches your .git</span>
+        </div>
+
+        <h1><span class="gradient-text" data-i18n="heroTitle">The Code Time Machine for VS Code</span></h1>
+        <p class="hero-lead" data-i18n="heroLead">
+          Travel back to any micro-save, branch ideas in instant Tracks, isolate AI agent experiments automatically, and attach Margin Notes without polluting your code or Git.
+        </p>
+
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/fishan/chronex/releases" target="_blank" rel="noopener" data-i18n="ctaInstall">
+            Download for VS Code
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/fishan/chronex" target="_blank" rel="noopener" data-i18n="ctaGithub">
+            Inspect Source on GitHub
+          </a>
+          <a class="btn btn-secondary" href="#pricing" data-i18n="ctaPricing">
+            Commercial License
+          </a>
+        </div>
+
+        <div class="hero-banner">
+          <img src="assets/promo_banner.jpg" alt="Chronex — The Code Time Machine powered by cdiff" />
+        </div>
+      </div>
+    </section>
+
+    <section id="time-machine">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow" data-i18n="tmEyebrow">Core Engine</span>
+          <h2 data-i18n="tmTitle">Ultra-Compact Deltas. Native Instant Rollback.</h2>
+          <p data-i18n="tmDesc">
+            Built on custom-engineered @fishan/cdiff and @fishan/myers-core-diff — producing industry-leading tiny patches with native reverse rollback that runs locally in milliseconds.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <div class="card card-accent-green">
+            <h3 data-i18n="card1Title">⏳ Zero Data Loss History</h3>
+            <p data-i18n="card1Desc">Every edit is stored locally in .chronicles. Step through any file's timeline with full-color Monaco Diff and 3-state cyclic sizing (hidden → 50% → 100%).</p>
+          </div>
+          <div class="card card-accent-cyan">
+            <h3 data-i18n="card2Title">🧪 Instant Tracks &amp; Checkpoints</h3>
+            <p data-i18n="card2Desc">Create isolated idea sandboxes without Git branch clutter or stash conflicts. Pin Checkpoints and switch entire workspace realities in one click.</p>
+          </div>
+          <div class="card card-accent-violet">
+            <h3 data-i18n="card3Title">🗺️ Visual Evolution Map</h3>
+            <p data-i18n="card3Desc">Watch files and functions evolve episode by episode on an interactive canvas. Scroll inside diffs with Ctrl + Wheel and collect all historical versions of any function.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="ai-agents">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow" data-i18n="aiEyebrow">AI-Ready Safety Net</span>
+          <h2 data-i18n="aiTitle">AI Mode &amp; Built-in MCP Server (31 Tools)</h2>
+          <p data-i18n="aiDesc">
+            Let Claude Code, Gemini Antigravity, Cursor, Roo-Code, or Cline refactor boldly — Chronex catches every edit automatically and rolls back regressions in one click.
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <h3 data-i18n="aiModeTitle">🤖 AI Mode: Automatic Disk Watcher</h3>
+            <p data-i18n="aiModeDesc">Toggle the robot icon in the Chronicle toolbar. Edits written by agents on disk are batched into commits marked source: "ai" with zero "modified outside of VS Code" dialogs — while your own typing stays untouched.</p>
+            <ul class="feature-list">
+              <li><span class="dot"></span><span data-i18n="aiBullet1"><strong>Isolated AI Tracks:</strong> Agents branch experiments without touching your Git history.</span></li>
+              <li><span class="dot cyan"></span><span data-i18n="aiBullet2"><strong>Token-Saving AST Search:</strong> Query functions, callers, and cross-track diffs without reading whole files.</span></li>
+              <li><span class="dot violet"></span><span data-i18n="aiBullet3"><strong>Shared Workshop Notes:</strong> Agents create and update live Markdown notes and checklists for you.</span></li>
+            </ul>
+          </div>
+
+          <div class="code-box">
+            <div class="code-box-head">
+              <span>mcp.json · One-Click Setup</span>
+              <button class="copy-btn" id="copy-mcp-btn" type="button" data-i18n="copyBtn">Copy</button>
+            </div>
+            <pre id="mcp-snippet">{
+  "mcpServers": {
+    "chronex": {
+      "command": "node",
+      "args": [
+        "&lt;path-to-chronex&gt;/out/mcp/server.js",
+        "--workspace",
+        "${workspaceFolder}"
+      ]
+    }
+  }
+}</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="workshop">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow" data-i18n="wsEyebrow">Modular Workspace</span>
+          <h2 data-i18n="wsTitle">The Workshop, Margin Notes &amp; Pro Explorer</h2>
+          <p data-i18n="wsDesc">
+            Deeply connected to the Time Machine — yet every module can be used independently alongside the standard VS Code Explorer.
+          </p>
+        </div>
+
+        <div class="showcase">
+          <div>
+            <h3 style="margin-top:0; font-size:22px;" data-i18n="wsSubTitle">Keep Your Thoughts Next to Code — Not Inside Git</h3>
+            <ul class="feature-list">
+              <li><span class="dot amber"></span><span data-i18n="wsBullet1"><strong>Margin Notes:</strong> Leave notes right beside your code without cluttering source files or pull requests.</span></li>
+              <li><span class="dot green"></span><span data-i18n="wsBullet2"><strong>Contextual Workbenches:</strong> Group files by feature or task across folders, with built-in Markdown notes and live checklists.</span></li>
+              <li><span class="dot cyan"></span><span data-i18n="wsBullet3"><strong>Pro Explorer Sorting &amp; Colors:</strong> Independent folder/file sorting (by name or activity) and color zones with inheritance.</span></li>
+              <li><span class="dot violet"></span><span data-i18n="wsBullet4"><strong>Multi-Language Collect Links:</strong> Resolve local imports under any file for JS/TS (with tsconfig aliases), Python, C/C++, SCSS, Rust, Go, PHP, Java/Kotlin/C#, HTML, and Markdown.</span></li>
+            </ul>
+          </div>
+          <div class="showcase-media">
+            <img src="assets/workshop.png" alt="Chronex Workshop and Pro Explorer" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="beyond">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow" data-i18n="beyondEyebrow">Built for Creative &amp; Technical Work</span>
+          <h2 data-i18n="beyondTitle">Not Just for Coding</h2>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <h3 data-i18n="use1Title">🎓 Education &amp; Replay</h3>
+            <p data-i18n="use1Desc">Export and share entire tracks or episodes in kilobytes. Teachers and mentors can replay how a solution evolved step by step.</p>
+          </div>
+          <div class="card">
+            <h3 data-i18n="use2Title">🔬 Scientific Experiments</h3>
+            <p data-i18n="use2Desc">Branch hypotheses, compare script and parameter iterations side by side, and roll back cleanly to any checkpoint.</p>
+          </div>
+          <div class="card">
+            <h3 data-i18n="use3Title">📚 Writing &amp; Books</h3>
+            <p data-i18n="use3Desc">Draft chapters nonlinearly, test alternative plotlines in separate tracks, and keep Margin Notes without ever losing a paragraph.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="pricing">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow" data-i18n="pricingEyebrow">Transparent Licensing</span>
+          <h2 data-i18n="pricingTitle">Free for Personal Use. Fair for Teams.</h2>
+          <p data-i18n="pricingDesc">
+            Chronex is Source Available: inspect the full codebase for security and transparency.
+          </p>
+        </div>
+
+        <div class="pricing-grid">
+          <div class="price-card">
+            <div>
+              <span class="pill green" data-i18n="tierPersonalBadge">Personal &amp; Education</span>
+              <div class="price-tag">$0</div>
+              <div class="price-sub" data-i18n="tierPersonalSub">Free forever for individuals &amp; learning</div>
+              <ul class="feature-list">
+                <li><span class="dot"></span><span data-i18n="p1">Personal projects, hobbies &amp; research</span></li>
+                <li><span class="dot"></span><span data-i18n="p2">Non-commercial Open Source projects</span></li>
+                <li><span class="dot"></span><span data-i18n="p3">Students &amp; teachers in academic settings</span></li>
+                <li><span class="dot"></span><span data-i18n="p4">Full local Time Machine, AI Mode &amp; MCP</span></li>
+              </ul>
+            </div>
+            <div style="margin-top:24px;">
+              <a class="btn btn-secondary" style="width:100%;" href="https://github.com/fishan/chronex" target="_blank" rel="noopener" data-i18n="tierPersonalBtn">Get Started Free</a>
+            </div>
+          </div>
+
+          <div class="price-card featured">
+            <div>
+              <span class="pill cyan" data-i18n="tierCommBadge">Commercial &amp; Teams</span>
+              <div class="price-tag" data-i18n="tierCommPrice">Per-Seat</div>
+              <div class="price-sub" data-i18n="tierCommSub">For companies, agencies &amp; paid freelance work</div>
+              <ul class="feature-list">
+                <li><span class="dot cyan"></span><span data-i18n="c1">Commercial use in organizations &amp; client projects</span></li>
+                <li><span class="dot cyan"></span><span data-i18n="c2">Official EU / global B2B invoicing (Stripe)</span></li>
+                <li><span class="dot cyan"></span><span data-i18n="c3">Volume discounts for engineering teams</span></li>
+                <li><span class="dot cyan"></span><span data-i18n="c4">100% local — zero telemetry or cloud lock-in</span></li>
+              </ul>
+            </div>
+            <div style="margin-top:24px;">
+              <a class="btn btn-primary" style="width:100%;" href="mailto:chronexplorer@gmail.com?subject=Chronex%20Commercial%20License" data-i18n="tierCommBtn">Request Commercial License</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>© 2025–present Aleks Fishan · Chronex (Chron Explorer)</div>
+      <div class="footer-links">
+        <a href="https://github.com/fishan/chronex" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/fishan/chronex/blob/main/LICENSE.md" target="_blank" rel="noopener" data-i18n="footLicense">License</a>
+        <a href="https://github.com/fishan/chronex/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="mailto:chronexplorer@gmail.com">chronexplorer@gmail.com</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const DICT = {
+      en: {
+        navTimeMachine: "Time Machine",
+        navAi: "AI & MCP",
+        navWorkshop: "Workshop & Explorer",
+        navPricing: "Pricing",
+        pillLocal: "100% Local · Zero Telemetry",
+        pillGit: "Never touches your .git",
+        heroTitle: "The Code Time Machine for VS Code",
+        heroLead: "Travel back to any micro-save, branch ideas in instant Tracks, isolate AI agent experiments automatically, and attach Margin Notes without polluting your code or Git.",
+        ctaInstall: "Download for VS Code",
+        ctaGithub: "Inspect Source on GitHub",
+        ctaPricing: "Commercial License",
+        tmEyebrow: "Core Engine",
+        tmTitle: "Ultra-Compact Deltas. Native Instant Rollback.",
+        tmDesc: "Built on custom-engineered @fishan/cdiff and @fishan/myers-core-diff — producing industry-leading tiny patches with native reverse rollback that runs locally in milliseconds.",
+        card1Title: "⏳ Zero Data Loss History",
+        card1Desc: "Every edit is stored locally in .chronicles. Step through any file's timeline with full-color Monaco Diff and 3-state cyclic sizing (hidden → 50% → 100%).",
+        card2Title: "🧪 Instant Tracks & Checkpoints",
+        card2Desc: "Create isolated idea sandboxes without Git branch clutter or stash conflicts. Pin Checkpoints and switch entire workspace realities in one click.",
+        card3Title: "🗺️ Visual Evolution Map",
+        card3Desc: "Watch files and functions evolve episode by episode on an interactive canvas. Scroll inside diffs with Ctrl + Wheel and collect all historical versions of any function.",
+        aiEyebrow: "AI-Ready Safety Net",
+        aiTitle: "AI Mode & Built-in MCP Server (31 Tools)",
+        aiDesc: "Let Claude Code, Gemini Antigravity, Cursor, Roo-Code, or Cline refactor boldly — Chronex catches every edit automatically and rolls back regressions in one click.",
+        aiModeTitle: "🤖 AI Mode: Automatic Disk Watcher",
+        aiModeDesc: "Toggle the robot icon in the Chronicle toolbar. Edits written by agents on disk are batched into commits marked source: \"ai\" with zero \"modified outside of VS Code\" dialogs — while your own typing stays untouched.",
+        aiBullet1: "<strong>Isolated AI Tracks:</strong> Agents branch experiments without touching your Git history.",
+        aiBullet2: "<strong>Token-Saving AST Search:</strong> Query functions, callers, and cross-track diffs without reading whole files.",
+        aiBullet3: "<strong>Shared Workshop Notes:</strong> Agents create and update live Markdown notes and checklists for you.",
+        copyBtn: "Copy",
+        copiedBtn: "Copied!",
+        wsEyebrow: "Modular Workspace",
+        wsTitle: "The Workshop, Margin Notes & Pro Explorer",
+        wsDesc: "Deeply connected to the Time Machine — yet every module can be used independently alongside the standard VS Code Explorer.",
+        wsSubTitle: "Keep Your Thoughts Next to Code — Not Inside Git",
+        wsBullet1: "<strong>Margin Notes:</strong> Leave notes right beside your code without cluttering source files or pull requests.",
+        wsBullet2: "<strong>Contextual Workbenches:</strong> Group files by feature or task across folders, with built-in Markdown notes and live checklists.",
+        wsBullet3: "<strong>Pro Explorer Sorting & Colors:</strong> Independent folder/file sorting (by name or activity) and color zones with inheritance.",
+        wsBullet4: "<strong>Multi-Language Collect Links:</strong> Resolve local imports under any file for JS/TS (with tsconfig aliases), Python, C/C++, SCSS, Rust, Go, PHP, Java/Kotlin/C#, HTML, and Markdown.",
+        beyondEyebrow: "Built for Creative & Technical Work",
+        beyondTitle: "Not Just for Coding",
+        use1Title: "🎓 Education & Replay",
+        use1Desc: "Export and share entire tracks or episodes in kilobytes. Teachers and mentors can replay how a solution evolved step by step.",
+        use2Title: "🔬 Scientific Experiments",
+        use2Desc: "Branch hypotheses, compare script and parameter iterations side by side, and roll back cleanly to any checkpoint.",
+        use3Title: "📚 Writing & Books",
+        use3Desc: "Draft chapters nonlinearly, test alternative plotlines in separate tracks, and keep Margin Notes without ever losing a paragraph.",
+        pricingEyebrow: "Transparent Licensing",
+        pricingTitle: "Free for Personal Use. Fair for Teams.",
+        pricingDesc: "Chronex is Source Available: inspect the full codebase for security and transparency.",
+        tierPersonalBadge: "Personal & Education",
+        tierPersonalSub: "Free forever for individuals & learning",
+        p1: "Personal projects, hobbies & research",
+        p2: "Non-commercial Open Source projects",
+        p3: "Students & teachers in academic settings",
+        p4: "Full local Time Machine, AI Mode & MCP",
+        tierPersonalBtn: "Get Started Free",
+        tierCommBadge: "Commercial & Teams",
+        tierCommPrice: "Per-Seat",
+        tierCommSub: "For companies, agencies & paid freelance work",
+        c1: "Commercial use in organizations & client projects",
+        c2: "Official EU / global B2B invoicing (Stripe)",
+        c3: "Volume discounts for engineering teams",
+        c4: "100% local — zero telemetry or cloud lock-in",
+        tierCommBtn: "Request Commercial License",
+        footLicense: "License"
+      },
+      ru: {
+        navTimeMachine: "Машина времени",
+        navAi: "ИИ и MCP",
+        navWorkshop: "Мастерская и Проводник",
+        navPricing: "Лицензии",
+        pillLocal: "100% локально · Без телеметрии",
+        pillGit: "Не затрагивает ваш .git",
+        heroTitle: "Машина Времени для кода в VS Code",
+        heroLead: "Возвращайтесь к любому микро-изменению, ветвите идеи в мгновенных Треках, страхуйте правки ИИ-агентов в AI Mode и оставляйте заметки на полях, не засоряя код и Git.",
+        ctaInstall: "Скачать для VS Code",
+        ctaGithub: "Исходный код на GitHub",
+        ctaPricing: "Коммерческая лицензия",
+        tmEyebrow: "Ядро системы",
+        tmTitle: "Сверхкомпактные дельты. Мгновенный нативный откат.",
+        tmDesc: "Работает на собственных движках @fishan/cdiff и @fishan/myers-core-diff — рекордная компактность патчей и сверхбыстрый нативный откат полностью локально за миллисекунды.",
+        card1Title: "⏳ История без потерь",
+        card1Desc: "Каждая правка сохраняется локально в .chronicles. Листайте историю любого файла с цветным Monaco Diff и 3 режимами высоты (скрыто → 50% → 100%).",
+        card2Title: "🧪 Треки и Чекпоинты",
+        card2Desc: "Создавайте изолированные песочницы идей без мусора в Git и конфликтов stash. Фиксируйте чекпоинты и переключайте состояние всего проекта в один клик.",
+        card3Title: "🗺️ Карта Эволюции",
+        card3Desc: "Наблюдайте, как файлы и функции развиваются эпизод за эпизодом на интерактивном холсте. Прокручивайте diff через Ctrl + колесо и собирайте все версии любой функции.",
+        aiEyebrow: "Страховка для ИИ-разработки",
+        aiTitle: "AI Mode и встроенный MCP-сервер (31 инструмент)",
+        aiDesc: "Позвольте Claude Code, Gemini Antigravity, Cursor, Roo-Code или Cline смело рефакторить — Chronex фиксирует все правки автоматически и откатывает ошибки одним кликом.",
+        aiModeTitle: "🤖 AI Mode: автоотслеживание диска",
+        aiModeDesc: "Включите кнопку робота на панели Хроники. Правки агентов на диске автоматически собираются в коммиты source: \"ai\" без диалогов «файл изменён вне VS Code», не мешая вашей обычной работе в редакторе.",
+        aiBullet1: "<strong>Изолированные ИИ-треки:</strong> агенты проверяют гипотезы в песочницах, не трогая Git.",
+        aiBullet2: "<strong>Экономия токенов (AST-поиск):</strong> поиск функций, вызовов и сравнение между треками без чтения целых файлов.",
+        aiBullet3: "<strong>Общие заметки в Мастерской:</strong> агенты ведут для вас Markdown-заметки и интерактивные чек-листы.",
+        copyBtn: "Копировать",
+        copiedBtn: "Скопировано!",
+        wsEyebrow: "Модульная архитектура",
+        wsTitle: "Мастерская, Заметки на полях и Pro Explorer",
+        wsDesc: "Тесно связаны с Машиной Времени — при этом любую часть можно использовать отдельно вместе со стандартным проводником VS Code.",
+        wsSubTitle: "Держите мысли рядом с кодом — а не внутри Git",
+        wsBullet1: "<strong>Заметки на полях:</strong> оставляйте пометки прямо рядом с кодом, не засоряя сами исходники и Pull Request.",
+        wsBullet2: "<strong>Контекстные верстаки:</strong> объединяйте файлы по задачам из любых папок, добавляйте заметки и живые чек-листы.",
+        wsBullet3: "<strong>Pro Explorer:</strong> независимая сортировка папок и файлов (по имени или активности) и цветовые зоны с наследованием.",
+        wsBullet4: "<strong>Многоязычный Collect Links:</strong> сбор локальных зависимостей под файлом для JS/TS (с алиасами tsconfig), Python, C/C++, SCSS, Rust, Go, PHP, Java/Kotlin/C#, HTML и Markdown.",
+        beyondEyebrow: "Для творческих и инженерных задач",
+        beyondTitle: "Не только для программирования",
+        use1Title: "🎓 Обучение и Replay",
+        use1Desc: "Экспортируйте треки и эпизоды размером в килобайты. Преподаватели и менторы могут шаг за шагом воспроизвести ход мысли.",
+        use2Title: "🔬 Научные эксперименты",
+        use2Desc: "Ветвите гипотезы, сравнивайте итерации скриптов и параметров, откатывайтесь к любому чекпоинту без усилий.",
+        use3Title: "📚 Написание книг и текстов",
+        use3Desc: "Пишите главы нелинейно, пробуйте альтернативные сюжетные линии в отдельных треках и ведите заметки на полях.",
+        pricingEyebrow: "Прозрачное лицензирование",
+        pricingTitle: "Бесплатно для себя. Честно для команд.",
+        pricingDesc: "Chronex — Source Available: открытый для аудита безопасности исходный код.",
+        tierPersonalBadge: "Личное и обучение",
+        tierPersonalSub: "Бесплатно навсегда для личных задач",
+        p1: "Личные проекты, хобби и исследования",
+        p2: "Некоммерческие Open Source проекты",
+        p3: "Студенты и преподаватели в учебных заведениях",
+        p4: "Полная локальная Машина Времени, AI Mode и MCP",
+        tierPersonalBtn: "Начать бесплатно",
+        tierCommBadge: "Коммерция и команды",
+        tierCommPrice: "Per-Seat",
+        tierCommSub: "Для компаний, студий и платного фриланса",
+        c1: "Коммерческое использование в компаниях и клиентских проектах",
+        c2: "Официальные B2B-инвойсы (ЕС и мир через Stripe)",
+        c3: "Скидки на объём для инженерных команд",
+        c4: "100% локально — без телеметрии и облачной привязки",
+        tierCommBtn: "Запросить коммерческую лицензию",
+        footLicense: "Лицензия"
+      }
+    };
+
+    const htmlKeys = new Set(["aiBullet1","aiBullet2","aiBullet3","wsBullet1","wsBullet2","wsBullet3","wsBullet4"]);
+    let currentLang = localStorage.getItem("chronex_site_lang") || ((navigator.language || "").toLowerCase().startsWith("ru") ? "ru" : "en");
+
+    function applyLang(lang) {
+      currentLang = lang;
+      localStorage.setItem("chronex_site_lang", lang);
+      document.documentElement.lang = lang;
+      document.getElementById("lang-en").classList.toggle("active", lang === "en");
+      document.getElementById("lang-ru").classList.toggle("active", lang === "ru");
+      const dict = DICT[lang] || DICT.en;
+      document.querySelectorAll("[data-i18n]").forEach(el => {
+        const key = el.getAttribute("data-i18n");
+        if (dict[key] !== undefined) {
+          if (htmlKeys.has(key)) el.innerHTML = dict[key];
+          else el.textContent = dict[key];
+        }
+      });
+    }
+
+    document.getElementById("lang-en").addEventListener("click", () => applyLang("en"));
+    document.getElementById("lang-ru").addEventListener("click", () => applyLang("ru"));
+
+    document.getElementById("copy-mcp-btn").addEventListener("click", async (e) => {
+      const text = document.getElementById("mcp-snippet").textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        e.target.textContent = (DICT[currentLang] || DICT.en).copiedBtn;
+        setTimeout(() => {
+          e.target.textContent = (DICT[currentLang] || DICT.en).copyBtn;
+        }, 1600);
+      } catch {}
+    });
+
+    applyLang(currentLang);
+  </script>
+</body>
+</html>

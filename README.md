@@ -8,6 +8,9 @@
 </p>
 
 <p align="center">
+  <a href="https://chronexplorer.dev" target="_blank">
+    <img src="https://img.shields.io/badge/website-chronexplorer.dev-007ACC.svg" alt="Website" />
+  </a>
   <img src="https://img.shields.io/badge/version-0.0.4-blue.svg" alt="Version" />
   <img src="https://img.shields.io/badge/100%25_Local-Zero_Telemetry-3fb950.svg" alt="100% Local" />
   <img src="https://img.shields.io/badge/engine-cdiff_%2B_myers--core--diff-8957e5.svg" alt="Powered by cdiff" />

@@ -1269,8 +1269,9 @@
     "bin": {
         "chronex-mcp": "./out/mcp/server.js"
     },
+    "homepage": "https://chronexplorer.dev",
     "repository": {
         "type": "git",
-        "url": "https://github.com/AleksFishan/chronex"
+        "url": "https://github.com/fishan/chronex"
     }
 }
