@@ -104,7 +104,8 @@ export function initializeExtension(context: vscode.ExtensionContext) {
             parserService,
             indexingService,
             workshopProvider,
-            notesEditorViewProvider
+            notesEditorViewProvider,
+            marginNotesService
         );
         mcpBridge.start();
         context.subscriptions.push({ dispose: () => mcpBridge.stop() });

@@ -241,6 +241,91 @@ export class MarginNotesService implements vscode.Disposable {
         }
     }
 
+    /** Programmatic API for MCP bridge: adds a margin note (1-based line) and renders it live if the file is open. */
+    public addNoteProgrammatic(params: { filePath: string; line: number; body: string; anchorText?: string }): StoredMarginNote & { lineNumber: number } {
+        const rawPath = (params.filePath || '').trim();
+        const body = (params.body || '').trim();
+        if (!rawPath) { throw new Error('filePath is required.'); }
+        if (!body) { throw new Error('body is required.'); }
+
+        const absPath = path.isAbsolute(rawPath) ? rawPath : path.join(this.workspaceRoot, rawPath);
+        const relPath = this.toRelativePath(absPath);
+        if (!relPath) {
+            throw new Error(`File path must be inside the workspace: ${rawPath}`);
+        }
+
+        const zeroBasedLine = Math.max(0, Math.floor((Number(params.line) || 1) - 1));
+        let anchorText = (params.anchorText || '').trim();
+
+        const openDoc = vscode.workspace.textDocuments.find(d => d.uri.scheme === 'file' && path.resolve(d.uri.fsPath) === path.resolve(absPath));
+        let finalLine = zeroBasedLine;
+        if (openDoc) {
+            finalLine = Math.min(zeroBasedLine, Math.max(0, openDoc.lineCount - 1));
+            if (!anchorText) {
+                anchorText = openDoc.lineAt(finalLine).text.trim();
+            }
+        } else if (!anchorText && fs.existsSync(absPath)) {
+            try {
+                const lines = fs.readFileSync(absPath, 'utf-8').split(/\r?\n/);
+                if (lines.length > 0) {
+                    finalLine = Math.min(zeroBasedLine, lines.length - 1);
+                    anchorText = (lines[finalLine] || '').trim();
+                }
+            } catch { /* ignore read error */ }
+        }
+
+        const now = Date.now();
+        const note: StoredMarginNote = {
+            id: `mn-${now}-${Math.random().toString(36).slice(2, 7)}`,
+            filePath: relPath,
+            line: finalLine,
+            anchorText,
+            body,
+            createdAt: now,
+            updatedAt: now
+        };
+
+        this.notes.push(note);
+        this.saveToDiskNow();
+
+        if (openDoc) {
+            const thread = this.controller.createCommentThread(
+                openDoc.uri,
+                new vscode.Range(finalLine, 0, finalLine, 0),
+                []
+            );
+            this.configureThread(thread, note);
+            thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+            this.threadsByNoteId.set(note.id, thread);
+        }
+
+        return { ...note, lineNumber: note.line + 1 };
+    }
+
+    public listNotesProgrammatic(filePath?: string): Array<StoredMarginNote & { lineNumber: number }> {
+        let filterRel: string | null = null;
+        if (filePath && filePath.trim()) {
+            const abs = path.isAbsolute(filePath) ? filePath : path.join(this.workspaceRoot, filePath);
+            filterRel = this.toRelativePath(abs) || normalizePath(filePath.trim());
+        }
+        return this.notes
+            .filter(n => !filterRel || n.filePath === filterRel)
+            .slice()
+            .sort((a, b) => a.filePath.localeCompare(b.filePath) || a.line - b.line)
+            .map(n => ({ ...n, lineNumber: n.line + 1 }));
+    }
+
+    public deleteNoteProgrammatic(noteId: string): { deleted: boolean; noteId: string } {
+        const id = (noteId || '').trim();
+        if (!id) { throw new Error('noteId is required.'); }
+        const exists = this.notes.some(n => n.id === id);
+        if (!exists) {
+            return { deleted: false, noteId: id };
+        }
+        this.deleteNoteById(id);
+        return { deleted: true, noteId: id };
+    }
+
     public async addNoteInteractive(targetUri?: vscode.Uri): Promise<void> {
         let editor = vscode.window.activeTextEditor;
         if (targetUri && (!editor || editor.document.uri.fsPath !== targetUri.fsPath)) {

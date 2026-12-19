@@ -436,6 +436,59 @@ const TOOLS: IMcpTool[] = [
         }
     },
     {
+        name: 'chronex_margin_note_add',
+        description: 'Attach a private Markdown margin note directly to a specific line of a workspace file (stored locally in .workshop/margin-notes.json without modifying source code or Git). Appears inline in the VS Code editor gutter and tracks line shifts automatically.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                filePath: {
+                    type: 'string',
+                    description: 'Workspace-relative path to the file (e.g. "src/app.ts").'
+                },
+                line: {
+                    type: 'number',
+                    description: '1-based line number in the file to anchor the margin note to.'
+                },
+                body: {
+                    type: 'string',
+                    description: 'Markdown text of the margin note.'
+                },
+                anchorText: {
+                    type: 'string',
+                    description: 'Optional text of the target line used to preserve anchoring if the file changes externally.'
+                }
+            },
+            required: ['filePath', 'line', 'body']
+        }
+    },
+    {
+        name: 'chronex_margin_note_list',
+        description: 'List Chronex Margin Notes attached to file lines in the workspace, optionally filtered by filePath.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                filePath: {
+                    type: 'string',
+                    description: 'Optional workspace-relative file path to list notes only for that file.'
+                }
+            }
+        }
+    },
+    {
+        name: 'chronex_margin_note_delete',
+        description: 'Delete a Chronex Margin Note by its noteId (see chronex_margin_note_list).',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                noteId: {
+                    type: 'string',
+                    description: 'ID of the margin note to delete.'
+                }
+            },
+            required: ['noteId']
+        }
+    },
+    {
         name: 'chronex_workshop_read_note',
         description: 'Read the Markdown content and parsed checklist status of a note in the Chronex Workshop.',
         inputSchema: {
@@ -1002,6 +1055,30 @@ class ChronexMcpServer {
                 return await this.callBridge('workshop_delete_note', safeArgs);
             }
 
+            case 'chronex_margin_note_add': {
+                try {
+                    return await this.callBridge('margin_note_add', safeArgs);
+                } catch {
+                    return { mode: 'disk_fallback', ...this.addMarginNoteOnDisk(safeArgs) };
+                }
+            }
+
+            case 'chronex_margin_note_list': {
+                try {
+                    return await this.callBridge('margin_note_list', safeArgs);
+                } catch {
+                    return { mode: 'disk_fallback', ...this.listMarginNotesOnDisk(safeArgs.filePath) };
+                }
+            }
+
+            case 'chronex_margin_note_delete': {
+                try {
+                    return await this.callBridge('margin_note_delete', safeArgs);
+                } catch {
+                    return { mode: 'disk_fallback', ...this.deleteMarginNoteOnDisk(safeArgs.noteId) };
+                }
+            }
+
             case 'chronex_workshop_read_note': {
                 try {
                     return await this.callBridge('workshop_read_note', safeArgs);
@@ -1138,6 +1215,95 @@ class ChronexMcpServer {
             default:
                 throw new Error(`Unknown tool: ${name}`);
         }
+    }
+
+    private getMarginNotesStorePath(): string {
+        return path.join(this.workspaceRoot, '.workshop', 'margin-notes.json');
+    }
+
+    private readMarginNotesStoreOnDisk(): Array<any> {
+        const storePath = this.getMarginNotesStorePath();
+        if (!fs.existsSync(storePath)) { return []; }
+        try {
+            const parsed = JSON.parse(fs.readFileSync(storePath, 'utf-8'));
+            return Array.isArray(parsed?.notes) ? parsed.notes : [];
+        } catch {
+            return [];
+        }
+    }
+
+    private writeMarginNotesStoreOnDisk(notes: Array<any>): void {
+        const storePath = this.getMarginNotesStorePath();
+        const dir = path.dirname(storePath);
+        if (!fs.existsSync(dir)) {
+            fs.mkdirSync(dir, { recursive: true });
+        }
+        fs.writeFileSync(storePath, JSON.stringify({ version: 1, notes }, null, 2), 'utf-8');
+    }
+
+    private addMarginNoteOnDisk(args: any): any {
+        const rawPath = String(args?.filePath || '').trim();
+        const body = String(args?.body || '').trim();
+        if (!rawPath) { throw new Error('filePath is required.'); }
+        if (!body) { throw new Error('body is required.'); }
+
+        const absPath = path.isAbsolute(rawPath) ? rawPath : path.join(this.workspaceRoot, rawPath);
+        const rel = path.relative(this.workspaceRoot, absPath).replace(/\\/g, '/');
+        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+            throw new Error(`File path must be inside the workspace: ${rawPath}`);
+        }
+
+        let line = Math.max(0, Math.floor((Number(args?.line) || 1) - 1));
+        let anchorText = String(args?.anchorText || '').trim();
+        if (!anchorText && fs.existsSync(absPath)) {
+            try {
+                const lines = fs.readFileSync(absPath, 'utf-8').split(/\r?\n/);
+                if (lines.length > 0) {
+                    line = Math.min(line, lines.length - 1);
+                    anchorText = (lines[line] || '').trim();
+                }
+            } catch { /* ignore */ }
+        }
+
+        const now = Date.now();
+        const note = {
+            id: `mn-${now}-${Math.random().toString(36).slice(2, 7)}`,
+            filePath: rel,
+            line,
+            anchorText,
+            body,
+            createdAt: now,
+            updatedAt: now
+        };
+        const notes = this.readMarginNotesStoreOnDisk();
+        notes.push(note);
+        this.writeMarginNotesStoreOnDisk(notes);
+        return { success: true, note: { ...note, lineNumber: note.line + 1 } };
+    }
+
+    private listMarginNotesOnDisk(filePath?: string): any {
+        let filterRel: string | null = null;
+        if (filePath && filePath.trim()) {
+            const abs = path.isAbsolute(filePath) ? filePath : path.join(this.workspaceRoot, filePath);
+            filterRel = path.relative(this.workspaceRoot, abs).replace(/\\/g, '/');
+        }
+        const notes = this.readMarginNotesStoreOnDisk()
+            .filter(n => !filterRel || n.filePath === filterRel)
+            .sort((a, b) => String(a.filePath).localeCompare(String(b.filePath)) || (a.line - b.line))
+            .map(n => ({ ...n, lineNumber: n.line + 1 }));
+        return { count: notes.length, notes };
+    }
+
+    private deleteMarginNoteOnDisk(noteId: string): any {
+        const id = String(noteId || '').trim();
+        if (!id) { throw new Error('noteId is required.'); }
+        const notes = this.readMarginNotesStoreOnDisk();
+        const next = notes.filter(n => n.id !== id);
+        const deleted = next.length !== notes.length;
+        if (deleted) {
+            this.writeMarginNotesStoreOnDisk(next);
+        }
+        return { success: true, deleted, noteId: id };
     }
 
     public start(): void {

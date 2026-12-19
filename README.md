@@ -226,7 +226,7 @@ Add Chronex to your `mcp.json` or `claude_desktop_config.json`:
 }
 ```
 
-#### Available MCP Tools for Agents (31 Tools)
+#### Available MCP Tools for Agents (34 Tools)
 
 ##### 1. Tracks, Mainstream & History
 | Tool | Parameters | Description |
@@ -267,6 +267,9 @@ Add Chronex to your `mcp.json` or `claude_desktop_config.json`:
 | `chronex_workshop_create_or_update_note` | `title`, `noteId`, `workbenchId`, `workbenchName`, `content`, `mode` (`replace`/`append`/`toggle_checklist`), `checklistItemText`, `checked` | Create or update a Markdown note inside a Workbench (`replace`, `append`, or `toggle_checklist` to check/uncheck `- [ ]` task items). |
 | `chronex_workshop_read_note` | `noteId`, `title`, `workbenchId` | Read the full Markdown content and parsed checklist items of any Workshop note. |
 | `chronex_workshop_delete_note` | `noteId` or `title`, `workbenchId` | Delete a note: removes it from its Workbench and moves its `.md` file to the system trash. By title it deletes only when exactly one note matches; otherwise the error lists the matching IDs. |
+| `chronex_margin_note_add` | `filePath` (required), `line` (required, 1-based), `body` (required), `anchorText` | Attach a private Markdown **Margin Note** to a specific line of a workspace file (stored in `.workshop/margin-notes.json`, never in source code or Git). Renders inline in VS Code and tracks line shifts automatically. |
+| `chronex_margin_note_list` | `filePath` | List all Margin Notes in the workspace, optionally filtered by file path. |
+| `chronex_margin_note_delete` | `noteId` (required) | Delete a Margin Note by ID (closes its inline thread in VS Code immediately). |
 
 ##### 5. File Tracking & Workspace Discovery
 | Tool | Parameters | Description |

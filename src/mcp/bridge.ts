@@ -10,6 +10,7 @@ import { ParserService } from '../services/ParserService';
 import { IndexingService } from '../services/IndexingService';
 import { WorkshopProvider } from '../providers/WorkshopProvider';
 import { NotesEditorViewProvider } from '../providers/NotesEditorViewProvider';
+import { MarginNotesService } from '../services/MarginNotesService';
 import { ICodeEntity, ITrack } from '../models/chronicle.models';
 import { IBridgeConnectionInfo, IBridgeMessage, IBridgeResponse } from './types';
 import { normalizePath } from '../utils';
@@ -28,7 +29,8 @@ export class McpBridgeService {
         private parserService: ParserService,
         private indexingService: IndexingService,
         private workshopProvider?: WorkshopProvider,
-        private notesEditorViewProvider?: NotesEditorViewProvider
+        private notesEditorViewProvider?: NotesEditorViewProvider,
+        private marginNotesService?: MarginNotesService
     ) {}
 
     public start(): void {
@@ -858,6 +860,35 @@ export class McpBridgeService {
                     if (this.notesEditorViewProvider?.getCurrentNoteUri()?.authority === res.noteId) {
                         await vscode.commands.executeCommand('chronex.notes.closeEditor');
                     }
+                    return { id: msg.id, result: { success: true, ...res } };
+                }
+
+                case 'margin_note_add': {
+                    if (!this.marginNotesService) {
+                        return { id: msg.id, error: 'MarginNotesService is not available.' };
+                    }
+                    const note = this.marginNotesService.addNoteProgrammatic({
+                        filePath: msg.params?.filePath,
+                        line: msg.params?.line,
+                        body: msg.params?.body,
+                        anchorText: msg.params?.anchorText
+                    });
+                    return { id: msg.id, result: { success: true, note } };
+                }
+
+                case 'margin_note_list': {
+                    if (!this.marginNotesService) {
+                        return { id: msg.id, error: 'MarginNotesService is not available.' };
+                    }
+                    const notes = this.marginNotesService.listNotesProgrammatic(msg.params?.filePath);
+                    return { id: msg.id, result: { count: notes.length, notes } };
+                }
+
+                case 'margin_note_delete': {
+                    if (!this.marginNotesService) {
+                        return { id: msg.id, error: 'MarginNotesService is not available.' };
+                    }
+                    const res = this.marginNotesService.deleteNoteProgrammatic(msg.params?.noteId);
                     return { id: msg.id, result: { success: true, ...res } };
                 }
 
