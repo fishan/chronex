@@ -32,6 +32,7 @@ import { TransferService } from './services/TransferService';
 import { McpBridgeService } from './mcp/bridge';
 import { LicenseService } from './services/LicenseService';
 import { FeedbackService } from './services/FeedbackService';
+import { MarginNotesService } from './services/MarginNotesService';
 
 export function activate(context: vscode.ExtensionContext) {
     const licenseService = new LicenseService(context);
@@ -91,6 +92,8 @@ export function initializeExtension(context: vscode.ExtensionContext) {
         const readOnlyProvider = new ReadOnlyContentProvider(historyService);
 
         const workspaceRoot = vscode.workspace.workspaceFolders![0].uri.fsPath;
+        const marginNotesService = new MarginNotesService(context, workspaceRoot);
+        context.subscriptions.push(marginNotesService, ...marginNotesService.registerCommands());
         const chroniclesDir = chronicleService.chroniclesDir || path.join(workspaceRoot, '.chronicles');
         const mcpBridge = new McpBridgeService(
             workspaceRoot,

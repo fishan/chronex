@@ -29,6 +29,19 @@
   "Track '{0}' is now set as Mainstream.": "Track '{0}' is now set as Mainstream.",
   "Start Chronicle tracking first, then turn on AI mode.": "Start Chronicle tracking first, then turn on AI mode.",
   "AI mode is on: changes made to files on disk are committed automatically, without dialogs.": "AI mode is on: changes made to files on disk are committed automatically, without dialogs.",
-  "AI mode is off.": "AI mode is off."
+  "AI mode is off.": "AI mode is off.",
+  "Margin Note": "Margin Note",
+  "Chronex Margin Notes": "Chronex Margin Notes",
+  "Chronex Margin Note": "Chronex Margin Note",
+  "Write a private margin note (stored in .workshop, never in Git)...": "Write a private margin note (stored in .workshop, never in Git)...",
+  "Add Margin Note": "Add Margin Note",
+  "Open a workspace file to add a margin note.": "Open a workspace file to add a margin note.",
+  "Add Margin Note (Line {0})": "Add Margin Note (Line {0})",
+  "Stored locally in .workshop/margin-notes.json — never modifies source files or Git.": "Stored locally in .workshop/margin-notes.json — never modifies source files or Git.",
+  "Enter your note...": "Enter your note...",
+  "No margin notes yet. Click the + icon in the editor gutter to add one.": "No margin notes yet. Click the + icon in the editor gutter to add one.",
+  "Chronex Margin Notes ({0})": "Chronex Margin Notes ({0})",
+  "Select a margin note to jump to its line": "Select a margin note to jump to its line",
+  "File not found: {0}": "File not found: {0}"
 }
 

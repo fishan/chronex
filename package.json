@@ -644,6 +644,40 @@
                 "icon": "$(feedback)"
             },
             {
+                "command": "chronex.marginNotes.addAtCursor",
+                "title": "%chronex.command.chronex.marginNotes.addAtCursor.title%",
+                "category": "Chronex",
+                "icon": "$(comment)"
+            },
+            {
+                "command": "chronex.marginNotes.listAll",
+                "title": "%chronex.command.chronex.marginNotes.listAll.title%",
+                "category": "Chronex",
+                "icon": "$(comment-discussion)"
+            },
+            {
+                "command": "chronex.marginNotes.create",
+                "title": "%chronex.command.chronex.marginNotes.create.title%"
+            },
+            {
+                "command": "chronex.marginNotes.editNote",
+                "title": "%chronex.command.chronex.marginNotes.editNote.title%",
+                "icon": "$(edit)"
+            },
+            {
+                "command": "chronex.marginNotes.saveEdit",
+                "title": "%chronex.command.chronex.marginNotes.saveEdit.title%"
+            },
+            {
+                "command": "chronex.marginNotes.cancelEdit",
+                "title": "%chronex.command.chronex.marginNotes.cancelEdit.title%"
+            },
+            {
+                "command": "chronex.marginNotes.deleteNote",
+                "title": "%chronex.command.chronex.marginNotes.deleteNote.title%",
+                "icon": "$(trash)"
+            },
+            {
                 "command": "chronex.track.setMainstream",
                 "title": "%chronex.command.chronex.track.setMainstream.title%",
                 "icon": "$(star-full)"
@@ -1196,6 +1230,44 @@
                     "command": "chronex.quickAccess.unpin",
                     "when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && (viewItem == 'pinned-track-active' || viewItem == 'pinned-track-inactive')",
                     "group": "pinnedActions@30"
+                }
+            ],
+            "editor/context": [
+                {
+                    "command": "chronex.marginNotes.addAtCursor",
+                    "when": "editorTextFocus",
+                    "group": "chronex@10"
+                }
+            ],
+            "comments/commentThread/context": [
+                {
+                    "command": "chronex.marginNotes.create",
+                    "when": "commentController == chronex-margin-notes",
+                    "group": "inline@1"
+                }
+            ],
+            "comments/comment/title": [
+                {
+                    "command": "chronex.marginNotes.editNote",
+                    "when": "commentController == chronex-margin-notes && comment == chronexMarginNote",
+                    "group": "inline@1"
+                },
+                {
+                    "command": "chronex.marginNotes.deleteNote",
+                    "when": "commentController == chronex-margin-notes && comment == chronexMarginNote",
+                    "group": "inline@2"
+                }
+            ],
+            "comments/comment/context": [
+                {
+                    "command": "chronex.marginNotes.saveEdit",
+                    "when": "commentController == chronex-margin-notes && comment == chronexMarginNote",
+                    "group": "inline@1"
+                },
+                {
+                    "command": "chronex.marginNotes.cancelEdit",
+                    "when": "commentController == chronex-margin-notes && comment == chronexMarginNote",
+                    "group": "inline@2"
                 }
             ]
         },

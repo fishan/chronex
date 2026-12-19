@@ -29,6 +29,19 @@
   "Track '{0}' is now set as Mainstream.": "Трек '{0}' назначен основным потоком (Mainstream).",
   "Start Chronicle tracking first, then turn on AI mode.": "Сначала запустите отслеживание Хроники, затем включайте режим ИИ.",
   "AI mode is on: changes made to files on disk are committed automatically, without dialogs.": "Режим ИИ включён: изменения файлов на диске записываются в историю автоматически, без окон.",
-  "AI mode is off.": "Режим ИИ выключен."
+  "AI mode is off.": "Режим ИИ выключен.",
+  "Margin Note": "Заметка на полях",
+  "Chronex Margin Notes": "Заметки на полях Chronex",
+  "Chronex Margin Note": "Заметка на полях Chronex",
+  "Write a private margin note (stored in .workshop, never in Git)...": "Напишите личную заметку на полях (хранится в .workshop, не попадает в Git)...",
+  "Add Margin Note": "Добавить заметку на полях",
+  "Open a workspace file to add a margin note.": "Откройте файл проекта, чтобы добавить заметку на полях.",
+  "Add Margin Note (Line {0})": "Добавить заметку на полях (строка {0})",
+  "Stored locally in .workshop/margin-notes.json — never modifies source files or Git.": "Хранится локально в .workshop/margin-notes.json — не изменяет исходный код и Git.",
+  "Enter your note...": "Введите текст заметки...",
+  "No margin notes yet. Click the + icon in the editor gutter to add one.": "Заметок на полях пока нет. Нажмите + на полях редактора, чтобы добавить.",
+  "Chronex Margin Notes ({0})": "Заметки на полях Chronex ({0})",
+  "Select a margin note to jump to its line": "Выберите заметку, чтобы перейти к её строке",
+  "File not found: {0}": "Файл не найден: {0}"
 }
 
