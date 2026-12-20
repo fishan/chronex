@@ -1258,4 +1258,22 @@ window.CHRONEX_CURRENCY = {
       window.CHRONEX_I18N[lang].taxNote = taxNotes[lang];
     }
   }
+
+  const securityBadges = {
+    en: "100% offline Ed25519 license · Zero telemetry · Air-gapped ready — your code and ideas never leave your machine.",
+    ru: "100% офлайн-лицензия Ed25519 · Ноль телеметрии · Готово для закрытых контуров (air-gapped) — ваш код и идеи никогда не покидают ваш компьютер.",
+    zh: "100% 离线 Ed25519 许可证 · 零遥测 · 支持完全离线/内网环境 — 您的代码与创意永不离开本机。",
+    ja: "100% オフライン Ed25519 ライセンス · テレメトリゼロ · エアギャップ環境対応 — コードやアイデアが外部へ送信されることは一切ありません。",
+    hi: "100% ऑफ़लाइन Ed25519 लाइसेंस · शून्य टेलीमेट्री · एयर-गैप्ड नेटवर्क के लिए तैयार — आपका कोड और विचार कभी आपकी मशीन से बाहर नहीं जाते।",
+    fr: "Licence Ed25519 100 % hors ligne · Zéro télémétrie · Compatible air-gapped — votre code et vos idées ne quittent jamais votre machine.",
+    de: "100 % Offline-Ed25519-Lizenz · Null Telemetrie · Air-Gap-fähig — Ihr Code und Ihre Ideen verlassen niemals Ihren Rechner.",
+    es: "Licencia Ed25519 100 % offline · Cero telemetría · Apto para entornos aislados (air-gapped) — tu código y tus ideas nunca salen de tu equipo.",
+    pt: "Licença Ed25519 100% offline · Zero telemetria · Pronto para ambientes isolados (air-gapped) — seu código e suas ideias nunca saem da sua máquina.",
+    it: "Licenza Ed25519 100% offline · Zero telemetria · Pronto per ambienti air-gapped — il tuo codice e le tue idee non lasciano mai il tuo computer."
+  };
+  for (const lang of Object.keys(securityBadges)) {
+    if (window.CHRONEX_I18N[lang]) {
+      window.CHRONEX_I18N[lang].securityBadge = securityBadges[lang];
+    }
+  }
 })();

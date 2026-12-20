@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="graphite-amber">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy Policy — Chronex (Chron Explorer)</title>
+  <link rel="icon" type="image/png" href="assets/chronex_logo_clear.png" />
+  <script>
+    (function () {
+      var themes = ['graphite-amber', 'slate-steel', 'obsidian-emerald', 'warm-paper'];
+      var saved = null;
+      try {
+        saved = localStorage.getItem('chronex_site_theme') || sessionStorage.getItem('chronex_site_theme');
+      } catch (e) {}
+      document.documentElement.setAttribute('data-theme', (saved && themes.indexOf(saved) !== -1) ? saved : 'graphite-amber');
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css?v=2" />
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <img src="assets/chronex_logo_clear.png" alt="Chronex logo" />
+        <span>Chronex</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/">Home</a>
+        <a href="/#pricing">Pricing</a>
+        <a href="https://github.com/fishan/chronex/blob/main/LICENSE.md" target="_blank" rel="noopener">License</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section style="border-top: none; padding: 56px 0 80px;">
+      <div class="container" style="max-width: 760px;">
+        <span class="pill accent">Privacy &amp; Security</span>
+        <h1 style="text-align: left; margin: 14px 0 10px;">Privacy Policy</h1>
+        <p style="color: var(--muted); margin-bottom: 28px;">Last updated: December 2026 · Chronex (Chron Explorer) · chronexplorer.dev</p>
+
+        <div class="card" style="text-align: left; display: grid; gap: 18px;">
+          <div>
+            <h3>1. Zero Telemetry in the VS Code Extension</h3>
+            <p>Chronex operates 100% locally on your machine. Your source code, edit history (<code>.chronicles</code>), Workshop notes, and Margin Notes (<code>.workshop</code>) never leave your computer. Offline Ed25519 license verification makes zero network requests and works in air-gapped environments.</p>
+          </div>
+          <div>
+            <h3>2. Payments &amp; Billing (Stripe)</h3>
+            <p>Commercial and Team purchases on <code>chronexplorer.dev</code> are processed securely by <strong>Stripe</strong> (acting as Merchant of Record via Stripe Managed Payments). We never see or store your credit card details. Stripe shares only your name, email address, and purchased plan metadata with our license-issuing function so we can generate and email your offline license key.</p>
+          </div>
+          <div>
+            <h3>3. Transactional Email (Resend)</h3>
+            <p>We use <strong>Resend</strong> solely to deliver your license key upon purchase/renewal and to forward messages you voluntarily submit through the website or VS Code feedback form. We do not send marketing spam or sell your email address.</p>
+          </div>
+          <div>
+            <h3>4. Contact &amp; Data Requests</h3>
+            <p>If you lost your license key or wish to request deletion of any correspondence, email <a href="mailto:chronexplorer@gmail.com">chronexplorer@gmail.com</a>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
