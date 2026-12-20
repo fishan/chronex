@@ -119,7 +119,7 @@
               <span class="media-frame-title" data-i18n="gif1Title">File History &amp; 3-Mode Monaco Diff</span>
               <span class="media-frame-tag">cdiff · 50% / 100% / hidden</span>
             </div>
-            <img src="assets/gifs/time_machine_diff.gif" alt="Chronex File History & 3-Mode Monaco Diff" loading="lazy" />
+            <video data-video="time_machine_diff" autoplay loop muted playsinline preload="metadata" src="assets/videos/en/time_machine_diff.mp4"></video>
             <div class="media-frame-desc" data-i18n="gif1Desc">
               Step backward and forward through every micro-save with full-color Monaco Diff highlighting, and click the Diff header to cycle cleanly between 50%, 100% full screen, and collapsed views.
             </div>
@@ -129,7 +129,7 @@
               <span class="media-frame-title" data-i18n="gif2Title">Isolated Tracks &amp; Checkpoints</span>
               <span class="media-frame-tag">1-click workspace restore</span>
             </div>
-            <img src="assets/gifs/tracks_and_checkpoints.gif" alt="Chronex Tracks and Checkpoints" loading="lazy" />
+            <video data-video="tracks_and_checkpoints" autoplay loop muted playsinline preload="metadata" src="assets/videos/en/tracks_and_checkpoints.mp4"></video>
             <div class="media-frame-desc" data-i18n="gif2Desc">
               Create an isolated experimental track, test changes and pin a checkpoint, then switch back to main in a single click — your workspace files restore instantaneously while your experiment stays safe.
             </div>
@@ -185,7 +185,7 @@
               <span class="media-frame-title" data-i18n="gif3Title">AI Mode &amp; Visual Evolution Map</span>
               <span class="media-frame-tag">auto-commit disk edits · zero dialogs</span>
             </div>
-            <img src="assets/gifs/ai_mode_evolution_map.gif" alt="Chronex AI Mode and Evolution Map" loading="lazy" />
+            <video data-video="ai_mode_evolution_map" autoplay loop muted playsinline preload="metadata" src="assets/videos/en/ai_mode_evolution_map.mp4"></video>
             <div class="media-frame-desc" data-i18n="gif3Desc">
               Turn on AI Mode to automatically record edits made by external AI agents directly on disk without modal dialogs, then inspect every episode visually on the interactive Evolution Map.
             </div>
@@ -230,7 +230,7 @@
               <span class="media-frame-title" data-i18n="gif4Title">Private Margin Notes on Code Lines</span>
               <span class="media-frame-tag">stored in .workshop · auto line-shift</span>
             </div>
-            <img src="assets/gifs/margin_notes.gif" alt="Chronex Private Margin Notes" loading="lazy" />
+            <video data-video="margin_notes" autoplay loop muted playsinline preload="metadata" src="assets/videos/en/margin_notes.mp4"></video>
             <div class="media-frame-desc" data-i18n="gif4Desc">
               Add private Markdown notes directly on any line via the editor gutter "+" or right-click menu. Notes collapse cleanly, shift automatically when you edit code above, and reopen from the Comments panel without touching Git.
             </div>
@@ -240,7 +240,7 @@
               <span class="media-frame-title" data-i18n="gif5Title">Workshop &amp; Built-in Sidebar Notes</span>
               <span class="media-frame-tag">workbenches · checklists · main editor</span>
             </div>
-            <img src="assets/gifs/notes_and_workshop.gif" alt="Chronex Workshop and Sidebar Notes" loading="lazy" />
+            <video data-video="notes_and_workshop" autoplay loop muted playsinline preload="metadata" src="assets/videos/en/notes_and_workshop.mp4"></video>
             <div class="media-frame-desc" data-i18n="gif5Desc">
               Group related files into a dedicated Workbench without moving them on disk, write checklist notes right in the sidebar next to your code, and open any note full-screen in the main editor.
             </div>
@@ -250,7 +250,7 @@
               <span class="media-frame-title" data-i18n="gif6Title">Pro Explorer — Multi-Language Collect &amp; Remove Links</span>
               <span class="media-frame-tag">JS/TS · Python · C/C++ · Rust · Go · SCSS</span>
             </div>
-            <img src="assets/gifs/pro_explorer_links.gif" alt="Chronex Pro Explorer Collect Links" loading="lazy" />
+            <video data-video="pro_explorer_links" autoplay loop muted playsinline preload="metadata" src="assets/videos/en/pro_explorer_links.mp4"></video>
             <div class="media-frame-desc" data-i18n="gif6Desc">
               Open a source file, run Collect Links to gather its local imports (including tsconfig aliases) into a virtual dependency folder, jump straight to linked files, and remove virtual links anytime without touching source files.
             </div>
@@ -482,6 +482,27 @@
       document.getElementById("team-sub").textContent = isMonthly ? dict.tierTeamSubMonthly : dict.tierTeamSubYearly;
     }
 
+    function updateVideosForLang(lang) {
+      document.querySelectorAll('video[data-video]').forEach(video => {
+        const name = video.getAttribute('data-video');
+        const targetSrc = `assets/videos/${lang}/${name}.mp4`;
+        if (video.getAttribute('src') !== targetSrc) {
+          video.onerror = () => {
+            const fallback = `assets/videos/en/${name}.mp4`;
+            if (video.getAttribute('src') !== fallback) {
+              video.onerror = null;
+              video.setAttribute('src', fallback);
+              video.load();
+              video.play().catch(() => {});
+            }
+          };
+          video.setAttribute('src', targetSrc);
+          video.load();
+          video.play().catch(() => {});
+        }
+      });
+    }
+
     function applyLang(lang) {
       currentLang = DICT[lang] ? lang : "en";
       localStorage.setItem("chronex_site_lang", currentLang);
@@ -496,6 +517,7 @@
         }
       });
       updateBillingDisplay();
+      updateVideosForLang(currentLang);
     }
 
     langSelect.addEventListener("change", (e) => applyLang(e.target.value));

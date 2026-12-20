@@ -15,6 +15,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const http = require('http');
+const crypto = require('crypto');
 const { spawn, execFileSync } = require('child_process');
 const { chromium } = require('playwright-core');
 const ffmpegPath = require('ffmpeg-static');
@@ -22,9 +23,56 @@ const ffmpegPath = require('ffmpeg-static');
 const REPO_ROOT = path.resolve(__dirname, '..');
 const DEMO_SRC = path.join(REPO_ROOT, 'examples', 'demo-project');
 const OUT_DIR = path.join(REPO_ROOT, 'media', 'gifs');
+const SITE_VIDEO_DIR = path.join(REPO_ROOT, 'site', 'assets', 'videos');
 const WIDTH = 1280;
 const HEIGHT = 720;
 const CDP_PORT = 9333;
+
+const LANG_TO_VSCODE_LOCALE = {
+    en: 'en',
+    ru: 'ru',
+    zh: 'zh-cn',
+    ja: 'ja',
+    hi: 'hi',
+    fr: 'fr',
+    de: 'de',
+    es: 'es',
+    pt: 'pt-br',
+    it: 'it'
+};
+
+const ALL_CAPTIONS = JSON.parse(fs.readFileSync(path.join(__dirname, 'record-captions.json'), 'utf8'));
+const EN_NLS = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.nls.json'), 'utf8'));
+
+function escapeRegExp(s) {
+    return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function loadLocaleContext(siteLang) {
+    const lang = LANG_TO_VSCODE_LOCALE[siteLang] ? siteLang : 'en';
+    const vscodeLocale = LANG_TO_VSCODE_LOCALE[lang];
+    const nlsFile = vscodeLocale === 'en'
+        ? path.join(REPO_ROOT, 'package.nls.json')
+        : path.join(REPO_ROOT, `package.nls.${vscodeLocale}.json`);
+    const localNls = fs.existsSync(nlsFile) ? JSON.parse(fs.readFileSync(nlsFile, 'utf8')) : EN_NLS;
+    const caps = ALL_CAPTIONS[lang] || ALL_CAPTIONS.en;
+
+    function cap(key) {
+        return caps[key] || ALL_CAPTIONS.en[key] || key;
+    }
+    function nls(key) {
+        return localNls[key] || EN_NLS[key] || key;
+    }
+    function nlsRe(key) {
+        const vals = Array.from(new Set([localNls[key], EN_NLS[key]].filter(Boolean)));
+        return new RegExp(vals.map(escapeRegExp).join('|'), 'i');
+    }
+    function nlsAttrSelector(basePrefix, key) {
+        const vals = Array.from(new Set([localNls[key], EN_NLS[key]].filter(Boolean)));
+        return vals.map(v => `${basePrefix}[aria-label*="${v.replace(/"/g, '\\"')}"]`).join(', ');
+    }
+    return { siteLang: lang, vscodeLocale, cap, nls, nlsRe, nlsAttrSelector };
+}
 
 function findVsCodeExecutable() {
     const base = path.join(REPO_ROOT, '.vscode-test');
@@ -49,6 +97,43 @@ function copyDirClean(src, dst) {
         } else {
             fs.copyFileSync(s, d);
         }
+    }
+}
+
+function writeLanguagePacksJson(userDataDir, extDir) {
+    if (!fs.existsSync(extDir)) return;
+    const packs = {};
+    for (const entry of fs.readdirSync(extDir, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !entry.name.startsWith('ms-ceintl.vscode-language-pack-')) continue;
+        const packDir = path.join(extDir, entry.name);
+        const pkgPath = path.join(packDir, 'package.json');
+        if (!fs.existsSync(pkgPath)) continue;
+        try {
+            const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+            const locs = pkg.contributes && pkg.contributes.localizations;
+            if (!Array.isArray(locs)) continue;
+            for (const loc of locs) {
+                const id = String(loc.languageId || '').toLowerCase();
+                if (!id) continue;
+                const translations = {};
+                for (const t of (loc.translations || [])) {
+                    translations[t.id] = path.resolve(packDir, t.path);
+                }
+                const hash = crypto.createHash('md5').update(`${pkg.name}:${pkg.version}:${id}`).digest('hex');
+                packs[id] = {
+                    hash,
+                    extensions: [{
+                        extensionIdentifier: { id: `${pkg.publisher}.${pkg.name}` },
+                        version: pkg.version
+                    }],
+                    translations,
+                    label: loc.localizedLanguageName || loc.languageName || id
+                };
+            }
+        } catch {}
+    }
+    if (Object.keys(packs).length > 0) {
+        fs.writeFileSync(path.join(userDataDir, 'languagepacks.json'), JSON.stringify(packs), 'utf8');
     }
 }
 
@@ -270,12 +355,16 @@ function createDriver(page) {
     }
 
     async function openFile(relPath) {
+        await page.locator('.monaco-workbench').first().click({ position: { x: 400, y: 200 } }).catch(() => {});
+        await sleep(180);
         await page.keyboard.press('Control+p');
-        await sleep(260);
+        const qi = page.locator('.quick-input-widget input.input').first();
+        await qi.waitFor({ state: 'visible', timeout: 8000 });
+        await sleep(120);
         await page.keyboard.type(relPath);
-        await sleep(450);
+        await sleep(500);
         await page.keyboard.press('Enter');
-        await sleep(650);
+        await sleep(750);
     }
 
     async function findWebviewFrame(selectorInside, timeoutMs = 15000) {
@@ -328,12 +417,10 @@ function createDriver(page) {
     return { setCaption, smoothMove, smoothClick, clickLocator, smoothType, runCommand, openFile, findWebviewFrame, clickInWebview, setPaneExpanded, dismissToasts };
 }
 
-function buildGifFromFrames(frames, framesDir, gifPath) {
+function writeFramesConcatList(frames, framesDir) {
     if (frames.length === 0) {
         throw new Error('No frames captured!');
     }
-    fs.mkdirSync(path.dirname(gifPath), { recursive: true });
-    // Build ffmpeg concat list with real frame durations for smooth timing
     const concatLines = [];
     for (let i = 0; i < frames.length; i++) {
         const file = frames[i].file.replace(/\\/g, '/');
@@ -345,7 +432,12 @@ function buildGifFromFrames(frames, framesDir, gifPath) {
     concatLines.push(`file '${frames[frames.length - 1].file.replace(/\\/g, '/')}'`);
     const listPath = path.join(framesDir, 'frames.txt');
     fs.writeFileSync(listPath, concatLines.join('\n'), 'utf8');
+    return listPath;
+}
 
+function buildGifFromFrames(frames, framesDir, gifPath) {
+    fs.mkdirSync(path.dirname(gifPath), { recursive: true });
+    const listPath = writeFramesConcatList(frames, framesDir);
     const palettePath = path.join(framesDir, 'palette.png');
     const vf = 'fps=15,scale=1120:-1:flags=lanczos';
 
@@ -353,26 +445,57 @@ function buildGifFromFrames(frames, framesDir, gifPath) {
         '-y', '-f', 'concat', '-safe', '0', '-i', listPath,
         '-vf', `${vf},palettegen=stats_mode=diff`,
         palettePath
-    ], { stdio: 'inherit' });
+    ], { stdio: 'pipe' });
 
     execFileSync(ffmpegPath, [
         '-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-i', palettePath,
         '-lavfi', `${vf} [x]; [x][1:v] paletteuse=dither=bayer:bayer_scale=3:diff_mode=rectangle`,
         gifPath
-    ], { stdio: 'inherit' });
+    ], { stdio: 'pipe' });
 }
 
-async function runScenario(name, scenarioDef) {
+function buildMp4FromFrames(frames, framesDir, mp4Path) {
+    fs.mkdirSync(path.dirname(mp4Path), { recursive: true });
+    const listPath = writeFramesConcatList(frames, framesDir);
+    execFileSync(ffmpegPath, [
+        '-y', '-f', 'concat', '-safe', '0', '-i', listPath,
+        '-vf', 'fps=15,scale=1120:-2:flags=lanczos',
+        '-c:v', 'libx264',
+        '-pix_fmt', 'yuv420p',
+        '-crf', '23',
+        '-preset', 'medium',
+        '-movflags', '+faststart',
+        mp4Path
+    ], { stdio: 'pipe' });
+}
+
+async function runScenario(name, scenarioDef, opts = {}) {
+    const format = opts.format || 'gif';
+    const cdpPort = opts.port || CDP_PORT;
+    const loc = loadLocaleContext(opts.lang || 'en');
+    const outPath = format === 'mp4'
+        ? path.join(SITE_VIDEO_DIR, loc.siteLang, `${name}.mp4`)
+        : path.join(OUT_DIR, `${name}.gif`);
+
+    if (opts.skipExisting && fs.existsSync(outPath) && fs.statSync(outPath).size > 10000) {
+        console.log(`[Record] SKIP existing (${loc.siteLang}/${name}.${format})`);
+        return;
+    }
+
     const scenarioFn = typeof scenarioDef === 'function' ? scenarioDef : scenarioDef.run;
     const setupFn = typeof scenarioDef === 'object' && scenarioDef.setup ? scenarioDef.setup : null;
-    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `chronex-gif-${name}-`));
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `chronex-${loc.siteLang}-${name}-`));
     const workspaceDir = path.join(tmpRoot, 'workspace');
     const framesDir = path.join(tmpRoot, 'frames');
-    const extDir = path.join(tmpRoot, 'extensions');
+    const sharedLangPacks = path.join(os.tmpdir(), 'chronex-langpacks');
+    const extDir = fs.existsSync(sharedLangPacks) ? sharedLangPacks : path.join(tmpRoot, 'extensions');
     fs.mkdirSync(framesDir, { recursive: true });
     fs.mkdirSync(extDir, { recursive: true });
     copyDirClean(DEMO_SRC, workspaceDir);
     const userDataDir = createTempUserData(tmpRoot, workspaceDir);
+    // Write VS Code languagepacks.json + argv.json so --locale activates full UI & extension localization
+    writeLanguagePacksJson(userDataDir, extDir);
+    fs.writeFileSync(path.join(userDataDir, 'argv.json'), JSON.stringify({ locale: loc.vscodeLocale }, null, 2), 'utf8');
     const codeExe = findVsCodeExecutable();
 
     const cleanEnv = {};
@@ -382,13 +505,14 @@ async function runScenario(name, scenarioDef) {
         }
     }
 
-    console.log(`\n[Record] Launching native VS Code for "${name}"...`);
+    console.log(`\n[Record] Launching VS Code [${loc.siteLang} / --locale=${loc.vscodeLocale}] for "${name}" (${format})...`);
     const child = spawn(codeExe, [
         workspaceDir,
         `--extensionDevelopmentPath=${REPO_ROOT}`,
         `--user-data-dir=${userDataDir}`,
         `--extensions-dir=${extDir}`,
-        `--remote-debugging-port=${CDP_PORT}`,
+        `--remote-debugging-port=${cdpPort}`,
+        `--locale=${loc.vscodeLocale}`,
         '--disable-workspace-trust',
         '--skip-welcome',
         '--skip-release-notes',
@@ -400,9 +524,8 @@ async function runScenario(name, scenarioDef) {
     const frames = [];
 
     try {
-        await waitForCdpReady(CDP_PORT, 30000);
-        console.log('[Record] CDP ready, connecting Playwright...');
-        browser = await chromium.connectOverCDP(`http://127.0.0.1:${CDP_PORT}`);
+        await waitForCdpReady(cdpPort, 30000);
+        browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
 
         // Find workbench page
         let page = null;
@@ -422,29 +545,17 @@ async function runScenario(name, scenarioDef) {
         if (!page) throw new Error('VS Code workbench page not found over CDP');
 
         await page.waitForSelector('.monaco-workbench', { timeout: 25000 });
-        console.log('[Record] Workbench ready, sizing window and activating Chronex...');
         const cdp = await page.context().newCDPSession(page);
-
-        // Resize OS window to exact 1280x720 via CDP Browser.setWindowBounds
-        try {
-            const { windowId } = await cdp.send('Browser.getWindowForTarget');
-            await cdp.send('Browser.setWindowBounds', {
-                windowId,
-                bounds: { width: WIDTH, height: HEIGHT, windowState: 'normal' }
-            });
-        } catch (e) {
-            console.warn('[Record] Could not setWindowBounds:', e.message);
-        }
 
         await sleep(3000);
         await page.keyboard.press('Escape');
         await sleep(300);
         await installOverlay(page);
         const driver = createDriver(page);
+        driver.loc = loc;
 
-        // Optional pre-recording setup (not captured in GIF)
+        // Optional pre-recording setup (not captured in output)
         if (setupFn) {
-            console.log(`[Record] Running pre-recording setup for "${name}"...`);
             await setupFn(page, driver, workspaceDir);
             await sleep(400);
         }
@@ -465,7 +576,6 @@ async function runScenario(name, scenarioDef) {
             everyNthFrame: 1
         });
 
-        console.log(`[Record] Running scenario "${name}"...`);
         await scenarioFn(page, driver, workspaceDir);
         await sleep(900);
 
@@ -477,18 +587,19 @@ async function runScenario(name, scenarioDef) {
     } finally {
         try { if (browser) await browser.close(); } catch {}
         try { child.kill(); } catch {}
-        // Ensure child Code.exe tree on Windows is terminated cleanly
         if (child.pid) {
             try { execFileSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore' }); } catch {}
         }
         await sleep(600);
     }
 
-    const outGif = path.join(OUT_DIR, `${name}.gif`);
-    console.log(`[Record] Building optimized GIF -> ${outGif}...`);
-    buildGifFromFrames(frames, framesDir, outGif);
-    const sizeKb = (fs.statSync(outGif).size / 1024).toFixed(0);
-    console.log(`[Record] SUCCESS: ${outGif} (${sizeKb} KB)`);
+    if (format === 'mp4') {
+        buildMp4FromFrames(frames, framesDir, outPath);
+    } else {
+        buildGifFromFrames(frames, framesDir, outPath);
+    }
+    const sizeKb = (fs.statSync(outPath).size / 1024).toFixed(0);
+    console.log(`[Record] SUCCESS [${loc.siteLang}]: ${outPath} (${sizeKb} KB)`);
 
     try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch {}
 }
@@ -523,11 +634,12 @@ const SCENARIOS = {
             await sleep(300);
         },
         async run(page, driver) {
-            await driver.setCaption('Chronex Margin Notes — Private notes on code lines (never in Git)');
+            const { cap, nlsRe } = driver.loc;
+            await driver.setCaption(cap('mn_intro'));
             await sleep(600);
 
             // 1. Add Margin Note by clicking the "+" glyph in the editor gutter
-            await driver.setCaption('1. Hover the gutter and click "+" to add a Margin Note on any line');
+            await driver.setCaption(cap('mn_1'));
             const simLine = page.locator('.view-lines .view-line', { hasText: 'export function runSimulation' }).first();
             await simLine.waitFor({ state: 'visible', timeout: 15000 });
             const simBox = await simLine.boundingBox();
@@ -576,21 +688,20 @@ const SCENARIOS = {
             const saveBtn = reviewWidget.locator('.form-actions a.monaco-button, .form-actions button').first();
             await driver.clickLocator(saveBtn, { duration: 380, after: 850 });
 
-            // 2. Collapse the note widget to keep the editor clean
-            await driver.setCaption('2. Collapse notes anytime — a clean icon stays in the gutter');
-            const collapseBtn = reviewWidget.locator('.head .action-label.codicon-chevron-up, .head a[aria-label*="Collapse"]').first();
+            // 2. Collapse the note widget to keep the editor clean (language-independent selector)
+            await driver.setCaption(cap('mn_2'));
+            const collapseBtn = reviewWidget.locator('.head .actions-container a.action-label, .head .action-label').last();
             await driver.clickLocator(collapseBtn, { duration: 420, after: 800 });
 
             // 3. Add a second Margin Note via right-click context menu (move caption to top so menu is 100% visible)
-            await driver.setCaption('3. Or right-click any line → "Add Margin Note at Cursor"', 'top');
+            await driver.setCaption(cap('mn_3'), 'top');
             const recLine = page.locator('.view-lines .view-line', { hasText: 'engine.recordSnapshot' }).first();
             await driver.clickLocator(recLine, { offsetX: 160, button: 'right', duration: 450, after: 450 });
 
-            const addNoteMenuItem = page.locator('.monaco-menu .action-label', { hasText: /Add Margin Note/i }).first();
+            const addNoteMenuItem = page.locator('.monaco-menu .action-label', { hasText: nlsRe('chronex.command.chronex.marginNotes.addAtCursor.title') }).first();
             await addNoteMenuItem.waitFor({ state: 'visible', timeout: 10000 });
             const menuBox = await addNoteMenuItem.boundingBox();
             if (menuBox) {
-                // Hover clearly on the menu item first so its highlight is unmistakably visible
                 await driver.smoothMove(menuBox.x + menuBox.width / 2, menuBox.y + menuBox.height / 2, 420);
                 await sleep(600);
                 await driver.smoothClick(menuBox.x + menuBox.width / 2, menuBox.y + menuBox.height / 2, { duration: 100, after: 400 });
@@ -600,19 +711,18 @@ const SCENARIOS = {
 
             const quickInput = page.locator('.quick-input-widget input.input').first();
             await quickInput.waitFor({ state: 'visible', timeout: 10000 });
-            await driver.setCaption('3. Type the note and press Enter', 'bottom');
+            await driver.setCaption(cap('mn_3b'), 'bottom');
             await driver.smoothType('Verify cdiff compression ratio here', 26);
             await sleep(350);
             await page.keyboard.press('Enter');
             await sleep(1000);
 
-            // 4. Insert lines above — both collapsed & expanded notes shift automatically
-            await driver.setCaption('4. Edit code above — Margin Notes shift automatically with their lines', 'bottom');
+            // 4. Insert header comments above — both collapsed & expanded notes shift automatically
+            await driver.setCaption(cap('mn_4'), 'bottom');
             const line1 = page.locator('.view-lines .view-line', { hasText: 'import { TimeEngine }' }).first();
             await driver.clickLocator(line1, { offsetX: 6, duration: 420, after: 200 });
             await page.keyboard.press('Home');
             await sleep(180);
-            // Push imports down 2 lines first so typing comments never auto-comments the import line
             await page.keyboard.press('Enter');
             await page.keyboard.press('Enter');
             await page.keyboard.press('ArrowUp');
@@ -624,103 +734,77 @@ const SCENARIOS = {
             await sleep(900);
 
             // 5. Click the first note in the compact Comments panel to jump & reopen it
-            await driver.setCaption('5. Click any note in the Comments panel to jump straight to it', 'top');
+            await driver.setCaption(cap('mn_5'), 'top');
             const firstPanelNote = page.locator('.part.panel .monaco-list-row', { hasText: 'Benchmark 50k snapshots' }).first();
             if (await firstPanelNote.isVisible()) {
                 await driver.clickLocator(firstPanelNote, { duration: 480, after: 1100 });
             }
 
-            await driver.setCaption('✓ Stored in .workshop — source code & Git stay 100% clean', 'top');
+            await driver.setCaption(cap('mn_done'), 'top');
             await sleep(900);
         }
     },
 
     pro_explorer_links: {
         async setup(page, driver) {
-            // Switch to Chronex sidebar and collapse Workshop & Chronicle BEFORE recording starts
+            const { nlsRe } = driver.loc;
             const chronexTab = page.locator('.activitybar .action-item a[aria-label*="Chronex"]').first();
             await chronexTab.waitFor({ state: 'visible', timeout: 15000 });
             await chronexTab.click();
             await sleep(700);
 
-            for (const headerName of ['WORKSHOP', 'CHRONICLE']) {
-                const hdr = page.locator('.pane-header', { hasText: new RegExp(headerName, 'i') }).first();
-                if (await hdr.isVisible()) {
-                    const expanded = await hdr.getAttribute('aria-expanded');
-                    if (expanded === 'true') {
-                        await hdr.click();
-                        await sleep(250);
-                    }
-                }
-            }
-            // Dismiss any startup toast notification before recording starts
-            await page.keyboard.press('Escape');
-            await sleep(200);
-            const closeToast = page.locator('.notifications-toasts .codicon-notifications-clear').first();
-            if (await closeToast.isVisible()) {
-                await closeToast.click();
-                await sleep(200);
-            }
-            // Ensure Explorer pane is expanded
-            const expHdr = page.locator('.pane-header', { hasText: /^EXPLORER/i }).first();
-            if (await expHdr.isVisible()) {
-                const expanded = await expHdr.getAttribute('aria-expanded');
-                if (expanded === 'false') {
-                    await expHdr.click();
-                    await sleep(250);
-                }
-            }
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.workshop.name'), false);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.chronicle.name'), false);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.name'), true);
+            await driver.dismissToasts();
             await sleep(300);
         },
         async run(page, driver) {
-            await driver.setCaption('Chronex Pro Explorer — Multi-Language Collect & Remove Links');
+            const { cap, nlsRe } = driver.loc;
+            await driver.setCaption(cap('pel_intro'));
             await sleep(450);
 
-            // Expand src folder
             const srcRow = page.locator('.pane-body .monaco-list-row', { hasText: 'src' }).first();
             await driver.clickLocator(srcRow, { after: 600 });
 
-            // 1. Click app.ts first so its imports are clearly visible in the editor
-            await driver.setCaption('1. Open app.ts — notice its TypeScript @core/* and @utils/* imports');
+            await driver.setCaption(cap('pel_1'));
             const appRow = page.locator('.pane-body .monaco-list-row', { hasText: 'app.ts' }).first();
             await driver.clickLocator(appRow, { after: 950 });
 
-            // 2. Right-click app.ts -> Collect Links
-            await driver.setCaption('2. Right-click → "Explorer: Collect Links" to gather all dependencies');
+            await driver.setCaption(cap('pel_2'));
             await driver.clickLocator(appRow, { button: 'right', duration: 420, after: 450 });
 
-            const collectMenuItem = page.locator('.monaco-menu .action-label', { hasText: /Collect Links|Собрать ссылки/i }).first();
+            const collectMenuItem = page.locator('.monaco-menu .action-label', { hasText: nlsRe('chronex.command.chronex.collectLinks.title') }).first();
             await driver.clickLocator(collectMenuItem, { duration: 380, after: 850 });
 
-            // 3. Expand virtual links folder and click a resolved link file to open it
-            await driver.setCaption('3. Expand app.ts. and click any linked file to jump straight to it');
+            await driver.setCaption(cap('pel_3'));
             const linksFolder = page.locator('.pane-body .monaco-list-row', { hasText: 'app.ts.' }).first();
             await driver.clickLocator(linksFolder, { after: 800 });
 
             const linkedEngine = page.locator('.pane-body .monaco-list-row', { hasText: 'engine.ts' }).first();
             await driver.clickLocator(linkedEngine, { after: 1100 });
 
-            // 4. Right-click the virtual links folder -> Remove Links
-            await driver.setCaption('4. Clean up anytime: Right-click links folder → "Explorer: Remove Links"');
+            await driver.setCaption(cap('pel_4'));
             await driver.clickLocator(linksFolder, { button: 'right', duration: 450, after: 450 });
 
-            const removeMenuItem = page.locator('.monaco-menu .action-label', { hasText: /Remove Links|Удалить ссылки/i }).first();
+            const removeMenuItem = page.locator('.monaco-menu .action-label', { hasText: nlsRe('chronex.command.chronex.removeLinks.title') }).first();
             await driver.clickLocator(removeMenuItem, { duration: 380, after: 1100 });
 
-            await driver.setCaption('✓ Virtual links removed — original files untouched');
+            await driver.setCaption(cap('pel_done'));
             await sleep(800);
         }
     },
 
     notes_and_workshop: {
         async setup(page, driver) {
+            const { nlsRe } = driver.loc;
             const chronexTab = page.locator('.activitybar .action-item a[aria-label*="Chronex"]').first();
             await chronexTab.waitFor({ state: 'visible', timeout: 15000 });
             await chronexTab.click();
             await sleep(700);
-            await driver.setPaneExpanded(/CHRONICLE/i, false);
-            await driver.setPaneExpanded(/WORKSHOP/i, true);
-            await driver.setPaneExpanded(/EXPLORER/i, true);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.chronicle.name'), false);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.workshop.name'), true);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.name'), true);
             const srcRow = page.locator('.pane-body .monaco-list-row', { hasText: 'src' }).first();
             if (await srcRow.isVisible()) {
                 await srcRow.click();
@@ -734,18 +818,18 @@ const SCENARIOS = {
             await driver.dismissToasts();
         },
         async run(page, driver) {
-            await driver.setCaption('Chronex Workshop — Virtual Workbenches & Built-in Sidebar Notes');
+            const { cap, nlsRe, nlsAttrSelector } = driver.loc;
+            await driver.setCaption(cap('nw_intro'));
             await sleep(450);
 
-            // 1. Create a new Workbench in Workshop
-            await driver.setCaption('1. Create a focused Workbench for your current feature');
-            const wsHeader = page.locator('.pane-header', { hasText: /WORKSHOP/i }).first();
+            await driver.setCaption(cap('nw_1'));
+            const wsHeader = page.locator('.pane-header', { hasText: nlsRe('chronex.views.chronex.workshop.name') }).first();
             const wsBox = await wsHeader.boundingBox();
             if (wsBox) {
                 await driver.smoothMove(wsBox.x + wsBox.width / 2, wsBox.y + wsBox.height / 2, 420);
                 await sleep(250);
             }
-            const newWbBtn = wsHeader.locator('.actions-container a[aria-label*="New Workbench"], .actions-container a[aria-label*="Новый верстак"]').first();
+            const newWbBtn = wsHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.newWorkbench.title')).first();
             await driver.clickLocator(newWbBtn, { duration: 350, after: 400 });
 
             const quickInput = page.locator('.quick-input-widget input.input').first();
@@ -755,26 +839,23 @@ const SCENARIOS = {
             await page.keyboard.press('Enter');
             await sleep(700);
 
-            // 2. Add app.ts to the Workbench from Explorer
-            await driver.setCaption('2. Add files to your Workbench without moving them on disk');
+            await driver.setCaption(cap('nw_2'));
             const appRow = page.locator('.pane-body .monaco-list-row', { hasText: 'app.ts' }).first();
             await driver.clickLocator(appRow, { button: 'right', duration: 420, after: 420 });
-            const addWsItem = page.locator('.monaco-menu .action-label', { hasText: /Add\/Remove from Workshop|Добавить в Мастерскую/i }).first();
+            const addWsItem = page.locator('.monaco-menu .action-label', { hasText: nlsRe('chronex.command.chronex.addToWorkshop.title') }).first();
             await driver.clickLocator(addWsItem, { duration: 380, after: 450 });
-            // If a QuickPick asks which workbench to add to, confirm the first one
             if (await quickInput.isVisible()) {
                 await sleep(300);
                 await page.keyboard.press('Enter');
                 await sleep(500);
             }
 
-            // 3. Create a Note inside the Workbench
-            await driver.setCaption('3. Create a private Workshop Note and edit it right in the sidebar');
+            await driver.setCaption(cap('nw_3'));
             if (wsBox) {
                 await driver.smoothMove(wsBox.x + wsBox.width / 2, wsBox.y + wsBox.height / 2, 380);
                 await sleep(250);
             }
-            const newNoteBtn = wsHeader.locator('.actions-container a[aria-label*="New Note"], .actions-container a[aria-label*="Новая заметка"]').first();
+            const newNoteBtn = wsHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.notes.addNote.title')).first();
             await driver.clickLocator(newNoteBtn, { duration: 350, after: 400 });
             await quickInput.waitFor({ state: 'visible', timeout: 10000 });
             await driver.smoothType('Release Checklist', 28);
@@ -787,7 +868,6 @@ const SCENARIOS = {
                 await sleep(500);
             }
 
-            // Expand Simulation Feature if collapsed, then click Release Checklist
             const wbRow = page.locator('.pane-body .monaco-list-row', { hasText: 'Simulation Feature' }).first();
             if (await wbRow.isVisible()) {
                 const expanded = await wbRow.getAttribute('aria-expanded');
@@ -798,7 +878,6 @@ const SCENARIOS = {
             const noteRow = page.locator('.pane-body .monaco-list-row', { hasText: 'Release Checklist' }).first();
             await driver.clickLocator(noteRow, { duration: 400, after: 900 });
 
-            // Type directly into the sidebar Note webview editor (Monaco inside #editor-container)
             await driver.clickInWebview('#editor-container .view-lines', { duration: 420, after: 250 });
             await driver.smoothType('# Release Checklist', 26);
             await page.keyboard.press('Enter');
@@ -807,47 +886,42 @@ const SCENARIOS = {
             await driver.smoothType('- [ ] Benchmark cdiff speed', 26);
             await sleep(900);
 
-            // 4. Right-click the note -> Open in Main Editor
-            await driver.setCaption('4. Right-click any note → "Open in Main Editor" for full-screen editing');
+            await driver.setCaption(cap('nw_4'));
             await driver.clickLocator(noteRow, { button: 'right', duration: 450, after: 450 });
-            const openMainItem = page.locator('.monaco-menu .action-label', { hasText: /Open in Main Editor|Открыть в основном редакторе/i }).first();
+            const openMainItem = page.locator('.monaco-menu .action-label', { hasText: nlsRe('chronex.command.chronex.notes.openInMainEditor.title') }).first();
             await driver.clickLocator(openMainItem, { duration: 380, after: 1200 });
 
-            await driver.setCaption('✓ Code, files, and notes stay organized side-by-side');
+            await driver.setCaption(cap('nw_done'));
             await sleep(800);
         }
     },
 
     time_machine_diff: {
         async setup(page, driver) {
+            const { nlsRe, nlsAttrSelector } = driver.loc;
             const chronexTab = page.locator('.activitybar .action-item a[aria-label*="Chronex"]').first();
             await chronexTab.waitFor({ state: 'visible', timeout: 15000 });
             await chronexTab.click();
             await sleep(700);
-            await driver.setPaneExpanded(/WORKSHOP/i, false);
-            await driver.setPaneExpanded(/EXPLORER/i, true);
-            await driver.setPaneExpanded(/CHRONICLE/i, true);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.workshop.name'), false);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.name'), true);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.chronicle.name'), true);
 
-            // Start Chronicle tracking before recording so we can seed 3 real commits
-            const chrHeader = page.locator('.pane-header', { hasText: /CHRONICLE/i }).first();
+            const chrHeader = page.locator('.pane-header', { hasText: nlsRe('chronex.views.chronex.chronicle.name') }).first();
             const chrBox = await chrHeader.boundingBox();
             if (chrBox) {
                 await page.mouse.move(chrBox.x + chrBox.width / 2, chrBox.y + chrBox.height / 2);
                 await sleep(250);
             }
-            const startBtn = chrHeader.locator('.actions-container a[aria-label*="Start Chronicle Tracking"]').first();
+            const startBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.chronicle.startTracking.title')).first();
             if (await startBtn.isVisible()) {
                 await startBtn.click();
                 await sleep(1400);
             }
 
-            // Seed 3 real edits to src/app.ts so File History has rich colored diffs
-            const wsSrcApp = path.join(path.dirname(await page.evaluate(() => '')), '');
-            // Open src/app.ts and make 3 saved edits via VS Code editor
             await driver.openFile('src/app.ts');
             await sleep(500);
 
-            // Edit 1: add a helper constant & change multiplier 1.5 -> 2.0
             await page.keyboard.press('Control+a');
             await page.keyboard.press('Backspace');
             await page.keyboard.insertText([
@@ -871,7 +945,6 @@ const SCENARIOS = {
             await page.keyboard.press('Control+s');
             await sleep(1100);
 
-            // Edit 2: add batch logging and change return format
             await page.keyboard.press('Control+a');
             await page.keyboard.press('Backspace');
             await page.keyboard.insertText([
@@ -897,8 +970,7 @@ const SCENARIOS = {
             await page.keyboard.press('Control+s');
             await sleep(1100);
 
-            // Expand src in Explorer and collapse Chronicle for a clean view
-            await driver.setPaneExpanded(/CHRONICLE/i, false);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.chronicle.name'), false);
             const srcRow = page.locator('.pane-body .monaco-list-row', { hasText: 'src' }).first();
             if (await srcRow.isVisible()) {
                 await srcRow.click();
@@ -907,61 +979,56 @@ const SCENARIOS = {
             await driver.dismissToasts();
         },
         async run(page, driver) {
-            await driver.setCaption('Chronex Time Machine — File History & 3-Mode Monaco Diff');
+            const { cap, nlsRe } = driver.loc;
+            await driver.setCaption(cap('tm_intro'));
             await sleep(450);
 
-            // 1. Open File History from Explorer context menu
-            await driver.setCaption('1. Right-click any file → "Show file history"');
+            await driver.setCaption(cap('tm_1'));
             const appRow = page.locator('.pane-body .monaco-list-row', { hasText: 'app.ts' }).first();
             await driver.clickLocator(appRow, { button: 'right', duration: 420, after: 450 });
-            const historyItem = page.locator('.monaco-menu .action-label', { hasText: /Show file history|Показать историю файла/i }).first();
+            const historyItem = page.locator('.monaco-menu .action-label', { hasText: nlsRe('chronex.command.chronex.chronicle.showFileCurrentHistory.title') }).first();
             await driver.clickLocator(historyItem, { duration: 380, after: 1400 });
 
-            // Wait for File History webview to finish rendering Monaco Diff
             await driver.findWebviewFrame('#diff-header', 15000);
             await sleep(900);
 
-            // 2. Step backward and forward through commits on the timeline
-            await driver.setCaption('2. Travel through micro-commits with colored Monaco Diff highlights');
+            await driver.setCaption(cap('tm_2'));
             await driver.clickInWebview('#prev-commit', { duration: 450, after: 1100 });
             await driver.clickInWebview('#next-commit', { duration: 380, after: 1100 });
 
-            // 3. Cycle Diff panel size: 50% -> 100% -> hidden -> 50%
-            // Click #diff-mode-hint on the right of #diff-header (avoiding #diff-nav-buttons in the center)
-            await driver.setCaption('3. Click the Diff header to cycle view: 50% → 100% full screen');
+            await driver.setCaption(cap('tm_3'));
             await driver.clickInWebview('#diff-mode-hint', { duration: 450, after: 1300 });
 
-            await driver.setCaption('4. Click again to collapse Diff and inspect full file content');
+            await driver.setCaption(cap('tm_4'));
             await driver.clickInWebview('#diff-mode-hint', { duration: 380, after: 1100 });
 
-            await driver.setCaption('5. One more click brings Diff right back to 50%');
+            await driver.setCaption(cap('tm_5'));
             await driver.clickInWebview('#diff-mode-hint', { duration: 380, after: 1100 });
         }
     },
 
     ai_mode_evolution_map: {
         async setup(page, driver, workspaceDir) {
+            const { nlsRe, nlsAttrSelector } = driver.loc;
             const chronexTab = page.locator('.activitybar .action-item a[aria-label*="Chronex"]').first();
             await chronexTab.waitFor({ state: 'visible', timeout: 15000 });
             await chronexTab.click();
             await sleep(700);
-            await driver.setPaneExpanded(/WORKSHOP/i, false);
-            await driver.setPaneExpanded(/EXPLORER/i, false);
-            await driver.setPaneExpanded(/CHRONICLE/i, true);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.workshop.name'), false);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.name'), false);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.chronicle.name'), true);
 
-            // Start Chronicle tracking before recording
-            const chrHeader = page.locator('.pane-header', { hasText: /CHRONICLE/i }).first();
+            const chrHeader = page.locator('.pane-header', { hasText: nlsRe('chronex.views.chronex.chronicle.name') }).first();
             const chrBox = await chrHeader.boundingBox();
             if (chrBox) {
                 await page.mouse.move(chrBox.x + chrBox.width / 2, chrBox.y + chrBox.height / 2);
                 await sleep(250);
             }
-            const startBtn = chrHeader.locator('.actions-container a[aria-label*="Start Chronicle Tracking"]').first();
+            const startBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.chronicle.startTracking.title')).first();
             if (await startBtn.isVisible()) {
                 await startBtn.click();
                 await sleep(1400);
             }
-            // Seed initial baseline commit in main so AI edits produce a rich diff episode
             await driver.openFile('src/app.ts');
             await sleep(400);
             await page.keyboard.press('End');
@@ -972,23 +1039,22 @@ const SCENARIOS = {
             await driver.dismissToasts();
         },
         async run(page, driver, workspaceDir) {
-            await driver.setCaption('Chronex AI Mode & Evolution Map — Track AI Agent Edits Automatically');
+            const { cap, nlsRe, nlsAttrSelector } = driver.loc;
+            await driver.setCaption(cap('ai_intro'));
             await sleep(450);
 
-            // 1. Enable AI Mode (robot button in Chronicle header)
-            await driver.setCaption('1. Toggle AI Mode — watches disk changes from AI agents with zero dialogs');
-            const chrHeader = page.locator('.pane-header', { hasText: /CHRONICLE/i }).first();
+            await driver.setCaption(cap('ai_1'));
+            const chrHeader = page.locator('.pane-header', { hasText: nlsRe('chronex.views.chronex.chronicle.name') }).first();
             const chrBox = await chrHeader.boundingBox();
             if (chrBox) {
                 await driver.smoothMove(chrBox.x + chrBox.width / 2, chrBox.y + chrBox.height / 2, 420);
                 await sleep(250);
             }
-            const aiBtn = chrHeader.locator('.actions-container a[aria-label*="Turn On AI Mode"], .actions-container a[aria-label*="Включить режим ИИ"]').first();
+            const aiBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.aiMode.enable.title')).first();
             await driver.clickLocator(aiBtn, { duration: 380, after: 700 });
             await driver.dismissToasts();
 
-            // 2. Simulate an external AI agent editing 2 files directly on disk
-            await driver.setCaption('2. External AI agent edits src/app.ts & src/core/engine.ts on disk...');
+            await driver.setCaption(cap('ai_2'));
             await sleep(400);
             fs.writeFileSync(path.join(workspaceDir, 'src', 'app.ts'), [
                 "import { TimeEngine } from '@core/engine';",
@@ -1031,23 +1097,19 @@ const SCENARIOS = {
                 "    }",
                 "}"
             ].join('\n'), 'utf8');
-            // Wait for AI debounce (400ms) + episodeEndDelay (800ms) so the AI episode is finalized
             await sleep(2200);
 
-            // 3. Open Evolution Map
-            await driver.setCaption('3. Open Evolution Map to inspect every AI-committed episode visually');
+            await driver.setCaption(cap('ai_3'));
             if (chrBox) {
                 await driver.smoothMove(chrBox.x + chrBox.width / 2, chrBox.y + chrBox.height / 2, 420);
                 await sleep(250);
             }
-            const mapBtn = chrHeader.locator('.actions-container a[aria-label*="Show Evolution Map"], .actions-container a[aria-label*="Показать карту эволюции"]').first();
+            const mapBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.showEvolutionMap.title')).first();
             await driver.clickLocator(mapBtn, { duration: 380, after: 1600 });
 
-            // Wait for Evolution Map canvas/navigator to render
             await driver.findWebviewFrame('#metro-map-container, #main-canvas', 15000);
             await sleep(1200);
 
-            // Click the latest episode node on the metro map
             try {
                 const { frame } = await driver.findWebviewFrame('.metro-node', 8000);
                 const nodes = frame.locator('.metro-node');
@@ -1060,13 +1122,12 @@ const SCENARIOS = {
                 }
             } catch {}
 
-            // Click a diff button on a modified entity card and scroll its diff with Ctrl+Wheel
             try {
                 await driver.clickInWebview('.entity-diff-btn', { duration: 450, after: 800, timeout: 5000 });
                 const { locator: diffLoc } = await driver.findWebviewFrame('.diff-view', 4000);
                 const diffBox = await diffLoc.boundingBox();
                 if (diffBox) {
-                    await driver.setCaption('4. Hold Ctrl + Wheel over any diff card to scroll smoothly');
+                    await driver.setCaption(cap('ai_4'));
                     await driver.smoothMove(diffBox.x + diffBox.width / 2, diffBox.y + diffBox.height / 2, 350);
                     await page.keyboard.down('Control');
                     await page.mouse.wheel(0, 140);
@@ -1079,35 +1140,35 @@ const SCENARIOS = {
                 await sleep(1200);
             }
 
-            await driver.setCaption('✓ Every AI change is safely captured and inspectable');
+            await driver.setCaption(cap('ai_done'));
             await sleep(800);
         }
     },
 
     tracks_and_checkpoints: {
         async setup(page, driver) {
+            const { nlsRe, nlsAttrSelector } = driver.loc;
             const chronexTab = page.locator('.activitybar .action-item a[aria-label*="Chronex"]').first();
             await chronexTab.waitFor({ state: 'visible', timeout: 15000 });
             await chronexTab.click();
             await sleep(700);
-            await driver.setPaneExpanded(/WORKSHOP/i, false);
-            await driver.setPaneExpanded(/EXPLORER/i, false);
-            await driver.setPaneExpanded(/CHRONICLE/i, true);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.workshop.name'), false);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.name'), false);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.chronicle.name'), true);
 
-            const chrHeader = page.locator('.pane-header', { hasText: /CHRONICLE/i }).first();
+            const chrHeader = page.locator('.pane-header', { hasText: nlsRe('chronex.views.chronex.chronicle.name') }).first();
             const chrBox = await chrHeader.boundingBox();
             if (chrBox) {
                 await page.mouse.move(chrBox.x + chrBox.width / 2, chrBox.y + chrBox.height / 2);
                 await sleep(250);
             }
-            const startBtn = chrHeader.locator('.actions-container a[aria-label*="Start Chronicle Tracking"]').first();
+            const startBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.chronicle.startTracking.title')).first();
             if (await startBtn.isVisible()) {
                 await startBtn.click();
                 await sleep(1400);
             }
             await driver.openFile('src/core/engine.ts');
             await sleep(500);
-            // Seed baseline commit in main so creating a branched track works immediately
             await page.keyboard.press('End');
             await page.keyboard.press('Space');
             await page.keyboard.press('Backspace');
@@ -1116,18 +1177,18 @@ const SCENARIOS = {
             await driver.dismissToasts();
         },
         async run(page, driver) {
-            await driver.setCaption('Chronex Tracks & Checkpoints — Zero-Risk Experimentation');
+            const { cap, nlsRe, nlsAttrSelector } = driver.loc;
+            await driver.setCaption(cap('tc_intro'));
             await sleep(450);
 
-            // 1. Create a new experimental Track
-            await driver.setCaption('1. Create an isolated Track "exp/fast-algorithm" without touching Git');
-            const chrHeader = page.locator('.pane-header', { hasText: /CHRONICLE/i }).first();
+            await driver.setCaption(cap('tc_1'));
+            const chrHeader = page.locator('.pane-header', { hasText: nlsRe('chronex.views.chronex.chronicle.name') }).first();
             const chrBox = await chrHeader.boundingBox();
             if (chrBox) {
                 await driver.smoothMove(chrBox.x + chrBox.width / 2, chrBox.y + chrBox.height / 2, 420);
                 await sleep(250);
             }
-            const newTrackBtn = chrHeader.locator('.actions-container a[aria-label*="Create New Track"], .actions-container a[aria-label*="Создать новый трек"]').first();
+            const newTrackBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.chronicle.createTrack.title')).first();
             await driver.clickLocator(newTrackBtn, { duration: 380, after: 450 });
 
             const quickInput = page.locator('.quick-input-widget input.input').first();
@@ -1136,14 +1197,12 @@ const SCENARIOS = {
             await sleep(300);
             await page.keyboard.press('Enter');
             await sleep(900);
-            // If an optional description input pops up, press Enter
             if (await quickInput.isVisible()) {
                 await page.keyboard.press('Enter');
                 await sleep(700);
             }
 
-            // 2. Edit src/core/engine.ts in the experimental track
-            await driver.setCaption('2. Experiment freely in src/core/engine.ts');
+            await driver.setCaption(cap('tc_2'));
             const snapLine = page.locator('.view-lines .view-line', { hasText: 'this.snapshots.set' }).first();
             await driver.clickLocator(snapLine, { offsetX: 40, duration: 420, after: 200 });
             await page.keyboard.press('End');
@@ -1152,13 +1211,12 @@ const SCENARIOS = {
             await page.keyboard.press('Control+s');
             await sleep(1000);
 
-            // 3. Create a Checkpoint
-            await driver.setCaption('3. Save a Checkpoint on your experimental track');
+            await driver.setCaption(cap('tc_3'));
             if (chrBox) {
                 await driver.smoothMove(chrBox.x + chrBox.width / 2, chrBox.y + chrBox.height / 2, 400);
                 await sleep(250);
             }
-            const cpBtn = chrHeader.locator('.actions-container a[aria-label*="Create Checkpoint"], .actions-container a[aria-label*="Создать чекпоинт"]').first();
+            const cpBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.createCheckpoint.title')).first();
             await driver.clickLocator(cpBtn, { duration: 380, after: 450 });
             if (await quickInput.isVisible()) {
                 await driver.smoothType('Fast cache prototype', 26);
@@ -1171,28 +1229,61 @@ const SCENARIOS = {
                 }
             }
 
-            // 4. Switch back to main in 1 click -> code instantly reverts!
-            await driver.setCaption('4. Switch back to "main" — workspace restores instantaneously');
+            await driver.setCaption(cap('tc_4'));
             const mainRow = page.locator('.pane-body .monaco-list-row', { hasText: /^main\b/i }).first();
             await driver.clickLocator(mainRow, { button: 'right', duration: 450, after: 450 });
-            const switchItem = page.locator('.monaco-menu .action-label', { hasText: /Switch to this Track|Переключиться на этот трек/i }).first();
+            const switchItem = page.locator('.monaco-menu .action-label', { hasText: nlsRe('chronex.command.chronex.track.switchTrack.title') }).first();
             await driver.clickLocator(switchItem, { duration: 380, after: 1400 });
 
-            await driver.setCaption('✓ Original code is back — your experiment stays safe on its track');
+            await driver.setCaption(cap('tc_done'));
             await sleep(900);
         }
     }
 };
 
 async function main() {
-    const target = process.argv[2] || 'all';
-    const names = target === 'all' ? Object.keys(SCENARIOS) : [target];
-    for (const name of names) {
-        if (!SCENARIOS[name]) {
-            console.error(`Unknown scenario: ${name}. Available: ${Object.keys(SCENARIOS).join(', ')}`);
+    const args = process.argv.slice(2);
+    let target = 'all';
+    let format = 'gif';
+    let langArg = 'en';
+    let skipExisting = false;
+    let port = CDP_PORT;
+
+    for (const a of args) {
+        if (a.startsWith('--format=')) format = a.slice('--format='.length);
+        else if (a.startsWith('--lang=')) langArg = a.slice('--lang='.length);
+        else if (a.startsWith('--port=')) port = parseInt(a.slice('--port='.length), 10) || CDP_PORT;
+        else if (a === '--skip-existing') skipExisting = true;
+        else if (!a.startsWith('--')) target = a;
+    }
+
+    const names = target === 'all' ? Object.keys(SCENARIOS) : target.split(',');
+    const langs = langArg === 'all' ? Object.keys(LANG_TO_VSCODE_LOCALE) : langArg.split(',');
+
+    for (const lang of langs) {
+        if (!LANG_TO_VSCODE_LOCALE[lang]) {
+            console.error(`Unknown lang: ${lang}. Available: ${Object.keys(LANG_TO_VSCODE_LOCALE).join(', ')}`);
             process.exit(1);
         }
-        await runScenario(name, SCENARIOS[name]);
+        for (const name of names) {
+            if (!SCENARIOS[name]) {
+                console.error(`Unknown scenario: ${name}. Available: ${Object.keys(SCENARIOS).join(', ')}`);
+                process.exit(1);
+            }
+            let lastErr = null;
+            for (let attempt = 1; attempt <= 2; attempt++) {
+                try {
+                    await runScenario(name, SCENARIOS[name], { format, lang, skipExisting, port });
+                    lastErr = null;
+                    break;
+                } catch (err) {
+                    lastErr = err;
+                    console.warn(`[Record] Attempt ${attempt} failed for ${lang}/${name}: ${err.message}`);
+                    await sleep(1500);
+                }
+            }
+            if (lastErr) throw lastErr;
+        }
     }
 }
 

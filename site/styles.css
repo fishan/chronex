@@ -486,7 +486,8 @@ section {
   background: var(--surface);
 }
 
-.media-frame img {
+.media-frame img,
+.media-frame video {
   display: block;
   width: 100%;
   height: auto;
