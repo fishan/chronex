@@ -47,7 +47,8 @@ export async function onRequestPost(context) {
   if (Number.isNaN(seats)) seats = plan === 'team' ? 5 : 1;
   seats = plan === 'team' ? Math.max(5, Math.min(500, seats)) : 1;
 
-  const pricing = resolvePricing(plan, billing, lang);
+  const country = (request.cf && request.cf.country) || '';
+  const pricing = resolvePricing(plan, billing, lang, country);
   const origin = new URL(request.url).origin;
 
   const productName =
@@ -68,7 +69,7 @@ export async function onRequestPost(context) {
   }
   params.set('line_items[0][price_data][currency]', pricing.currency);
   params.set('line_items[0][price_data][unit_amount]', String(pricing.unitAmount));
-  params.set('line_items[0][price_data][tax_behavior]', 'inclusive');
+  params.set('line_items[0][price_data][tax_behavior]', 'exclusive');
   params.set('line_items[0][price_data][recurring][interval]', pricing.interval);
   params.set('line_items[0][price_data][product_data][name]', productName);
   params.set('line_items[0][price_data][product_data][description]', productDesc);
@@ -86,11 +87,15 @@ export async function onRequestPost(context) {
   params.set('metadata[billing]', billing);
   params.set('metadata[seats]', String(seats));
   params.set('metadata[lang]', pricing.lang);
+  params.set('metadata[country]', pricing.country);
+  params.set('metadata[tier]', pricing.tier);
 
   params.set('subscription_data[metadata][plan]', plan);
   params.set('subscription_data[metadata][billing]', billing);
   params.set('subscription_data[metadata][seats]', String(seats));
   params.set('subscription_data[metadata][lang]', pricing.lang);
+  params.set('subscription_data[metadata][country]', pricing.country);
+  params.set('subscription_data[metadata][tier]', pricing.tier);
 
   params.set('success_url', `${origin}/success.html?session_id={CHECKOUT_SESSION_ID}`);
   params.set('cancel_url', `${origin}/#pricing`);

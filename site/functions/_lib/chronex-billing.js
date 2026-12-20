@@ -50,35 +50,55 @@ export async function signLicenseKey(privatePem, payload) {
   return `CHX1.${payloadB64}.${sigB64}`;
 }
 
+const CIS_PPP_COUNTRIES = new Set(['RU', 'BY', 'KZ', 'UA', 'UZ', 'AM', 'KG', 'MD', 'GE', 'AZ', 'TJ', 'TM']);
+const EU_COUNTRIES = new Set([
+  'AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR',
+  'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK',
+  'SI', 'ES', 'SE', 'NO', 'IS', 'LI', 'CH', 'GB',
+]);
+
 /**
- * Resolve Stripe currency & unit_amount (in smallest currency unit) with PPP regional discounts:
- * - Base EUR: €5/mo or €49/yr (Team €4/seat/mo or €39/seat/yr)
- * - RU (-50%, billed in EUR for global card compatibility): €2.50/mo or €24.50/yr
- * - ZH (-50%, CNY with Alipay/WeChat Pay): ¥19/mo or ¥190/yr
- * - HI (-60%, INR): ₹180/mo or ₹1,750/yr
- * - JA (JPY, zero-decimal): ¥820/mo or ¥8,080/yr
- * - PT (BRL): R$30/mo or R$294/yr
- * - EN (USD): $5.50/mo or $54/yr
+ * Resolve pricing tier strictly from Cloudflare IP geolocation country (request.cf.country).
+ * Prevents bypassing regional PPP discounts by simply switching UI language.
  */
-export function resolvePricing(plan, billing, lang) {
+export function resolveGeoTier(country) {
+  const cc = (country || '').toString().trim().toUpperCase();
+  if (cc === 'IN') return 'in';
+  if (cc === 'CN') return 'cn';
+  if (CIS_PPP_COUNTRIES.has(cc)) return 'cis';
+  if (cc === 'JP') return 'jp';
+  if (cc === 'BR') return 'br';
+  if (EU_COUNTRIES.has(cc)) return 'eu';
+  return 'us';
+}
+
+/**
+ * Resolve Stripe currency & unit_amount (in smallest currency unit) with IP-based PPP regional discounts:
+ * - EU (EUR): €5/mo or €49/yr (Team €4/seat/mo or €39/seat/yr)
+ * - US / RoW (USD): $5.50/mo or $54/yr (Team $4.40/seat/mo or $43/seat/yr)
+ * - CIS (-50%, billed in EUR): €2.50/mo or €24.50/yr (Team €2/seat/mo or €19.50/seat/yr)
+ * - CN (-50%, CNY with Alipay/WeChat Pay): ¥19/mo or ¥190/yr (Team ¥16/seat/mo or ¥154/seat/yr)
+ * - IN (-60%, INR with UPI): ₹180/mo or ₹1,750/yr (Team ₹140/seat/mo or ₹1,390/seat/yr)
+ * - JP (JPY, zero-decimal): ¥820/mo or ¥8,080/yr (Team ¥660/seat/mo or ¥6,430/seat/yr)
+ * - BR (BRL with Pix): R$30/mo or R$294/yr (Team R$24/seat/mo or R$234/seat/yr)
+ */
+export function resolvePricing(plan, billing, lang, country) {
   const cleanPlan = plan === 'team' ? 'team' : 'commercial';
   const cleanBilling = billing === 'monthly' ? 'monthly' : 'yearly';
   const cleanLang = (lang || 'en').toLowerCase().split('-')[0];
+  const tier = resolveGeoTier(country);
 
   const table = {
-    en: { currency: 'usd', commercial: { monthly: 550, yearly: 5400 }, team: { monthly: 440, yearly: 4300 } },
-    fr: { currency: 'eur', commercial: { monthly: 500, yearly: 4900 }, team: { monthly: 400, yearly: 3900 } },
-    de: { currency: 'eur', commercial: { monthly: 500, yearly: 4900 }, team: { monthly: 400, yearly: 3900 } },
-    es: { currency: 'eur', commercial: { monthly: 500, yearly: 4900 }, team: { monthly: 400, yearly: 3900 } },
-    it: { currency: 'eur', commercial: { monthly: 500, yearly: 4900 }, team: { monthly: 400, yearly: 3900 } },
-    ru: { currency: 'eur', commercial: { monthly: 250, yearly: 2450 }, team: { monthly: 200, yearly: 1950 } },
-    zh: { currency: 'cny', commercial: { monthly: 1900, yearly: 19000 }, team: { monthly: 1600, yearly: 15400 } },
-    ja: { currency: 'jpy', commercial: { monthly: 820, yearly: 8080 }, team: { monthly: 660, yearly: 6430 } },
-    hi: { currency: 'inr', commercial: { monthly: 18000, yearly: 175000 }, team: { monthly: 14000, yearly: 139000 } },
-    pt: { currency: 'brl', commercial: { monthly: 3000, yearly: 29400 }, team: { monthly: 2400, yearly: 23400 } },
+    us:  { currency: 'usd', commercial: { monthly: 550, yearly: 5400 },   team: { monthly: 440, yearly: 4300 } },
+    eu:  { currency: 'eur', commercial: { monthly: 500, yearly: 4900 },   team: { monthly: 400, yearly: 3900 } },
+    cis: { currency: 'eur', commercial: { monthly: 250, yearly: 2450 },   team: { monthly: 200, yearly: 1950 } },
+    cn:  { currency: 'cny', commercial: { monthly: 1900, yearly: 19000 }, team: { monthly: 1600, yearly: 15400 } },
+    in:  { currency: 'inr', commercial: { monthly: 18000, yearly: 175000 }, team: { monthly: 14000, yearly: 139000 } },
+    jp:  { currency: 'jpy', commercial: { monthly: 820, yearly: 8080 },   team: { monthly: 660, yearly: 6430 } },
+    br:  { currency: 'brl', commercial: { monthly: 3000, yearly: 29400 }, team: { monthly: 2400, yearly: 23400 } },
   };
 
-  const entry = table[cleanLang] || table.en;
+  const entry = table[tier] || table.us;
   return {
     plan: cleanPlan,
     billing: cleanBilling,
@@ -86,6 +106,8 @@ export function resolvePricing(plan, billing, lang) {
     currency: entry.currency,
     unitAmount: entry[cleanPlan][cleanBilling],
     lang: cleanLang,
+    tier,
+    country: (country || '').toString().trim().toUpperCase() || 'UNKNOWN',
   };
 }
 

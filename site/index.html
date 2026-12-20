@@ -373,6 +373,9 @@
 
         <div id="checkout-status" class="checkout-status" role="status" aria-live="polite"></div>
 
+        <p class="payment-note" style="margin-bottom:6px;font-weight:500;" data-i18n="taxNote">
+          + local VAT / sales tax if applicable · EU businesses with a VAT ID pay 0% VAT.
+        </p>
         <p class="payment-note" data-i18n="paymentNote">
           Global checkout via Stripe: Visa, Mastercard, Apple Pay, Google Pay, Alipay, WeChat Pay, SEPA, JCB &amp; Multibanco.
         </p>
@@ -432,7 +435,7 @@
     </div>
   </footer>
 
-  <script src="i18n.js"></script>
+  <script src="i18n.js?v=2"></script>
   <script>
     const DICT = window.CHRONEX_I18N || {};
     const LANGS = window.CHRONEX_LANGS || [{ code: 'en', label: 'English' }];
@@ -493,6 +496,7 @@
 
     let currentLang = detectInitialLang();
     let billingMode = "yearly"; // 'monthly' | 'yearly'
+    let detectedGeoTier = null; // 'eu' | 'us' | 'cis' | 'cn' | 'in' | 'jp' | 'br' (from /api/geo IP)
 
     const langSelect = document.getElementById("lang-select");
     LANGS.forEach(item => {
@@ -504,9 +508,10 @@
 
     function updateBillingDisplay() {
       const dict = DICT[currentLang] || DICT.en;
-      const cur = (window.CHRONEX_CURRENCY && window.CHRONEX_CURRENCY[currentLang]) || {
-        free: "€0", commMo: "€5", commYr: "€49", teamMo: "€4", teamYr: "€39"
-      };
+      const tiers = window.CHRONEX_PRICING_TIERS || {};
+      const cur = (detectedGeoTier && tiers[detectedGeoTier])
+        || (window.CHRONEX_CURRENCY && window.CHRONEX_CURRENCY[currentLang])
+        || { free: "€0", commMo: "€5", commYr: "€49", teamMo: "€4", teamYr: "€39" };
       const isMonthly = billingMode === "monthly";
       document.getElementById("bill-monthly").classList.toggle("active", isMonthly);
       document.getElementById("bill-yearly").classList.toggle("active", !isMonthly);
@@ -522,6 +527,17 @@
       document.getElementById("team-period").textContent = isMonthly ? dict.perSeatMonth : dict.perSeatYear;
       document.getElementById("team-sub").textContent = isMonthly ? dict.tierTeamSubMonthly : dict.tierTeamSubYearly;
     }
+
+    // Detect visitor's IP pricing tier from Cloudflare edge (cannot be bypassed by switching language)
+    fetch('/api/geo')
+      .then(r => r.ok ? r.json() : null)
+      .then(data => {
+        if (data && data.ok && data.tier) {
+          detectedGeoTier = data.tier;
+          updateBillingDisplay();
+        }
+      })
+      .catch(() => {});
 
     const VIDEO_VER = "4";
     function updateVideosForLang(lang) {

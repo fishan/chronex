@@ -1047,20 +1047,29 @@ window.CHRONEX_I18N = {
   }
 };
 
-// Local currency pricing with PPP regional discounts:
-// Base EUR: €5/mo or €49/yr (Team €4/seat/mo or €39/seat/yr)
-// RU & ZH: -50% regional pricing | HI (India): -60% regional pricing
+// IP-based regional pricing tiers (matched 1:1 with /api/geo & /api/checkout)
+window.CHRONEX_PRICING_TIERS = {
+  eu:  { free: "€0",   commMo: "€5",     commYr: "€49",     teamMo: "€4",     teamYr: "€39" },
+  us:  { free: "$0",   commMo: "$5.50",  commYr: "$54",     teamMo: "$4.40",  teamYr: "$43" },
+  cis: { free: "€0",   commMo: "€2.50",  commYr: "€24.50",  teamMo: "€2",     teamYr: "€19.50", pppNote: "-50% PPP" },
+  cn:  { free: "¥0",   commMo: "¥19",    commYr: "¥190",    teamMo: "¥16",    teamYr: "¥154",   pppNote: "-50% PPP" },
+  in:  { free: "₹0",   commMo: "₹180",   commYr: "₹1,750",  teamMo: "₹140",   teamYr: "₹1,390", pppNote: "-60% PPP" },
+  jp:  { free: "¥0",   commMo: "¥820",   commYr: "¥8,080",  teamMo: "¥660",   teamYr: "¥6,430" },
+  br:  { free: "R$ 0", commMo: "R$ 30",  commYr: "R$ 294",  teamMo: "R$ 24",  teamYr: "R$ 234" }
+};
+
+// Fallback language currency table (used only before /api/geo responds)
 window.CHRONEX_CURRENCY = {
-  en: { free: "$0", commMo: "$5.50", commYr: "$54", teamMo: "$4.40", teamYr: "$43" },
-  ru: { free: "0 ₽", commMo: "250 ₽", commYr: "2 450 ₽", teamMo: "200 ₽", teamYr: "1 950 ₽" },
-  zh: { free: "¥0", commMo: "¥19", commYr: "¥190", teamMo: "¥16", teamYr: "¥154" },
-  ja: { free: "¥0", commMo: "¥820", commYr: "¥8,080", teamMo: "¥660", teamYr: "¥6,430" },
-  hi: { free: "₹0", commMo: "₹180", commYr: "₹1,750", teamMo: "₹140", teamYr: "₹1,390" },
-  fr: { free: "0 €", commMo: "5 €", commYr: "49 €", teamMo: "4 €", teamYr: "39 €" },
-  de: { free: "0 €", commMo: "5 €", commYr: "49 €", teamMo: "4 €", teamYr: "39 €" },
-  es: { free: "0 €", commMo: "5 €", commYr: "49 €", teamMo: "4 €", teamYr: "39 €" },
-  pt: { free: "R$ 0", commMo: "R$ 30", commYr: "R$ 294", teamMo: "R$ 24", teamYr: "R$ 234" },
-  it: { free: "0 €", commMo: "5 €", commYr: "49 €", teamMo: "4 €", teamYr: "39 €" }
+  en: window.CHRONEX_PRICING_TIERS.us,
+  ru: window.CHRONEX_PRICING_TIERS.eu,
+  zh: window.CHRONEX_PRICING_TIERS.us,
+  ja: window.CHRONEX_PRICING_TIERS.jp,
+  hi: window.CHRONEX_PRICING_TIERS.us,
+  fr: window.CHRONEX_PRICING_TIERS.eu,
+  de: window.CHRONEX_PRICING_TIERS.eu,
+  es: window.CHRONEX_PRICING_TIERS.eu,
+  pt: window.CHRONEX_PRICING_TIERS.br,
+  it: window.CHRONEX_PRICING_TIERS.eu
 };
 
 (function attachGifAndCurrencyStrings() {
@@ -1229,6 +1238,24 @@ window.CHRONEX_CURRENCY = {
   for (const lang of Object.keys(extra)) {
     if (window.CHRONEX_I18N[lang]) {
       Object.assign(window.CHRONEX_I18N[lang], extra[lang]);
+    }
+  }
+
+  const taxNotes = {
+    en: "+ local VAT / sales tax if applicable · EU businesses with a VAT ID pay 0% VAT.",
+    ru: "+ местный НДС / налог при необходимости · компании ЕС с VAT ID платят 0% НДС.",
+    zh: "+ 适用地区的当地增值税/销售税 · 持有欧盟 VAT ID 的企业免征增值税。",
+    ja: "+ 該当地域の消費税・付加価値税（EU 企業の VAT ID 入力時は 0%）。",
+    hi: "+ लागू होने पर स्थानीय कर/VAT · EU VAT ID वाली कंपनियों के लिए 0% VAT।",
+    fr: "+ TVA locale le cas échéant · 0 % de TVA pour les entreprises UE avec n° de TVA.",
+    de: "+ ggf. lokale MwSt. · 0 % MwSt. für EU-Unternehmen mit USt-IdNr.",
+    es: "+ IVA / impuesto local si aplica · 0 % IVA para empresas UE con NIF-IVA.",
+    pt: "+ impostos locais/IVA se aplicável · 0% de IVA para empresas da UE com VAT ID.",
+    it: "+ IVA locale ove applicabile · 0% IVA per aziende UE con Partita IVA comunitaria."
+  };
+  for (const lang of Object.keys(taxNotes)) {
+    if (window.CHRONEX_I18N[lang]) {
+      window.CHRONEX_I18N[lang].taxNote = taxNotes[lang];
     }
   }
 })();
