@@ -1147,14 +1147,17 @@ const SCENARIOS = {
                 }
             }
 
-            // Wait explicitly for auto-centered file/folder cards to render on the Evolution Map canvas
-            const canvasCard = evoFrame.locator('#main-canvas .file-group, #main-canvas .folder-container').first();
+            // Wait explicitly for auto-centered file cards to render, then click their headers to reveal parsed AST elements
+            const fileTitles = evoFrame.locator('#main-canvas .file-group .file-title');
             try {
-                await canvasCard.waitFor({ state: 'visible', timeout: 6000 });
-                await sleep(500);
-                const cardBox = await canvasCard.boundingBox();
-                if (cardBox) {
-                    await driver.smoothMove(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2, 600);
+                await fileTitles.first().waitFor({ state: 'visible', timeout: 6000 });
+                await sleep(450);
+                const count = Math.min(2, await fileTitles.count());
+                for (let i = 0; i < count; i++) {
+                    const box = await fileTitles.nth(i).boundingBox();
+                    if (box) {
+                        await driver.smoothClick(box.x + Math.min(40, box.width / 2), box.y + box.height / 2, { duration: 480, after: 750 });
+                    }
                 }
             } catch {}
 
@@ -1167,11 +1170,11 @@ const SCENARIOS = {
                     if (diffBox) {
                         await driver.setCaption(cap('ai_4'));
                         await driver.smoothMove(diffBox.x + diffBox.width / 2, diffBox.y + diffBox.height / 2, 320);
-                        await page.keyboard.down('Control');
+                        await page.keyboard.down('Alt');
                         await page.mouse.wheel(0, 140);
                         await sleep(300);
                         await page.mouse.wheel(0, -140);
-                        await page.keyboard.up('Control');
+                        await page.keyboard.up('Alt');
                         await sleep(500);
                     }
                 } catch {}
