@@ -2605,6 +2605,12 @@ function renderFileGroup(file, position, episodeIndex) {
                     }
                 
                     setTimeout(() => {
+                        if (!autoFittedLayers.has(episodeIndex)) {
+                            if (fitLayerToContent(episodeIndex)) {
+                                autoFittedLayers.add(episodeIndex);
+                                return;
+                            }
+                        }
                         restoreCameraState(episodeIndex);
                     }, 100);
                     return true;
@@ -3131,6 +3137,56 @@ function renderFileGroup(file, position, episodeIndex) {
                     }
                 }
 
+                const autoFittedLayers = new Set();
+                function fitLayerToContent(index) {
+                    const instance = ensurePanzoom(index);
+                    const layer = document.getElementById(\`layer-\${index}\`);
+                    const container = document.getElementById('main-canvas-container');
+                    if (!instance || !layer || !container) return false;
+
+                    const items = layer.querySelectorAll('.folder-container, .file-group');
+                    if (!items || items.length === 0) return false;
+
+                    const containerRect = container.getBoundingClientRect();
+                    if (containerRect.width <= 0 || containerRect.height <= 0) return false;
+
+                    const layerRect = layer.getBoundingClientRect();
+                    const curTransform = instance.getTransform();
+                    const curScale = (curTransform && curTransform.scale) || 1;
+
+                    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+                    items.forEach(el => {
+                        const r = el.getBoundingClientRect();
+                        if (r.width === 0 && r.height === 0) return;
+                        const x1 = (r.left - layerRect.left) / curScale;
+                        const y1 = (r.top - layerRect.top) / curScale;
+                        const x2 = (r.right - layerRect.left) / curScale;
+                        const y2 = (r.bottom - layerRect.top) / curScale;
+                        if (x1 < minX) minX = x1;
+                        if (y1 < minY) minY = y1;
+                        if (x2 > maxX) maxX = x2;
+                        if (y2 > maxY) maxY = y2;
+                    });
+
+                    if (!isFinite(minX) || !isFinite(maxX)) return false;
+
+                    const contentW = Math.max(1, maxX - minX);
+                    const contentH = Math.max(1, maxY - minY);
+                    const pad = 48;
+                    const fitScale = Math.min(
+                        1.0,
+                        Math.max(0.35, Math.min((containerRect.width - pad * 2) / contentW, (containerRect.height - pad * 2) / contentH))
+                    );
+
+                    const targetX = (containerRect.width - contentW * fitScale) / 2 - minX * fitScale;
+                    const targetY = (containerRect.height - contentH * fitScale) / 2 - minY * fitScale;
+
+                    instance.zoomAbs(0, 0, fitScale);
+                    instance.moveTo(targetX, targetY);
+                    saveCameraState(index);
+                    return true;
+                }
+
                 function restoreCameraState(index) {
                     const instance = panzoomInstances.get(index);
                     const layer = document.getElementById(\`layer-\${index}\`);
@@ -3140,6 +3196,8 @@ function renderFileGroup(file, position, episodeIndex) {
                     if (savedState) {
                         instance.zoomAbs(savedState.x, savedState.y, savedState.scale);
                         instance.moveTo(savedState.x, savedState.y);
+                    } else {
+                        fitLayerToContent(index);
                     }
                 }
                 
@@ -4017,9 +4075,14 @@ function renderFileGroup(file, position, episodeIndex) {
                 }
 
                 function resetView() {
-                    cameraStates.clear();    
+                    cameraStates.clear();
+                    autoFittedLayers.clear();
+                    if (fitLayerToContent(currentEpisodeIndex)) {
+                        autoFittedLayers.add(currentEpisodeIndex);
+                        return;
+                    }
                     const container = document.getElementById('main-canvas-container');
-                    if (!container) return;    
+                    if (!container) return;
                     const containerRect = container.getBoundingClientRect();
                     const centerX = containerRect.width / 4;
                     const centerY = containerRect.height / 4;
@@ -4028,15 +4091,7 @@ function renderFileGroup(file, position, episodeIndex) {
                     if (activeInstance) {
                         activeInstance.zoomAbs(0, 0, defaultScale);
                         activeInstance.moveTo(centerX, centerY);
-                        saveCameraState(currentEpisodeIndex);
                     }
-                    panzoomInstances.forEach((instance, episodeIndex) => {
-                        if (instance && episodeIndex !== currentEpisodeIndex) {
-                            instance.zoomAbs(0, 0, defaultScale);
-                            instance.moveTo(centerX, centerY);
-                            saveCameraState(episodeIndex);
-                        }
-                    });
                 }
 
                 function setupEventListeners() {

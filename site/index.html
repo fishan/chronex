@@ -482,13 +482,14 @@
       document.getElementById("team-sub").textContent = isMonthly ? dict.tierTeamSubMonthly : dict.tierTeamSubYearly;
     }
 
+    const VIDEO_VER = "3";
     function updateVideosForLang(lang) {
       document.querySelectorAll('video[data-video]').forEach(video => {
         const name = video.getAttribute('data-video');
-        const targetSrc = `assets/videos/${lang}/${name}.mp4`;
+        const targetSrc = `assets/videos/${lang}/${name}.mp4?v=${VIDEO_VER}`;
         if (video.getAttribute('src') !== targetSrc) {
           video.onerror = () => {
-            const fallback = `assets/videos/en/${name}.mp4`;
+            const fallback = `assets/videos/en/${name}.mp4?v=${VIDEO_VER}`;
             if (video.getAttribute('src') !== fallback) {
               video.onerror = null;
               video.setAttribute('src', fallback);

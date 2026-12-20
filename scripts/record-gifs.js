@@ -438,7 +438,7 @@ function writeFramesConcatList(frames, framesDir) {
     for (let i = 0; i < frames.length; i++) {
         const file = frames[i].file.replace(/\\/g, '/');
         const nextTs = i < frames.length - 1 ? frames[i + 1].ts : frames[i].ts + 120;
-        const durSec = Math.max(0.05, Math.min(1.2, (nextTs - frames[i].ts) / 1000));
+        const durSec = Math.max(0.05, Math.min(0.65, (nextTs - frames[i].ts) / 1000));
         concatLines.push(`file '${file}'`);
         concatLines.push(`duration ${durSec.toFixed(3)}`);
     }
@@ -1112,23 +1112,23 @@ const SCENARIOS = {
                 "    }",
                 "}"
             ].join('\n'), 'utf8');
-            // Give AI debounce (400ms) + episodeEndDelay (800ms) plenty of margin so episode finalizes reliably
-            await sleep(3200);
+            // Wait for AI debounce (400ms) + episodeEndDelay (800ms) without long dead air
+            await sleep(1700);
 
             await driver.setCaption(cap('ai_3'));
             if (chrBox) {
-                await driver.smoothMove(chrBox.x + chrBox.width / 2, chrBox.y + chrBox.height / 2, 420);
-                await sleep(250);
+                await driver.smoothMove(chrBox.x + chrBox.width / 2, chrBox.y + chrBox.height / 2, 380);
+                await sleep(180);
             }
             const mapBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.showEvolutionMap.title')).first();
-            await driver.clickLocator(mapBtn, { duration: 380, after: 1800 });
+            await driver.clickLocator(mapBtn, { duration: 350, after: 1100 });
 
             const { frame: evoFrame } = await driver.findWebviewFrame('#metro-map-container, #main-canvas', 15000);
-            await sleep(1000);
+            await sleep(500);
 
             // Wait until at least 2 metro-nodes exist (Track started + actual AI episode); click refresh if needed
             let nodeCount = 0;
-            const epDeadline = Date.now() + 12000;
+            const epDeadline = Date.now() + 8000;
             while (Date.now() < epDeadline) {
                 nodeCount = await evoFrame.locator('.metro-node').count();
                 if (nodeCount >= 2) break;
@@ -1136,55 +1136,51 @@ const SCENARIOS = {
                 if (await refBtn.isVisible()) {
                     await refBtn.click().catch(() => {});
                 }
-                await sleep(900);
+                await sleep(600);
             }
 
             if (nodeCount > 0) {
                 const lastNode = evoFrame.locator('.metro-node').nth(nodeCount - 1);
                 const lastBox = await lastNode.boundingBox();
                 if (lastBox) {
-                    await driver.smoothClick(lastBox.x + lastBox.width / 2, lastBox.y + lastBox.height / 2, { duration: 450, after: 1800 });
+                    await driver.smoothClick(lastBox.x + lastBox.width / 2, lastBox.y + lastBox.height / 2, { duration: 420, after: 1000 });
                 }
             }
 
-            // Wait explicitly for file/folder cards to render on the Evolution Map canvas
-            const canvasCard = evoFrame.locator('#main-canvas .file-node, #main-canvas .file-card, #main-canvas .folder-container, #main-canvas .entity-item').first();
+            // Wait explicitly for auto-centered file/folder cards to render on the Evolution Map canvas
+            const canvasCard = evoFrame.locator('#main-canvas .file-group, #main-canvas .folder-container').first();
             try {
-                await canvasCard.waitFor({ state: 'visible', timeout: 8000 });
+                await canvasCard.waitFor({ state: 'visible', timeout: 6000 });
+                await sleep(500);
                 const cardBox = await canvasCard.boundingBox();
                 if (cardBox) {
-                    // Gently glide cursor over the rendered canvas card so screencast captures 2+ seconds of the cards
-                    await driver.smoothMove(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2, 700);
+                    await driver.smoothMove(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2, 600);
                 }
-                await sleep(1000);
-            } catch {
-                await sleep(1500);
-            }
+            } catch {}
 
-            // Toggle a diff card if available and scroll with Ctrl+Wheel
-            try {
-                await driver.clickInWebview('.entity-diff-btn', { duration: 450, after: 900, timeout: 3000 });
-                const { locator: diffLoc } = await driver.findWebviewFrame('.diff-view', 3000);
-                const diffBox = await diffLoc.boundingBox();
-                if (diffBox) {
-                    await driver.setCaption(cap('ai_4'));
-                    await driver.smoothMove(diffBox.x + diffBox.width / 2, diffBox.y + diffBox.height / 2, 350);
-                    await page.keyboard.down('Control');
-                    await page.mouse.wheel(0, 140);
-                    await sleep(400);
-                    await page.mouse.wheel(0, -140);
-                    await page.keyboard.up('Control');
-                    await sleep(900);
-                }
-            } catch {
-                await sleep(800);
+            // Instant check for diff button (no 3s stall if files are newly added)
+            if (await evoFrame.locator('.entity-diff-btn').count() > 0) {
+                try {
+                    await driver.clickInWebview('.entity-diff-btn', { duration: 400, after: 700, timeout: 2000 });
+                    const { locator: diffLoc } = await driver.findWebviewFrame('.diff-view', 2000);
+                    const diffBox = await diffLoc.boundingBox();
+                    if (diffBox) {
+                        await driver.setCaption(cap('ai_4'));
+                        await driver.smoothMove(diffBox.x + diffBox.width / 2, diffBox.y + diffBox.height / 2, 320);
+                        await page.keyboard.down('Control');
+                        await page.mouse.wheel(0, 140);
+                        await sleep(300);
+                        await page.mouse.wheel(0, -140);
+                        await page.keyboard.up('Control');
+                        await sleep(500);
+                    }
+                } catch {}
             }
 
             await driver.setCaption(cap('ai_done'));
-            // Small smooth cursor nudge so the final caption + canvas cards stay visible for ~2s in the output video
-            await driver.smoothMove(760, 380, 600);
-            await driver.smoothMove(780, 380, 900);
-            await sleep(600);
+            await driver.smoothMove(720, 360, 500);
+            await driver.smoothMove(750, 360, 800);
+            await sleep(400);
         }
     },
 
