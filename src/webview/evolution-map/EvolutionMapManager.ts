@@ -591,6 +591,12 @@ export class EvolutionMapManager {
             filesModeChanges: vscode.l10n.t("Changes only"),
             filesModeAll: vscode.l10n.t("All files"),
             filesModeTooltip: vscode.l10n.t("Episode file view: changed/added/deleted files only, or all files"),
+            legendRmbDrag: vscode.l10n.t("RMB Drag"),
+            legendMoveCanvas: vscode.l10n.t("Move View"),
+            legendScroll: vscode.l10n.t("Scroll"),
+            legendZoom: vscode.l10n.t("Canvas Zoom"),
+            legendAltScroll: vscode.l10n.t("Alt + Scroll"),
+            legendScrollDiff: vscode.l10n.t("Scroll open diff"),
             track: vscode.l10n.t("Track"),
             period: vscode.l10n.t("Period"),
             event: vscode.l10n.t("Event"),
@@ -947,6 +953,24 @@ export class EvolutionMapManager {
                 .entity-item.focused { width: 200%; box-shadow: 0 8px 30px rgba(0,0,0,0.5); z-index: 1002; border: 1px solid var(--vscode-focus-border); background-color: var(--vscode-editor-background); }
                 .entity-item.focused .entity-content { max-height: none; overflow-y: visible; }
                 .zoom-controls { position: absolute; bottom: 20px; right: 20px; display: flex; gap: 10px; z-index: 1000; }
+                #info-panel {
+                    position: absolute;
+                    top: 10px;
+                    right: 12px;
+                    z-index: 900;
+                    background: var(--vscode-editorWidget-background, #252526);
+                    border: 1px solid var(--vscode-editorWidget-border, #454545);
+                    padding: 6px 10px;
+                    border-radius: 3px;
+                    font-size: 11px;
+                    line-height: 1.45;
+                    pointer-events: none;
+                    box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+                }
+                .info-row { display: flex; justify-content: space-between; margin-bottom: 2px; }
+                .info-row:last-child { margin-bottom: 0; }
+                .info-key { font-weight: normal; margin-right: 14px; color: var(--vscode-textPreformat-foreground, #ce9178); white-space: nowrap; }
+                .info-desc { color: var(--vscode-descriptionForeground, #cccccc); white-space: nowrap; }
                 .zoom-btn { width: 32px; height: 32px; border: 1px solid #30363d; border-radius: 4px; background: var(--vscode-editor-background); color: #c9d1d9; cursor: pointer; display: flex; align-items: center; justify-content: center; font-size: 16px; }
                 .settings-menu-container { position: relative; } .menu-icon { cursor: pointer; padding: 4px; border-radius: 4px; display: flex; align-items: center; gap: 4px; }
                 .menu-icon-label { font-size: 11px; white-space: nowrap; }
@@ -1662,6 +1686,11 @@ export class EvolutionMapManager {
     
                 <div id="main-content-panel">
                     <div id="main-canvas-container">
+                        <div id="info-panel">
+                            <div class="info-row"><span class="info-key">${i18n.legendRmbDrag}</span><span class="info-desc">${i18n.legendMoveCanvas}</span></div>
+                            <div class="info-row"><span class="info-key">${i18n.legendScroll}</span><span class="info-desc">${i18n.legendZoom}</span></div>
+                            <div class="info-row"><span class="info-key">${i18n.legendAltScroll}</span><span class="info-desc">${i18n.legendScrollDiff}</span></div>
+                        </div>
                         <div id="main-canvas"></div>
                         <div id="welcome-screen" class="hidden no-pan">
                             <div class="welcome-card">
@@ -3076,7 +3105,7 @@ function renderFileGroup(file, position, episodeIndex) {
                         maxZoom: 1, minZoom: 0.1,
                         filterTarget: (e) => { return e.target.closest('.no-pan'); },
                         beforeWheel: (e) => {
-                            if (e.ctrlKey && e.target && e.target.closest) {
+                            if ((e.altKey || e.ctrlKey) && e.target && e.target.closest) {
                                 const scrollable = e.target.closest('.diff-view, .entity-content, .version-diff-container');
                                 if (scrollable) {
                                     e.preventDefault();
@@ -4099,6 +4128,41 @@ function renderFileGroup(file, position, episodeIndex) {
                     if (mainCanvasContainer) {
                         mainCanvasContainer.addEventListener('contextmenu', (e) => {
                             e.preventDefault();
+                        });
+                    }
+
+                    // Right-mouse-button (RMB) drag panning on the Evolution Map canvas
+                    const canvasPanHost = document.getElementById('main-canvas-container');
+                    if (canvasPanHost) {
+                        let rmbPanning = false;
+                        let rmbLastX = 0;
+                        let rmbLastY = 0;
+                        canvasPanHost.addEventListener('mousedown', (e) => {
+                            if (e.button !== 2) return;
+                            if (e.target && e.target.closest && e.target.closest('.no-pan')) return;
+                            rmbPanning = true;
+                            rmbLastX = e.clientX;
+                            rmbLastY = e.clientY;
+                            canvasPanHost.style.cursor = 'grabbing';
+                            e.preventDefault();
+                        });
+                        window.addEventListener('mousemove', (e) => {
+                            if (!rmbPanning) return;
+                            const dx = e.clientX - rmbLastX;
+                            const dy = e.clientY - rmbLastY;
+                            rmbLastX = e.clientX;
+                            rmbLastY = e.clientY;
+                            const inst = ensurePanzoom(currentEpisodeIndex);
+                            if (inst && (dx !== 0 || dy !== 0)) {
+                                inst.moveBy(dx, dy, false);
+                                saveCameraState(currentEpisodeIndex);
+                            }
+                        });
+                        window.addEventListener('mouseup', (e) => {
+                            if (rmbPanning && e.button === 2) {
+                                rmbPanning = false;
+                                canvasPanHost.style.cursor = '';
+                            }
                         });
                     }
 

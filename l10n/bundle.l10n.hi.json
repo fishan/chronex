@@ -282,5 +282,7 @@
   "Track Created": "ट्रैक बनाया गया",
   "Activity": "गतिविधि",
   "\\${i18n.fileNotExist}": "\\${i18n.fileNotExist}",
-  "\\${i18n.fileDeletedHistory}": "\\${i18n.fileDeletedHistory}"
+  "\\${i18n.fileDeletedHistory}": "\\${i18n.fileDeletedHistory}",
+  "RMB Drag": "RMB ड्रैग",
+  "Scroll open diff": "खुले diff को स्क्रॉल करें"
 }

@@ -282,5 +282,7 @@
   "Track Created": "轨道已创建",
   "Activity": "活动",
   "\\${i18n.fileNotExist}": "此时该文件在编年史中尚不存在。",
-  "\\${i18n.fileDeletedHistory}": "文件已被删除。历史记录不可用。"
+  "\\${i18n.fileDeletedHistory}": "文件已被删除。历史记录不可用。",
+  "RMB Drag": "右键拖动",
+  "Scroll open diff": "滚动展开的 diff"
 }

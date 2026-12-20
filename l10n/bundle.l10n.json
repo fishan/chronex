@@ -282,5 +282,7 @@
   "Track Created": "Track Created",
   "Activity": "Activity",
   "\\${i18n.fileNotExist}": "\\${i18n.fileNotExist}",
-  "\\${i18n.fileDeletedHistory}": "\\${i18n.fileDeletedHistory}"
+  "\\${i18n.fileDeletedHistory}": "\\${i18n.fileDeletedHistory}",
+  "RMB Drag": "RMB Drag",
+  "Scroll open diff": "Scroll open diff"
 }

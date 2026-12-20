@@ -282,5 +282,7 @@
   "Track Created": "Trilha Criada",
   "Activity": "Atividade",
   "\\${i18n.fileNotExist}": "\\${i18n.fileNotExist}",
-  "\\${i18n.fileDeletedHistory}": "\\${i18n.fileDeletedHistory}"
+  "\\${i18n.fileDeletedHistory}": "\\${i18n.fileDeletedHistory}",
+  "RMB Drag": "Arrastar (botão dir.)",
+  "Scroll open diff": "Rolar diff aberto"
 }

@@ -282,5 +282,7 @@
   "Track Created": "トラック作成",
   "Activity": "アクティビティ",
   "\\${i18n.fileNotExist}": "この時点ではクロニクルにファイルが存在しませんでした。",
-  "\\${i18n.fileDeletedHistory}": "ファイルは削除されました。履歴は利用できません。"
+  "\\${i18n.fileDeletedHistory}": "ファイルは削除されました。履歴は利用できません。",
+  "RMB Drag": "右ドラッグ",
+  "Scroll open diff": "展開中の diff をスクロール"
 }
