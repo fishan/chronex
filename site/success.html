@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="graphite-amber">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chronex — License Activation</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/png" href="assets/chronex_logo_clear.png" />
+  <script>
+    (function () {
+      var themes = ['graphite-amber', 'slate-steel', 'obsidian-emerald', 'warm-paper'];
+      var saved = null;
+      try {
+        saved = localStorage.getItem('chronex_site_theme') || sessionStorage.getItem('chronex_site_theme');
+      } catch (e) {}
+      var chosen = (saved && themes.indexOf(saved) !== -1) ? saved : 'graphite-amber';
+      document.documentElement.setAttribute('data-theme', chosen);
+    })();
+  </script>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    .success-wrap {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 64px 0 88px;
+    }
+    .success-card {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      padding: 36px 32px;
+      text-align: left;
+      box-shadow: var(--shadow);
+    }
+    .success-card h1 {
+      font-size: clamp(24px, 3vw, 32px);
+      margin: 12px 0 10px;
+      text-align: left;
+    }
+    .success-lead {
+      color: var(--muted);
+      margin-bottom: 24px;
+      font-size: 15px;
+    }
+    .key-pre {
+      word-break: break-all;
+      white-space: pre-wrap;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      line-height: 1.55;
+      padding: 16px;
+      margin: 0;
+      user-select: all;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px;
+      margin: 20px 0 28px;
+    }
+    .meta-item {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+    }
+    .meta-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .meta-value {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text);
+      word-break: break-word;
+    }
+    .steps-list {
+      margin: 12px 0 28px;
+      padding-left: 20px;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.75;
+    }
+    .steps-list strong {
+      color: var(--text);
+    }
+    .status-box {
+      padding: 18px 20px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      font-size: 14px;
+      color: var(--muted);
+    }
+    .status-box.err {
+      border-color: rgba(220, 38, 38, 0.45);
+      color: #ef4444;
+    }
+    .actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 24px;
+    }
+  </style>
+</head>
+<body>
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="brand" href="/">
+        <img src="assets/chronex_logo_clear.png" alt="Chronex logo" />
+        <span>Chronex</span>
+      </a>
+      <nav class="nav-links">
+        <a href="/#pricing" id="nav-back">Back to Chronex</a>
+        <a href="https://github.com/fishan/chronex" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <div class="container success-wrap">
+      <div class="success-card">
+        <span class="pill accent" id="badge-text">Offline Ed25519 License</span>
+        <h1 id="page-title">Verifying your payment…</h1>
+        <p class="success-lead" id="page-lead">Please wait a moment while we generate your offline license key.</p>
+
+        <div id="state-loading" class="status-box">
+          Checking Stripe session and signing your Ed25519 key…
+        </div>
+
+        <div id="state-error" class="status-box err" style="display:none;"></div>
+
+        <div id="state-ready" style="display:none;">
+          <div class="code-box">
+            <div class="code-box-head">
+              <span id="key-box-title">Your Chronex License Key (CHX1)</span>
+              <button class="copy-btn" id="copy-key-btn" type="button">Copy</button>
+            </div>
+            <pre class="key-pre" id="license-key-text"></pre>
+          </div>
+
+          <div class="meta-grid">
+            <div class="meta-item">
+              <div class="meta-label" id="lbl-plan">Plan</div>
+              <div class="meta-value" id="val-plan">—</div>
+            </div>
+            <div class="meta-item">
+              <div class="meta-label" id="lbl-seats">Seats</div>
+              <div class="meta-value" id="val-seats">—</div>
+            </div>
+            <div class="meta-item">
+              <div class="meta-label" id="lbl-email">Licensee</div>
+              <div class="meta-value" id="val-email">—</div>
+            </div>
+            <div class="meta-item">
+              <div class="meta-label" id="lbl-expires">Valid Until</div>
+              <div class="meta-value" id="val-expires">—</div>
+            </div>
+          </div>
+
+          <h3 id="how-title" style="margin:0 0 8px;font-size:16px;">How to activate in VS Code</h3>
+          <ol class="steps-list" id="how-steps">
+            <li>Open the Command Palette (<strong>Ctrl+Shift+P</strong> / <strong>Cmd+Shift+P</strong>).</li>
+            <li>Run <strong>Chronex: Manage License</strong>.</li>
+            <li>Choose <strong>Enter License Key</strong> and paste the key above. Verification is 100% offline.</li>
+          </ol>
+
+          <p class="price-sub" id="email-note" style="margin-bottom:0;">
+            A backup copy of this key has also been sent to your checkout email.
+          </p>
+        </div>
+
+        <div class="actions-row">
+          <a class="btn btn-secondary" href="/" id="btn-home">Return to chronexplorer.dev</a>
+          <a class="btn btn-secondary" href="mailto:chronexplorer@gmail.com" id="btn-support">Support</a>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const STRINGS = {
+      en: {
+        back: 'Back to Chronex',
+        verifyingTitle: 'Verifying your payment…',
+        verifyingLead: 'Please wait a moment while we generate your offline Ed25519 license key.',
+        readyTitle: 'Thank you! Your Chronex License is Ready',
+        readyLead: 'Copy your signed offline license key below and paste it into VS Code.',
+        copy: 'Copy Key',
+        copied: 'Copied!',
+        plan: 'Plan',
+        seats: 'Seats',
+        licensee: 'Licensee',
+        expires: 'Valid Until',
+        howTitle: 'How to activate in VS Code',
+        steps: [
+          'Open the Command Palette (<strong>Ctrl+Shift+P</strong> / <strong>Cmd+Shift+P</strong>).',
+          'Run <strong>Chronex: Manage License</strong>.',
+          'Select <strong>Enter License Key</strong> and paste the key above. Verification is 100% offline.'
+        ],
+        emailNote: 'A backup copy of this key is also sent to your checkout email.',
+        missingSession: 'No checkout session_id found in URL. If you already completed payment, check your email or contact chronexplorer@gmail.com.',
+        home: 'Return to chronexplorer.dev',
+        support: 'Contact Support'
+      },
+      ru: {
+        back: 'На главную',
+        verifyingTitle: 'Проверяем оплату…',
+        verifyingLead: 'Подождите секунду — мы формируем ваш офлайн-ключ Ed25519.',
+        readyTitle: 'Спасибо! Ваша лицензия Chronex готова',
+        readyLead: 'Скопируйте подписанный офлайн-ключ ниже и вставьте его в VS Code.',
+        copy: 'Скопировать ключ',
+        copied: 'Скопировано!',
+        plan: 'Тариф',
+        seats: 'Мест',
+        licensee: 'Владелец',
+        expires: 'Действует до',
+        howTitle: 'Как активировать в VS Code',
+        steps: [
+          'Откройте палитру команд (<strong>Ctrl+Shift+P</strong> / <strong>Cmd+Shift+P</strong>).',
+          'Выполните команду <strong>Chronex: Manage License</strong>.',
+          'Выберите <strong>Enter License Key</strong> и вставьте ключ выше. Проверка работает на 100% офлайн.'
+        ],
+        emailNote: 'Копия ключа также отправлена на указанный при оплате email.',
+        missingSession: 'В адресе отсутствует session_id. Если вы уже оплатили, проверьте почту или напишите на chronexplorer@gmail.com.',
+        home: 'Вернуться на chronexplorer.dev',
+        support: 'Поддержка'
+      },
+      zh: {
+        back: '返回首页',
+        verifyingTitle: '正在验证付款…',
+        verifyingLead: '请稍候，正在生成您的离线 Ed25519 许可证密钥。',
+        readyTitle: '感谢购买！您的 Chronex 许可证已就绪',
+        readyLead: '复制下方离线密钥并粘贴到 VS Code 中即可激活。',
+        copy: '复制密钥',
+        copied: '已复制！',
+        plan: '方案',
+        seats: '席位',
+        licensee: '授权对象',
+        expires: '有效期至',
+        howTitle: '如何在 VS Code 中激活',
+        steps: [
+          '打开命令面板（<strong>Ctrl+Shift+P</strong> / <strong>Cmd+Shift+P</strong>）。',
+          '运行 <strong>Chronex: Manage License</strong>。',
+          '选择 <strong>Enter License Key</strong> 并粘贴上方密钥，100% 离线验证。'
+        ],
+        emailNote: '密钥备份也已发送至您的结账邮箱。',
+        missingSession: 'URL 中缺少 session_id。如已完成付款，请查收邮件或联系 chronexplorer@gmail.com。',
+        home: '返回 chronexplorer.dev',
+        support: '联系支持'
+      },
+      ja: {
+        back: 'ホームへ戻る',
+        verifyingTitle: 'お支払いを確認中…',
+        verifyingLead: 'オフライン Ed25519 ライセンスキーを生成しています。',
+        readyTitle: 'ご購入ありがとうございます！ライセンスキーが発行されました',
+        readyLead: '以下のキーをコピーして VS Code に貼り付けてください。',
+        copy: 'キーをコピー',
+        copied: 'コピーしました！',
+        plan: 'プラン',
+        seats: 'シート数',
+        licensee: 'ライセンス名義',
+        expires: '有効期限',
+        howTitle: 'VS Code での有効化手順',
+        steps: [
+          'コマンドパレットを開きます（<strong>Ctrl+Shift+P</strong> / <strong>Cmd+Shift+P</strong>）。',
+          '<strong>Chronex: Manage License</strong> を実行します。',
+          '<strong>Enter License Key</strong> を選び、上のキーを貼り付けます（完全オフライン検証）。'
+        ],
+        emailNote: 'バックアップ用キーをご登録メールアドレスにも送信しました。',
+        missingSession: 'URL に session_id が見つかりません。決済済みの場合はメールをご確認ください。',
+        home: 'chronexplorer.dev に戻る',
+        support: 'サポート'
+      },
+      de: {
+        back: 'Zurück',
+        verifyingTitle: 'Zahlung wird geprüft…',
+        verifyingLead: 'Bitte warten Sie einen Moment, während Ihr Offline-Ed25519-Lizenzschlüssel erstellt wird.',
+        readyTitle: 'Vielen Dank! Ihre Chronex-Lizenz ist bereit',
+        readyLead: 'Kopieren Sie Ihren Offline-Lizenzschlüssel und fügen Sie ihn in VS Code ein.',
+        copy: 'Schlüssel kopieren',
+        copied: 'Kopiert!',
+        plan: 'Tarif',
+        seats: 'Plätze',
+        licensee: 'Lizenznehmer',
+        expires: 'Gültig bis',
+        howTitle: 'Aktivierung in VS Code',
+        steps: [
+          'Befehlspalette öffnen (<strong>Ctrl+Shift+P</strong> / <strong>Cmd+Shift+P</strong>).',
+          '<strong>Chronex: Manage License</strong> ausführen.',
+          '<strong>Enter License Key</strong> wählen und Schlüssel einfügen (100 % offline).'
+        ],
+        emailNote: 'Eine Kopie wurde auch an Ihre Checkout-E-Mail gesendet.',
+        missingSession: 'Keine session_id in der URL gefunden. Bei Fragen: chronexplorer@gmail.com.',
+        home: 'Zurück zu chronexplorer.dev',
+        support: 'Support'
+      },
+      fr: {
+        back: 'Retour',
+        verifyingTitle: 'Vérification du paiement…',
+        verifyingLead: 'Veuillez patienter pendant la génération de votre clé hors ligne Ed25519.',
+        readyTitle: 'Merci ! Votre licence Chronex est prête',
+        readyLead: 'Copiez votre clé de licence hors ligne ci-dessous et collez-la dans VS Code.',
+        copy: 'Copier la clé',
+        copied: 'Copié !',
+        plan: 'Offre',
+        seats: 'Postes',
+        licensee: 'Titulaire',
+        expires: 'Valide jusqu’au',
+        howTitle: 'Comment activer dans VS Code',
+        steps: [
+          'Ouvrez la palette de commandes (<strong>Ctrl+Shift+P</strong> / <strong>Cmd+Shift+P</strong>).',
+          'Exécutez <strong>Chronex: Manage License</strong>.',
+          'Choisissez <strong>Enter License Key</strong> et collez la clé (vérification 100 % hors ligne).'
+        ],
+        emailNote: 'Une copie de sauvegarde a également été envoyée à votre e-mail.',
+        missingSession: 'Aucun session_id dans l’URL. Contact : chronexplorer@gmail.com.',
+        home: 'Retour sur chronexplorer.dev',
+        support: 'Support'
+      },
+      es: {
+        back: 'Volver',
+        verifyingTitle: 'Verificando tu pago…',
+        verifyingLead: 'Espera un momento mientras generamos tu clave de licencia offline Ed25519.',
+        readyTitle: '¡Gracias! Tu licencia de Chronex está lista',
+        readyLead: 'Copia tu clave offline firmada y pégala en VS Code.',
+        copy: 'Copiar clave',
+        copied: '¡Copiado!',
+        plan: 'Plan',
+        seats: 'Asientos',
+        licensee: 'Titular',
+        expires: 'Válido hasta',
+        howTitle: 'Cómo activar en VS Code',
+        steps: [
+          'Abre la paleta de comandos (<strong>Ctrl+Shift+P</strong> / <strong>Cmd+Shift+P</strong>).',
+          'Ejecuta <strong>Chronex: Manage License</strong>.',
+          'Selecciona <strong>Enter License Key</strong> y pega la clave arriba (100 % offline).'
+        ],
+        emailNote: 'También enviamos una copia de respaldo a tu correo electrónico.',
+        missingSession: 'Falta session_id en la URL. Contacta a chronexplorer@gmail.com.',
+        home: 'Volver a chronexplorer.dev',
+        support: 'Soporte'
+      },
+      pt: {
+        back: 'Voltar',
+        verifyingTitle: 'Verificando pagamento…',
+        verifyingLead: 'Aguarde um momento enquanto geramos sua chave offline Ed25519.',
+        readyTitle: 'Obrigado! Sua licença Chronex está pronta',
+        readyLead: 'Copie a chave offline abaixo e cole no VS Code.',
+        copy: 'Copiar chave',
+        copied: 'Copiado!',
+        plan: 'Plano',
+        seats: 'Assentos',
+        licensee: 'Licenciado',
+        expires: 'Válido até',
+        howTitle: 'Como ativar no VS Code',
+        steps: [
+          'Abra a paleta de comandos (<strong>Ctrl+Shift+P</strong> / <strong>Cmd+Shift+P</strong>).',
+          'Execute <strong>Chronex: Manage License</strong>.',
+          'Escolha <strong>Enter License Key</strong> e cole a chave acima (100% offline).'
+        ],
+        emailNote: 'Uma cópia de backup também foi enviada para o seu e-mail.',
+        missingSession: 'Nenhum session_id encontrado na URL. Contato: chronexplorer@gmail.com.',
+        home: 'Voltar para chronexplorer.dev',
+        support: 'Suporte'
+      },
+      it: {
+        back: 'Indietro',
+        verifyingTitle: 'Verifica del pagamento…',
+        verifyingLead: 'Attendi un istante mentre generiamo la tua chiave offline Ed25519.',
+        readyTitle: 'Grazie! La tua licenza Chronex è pronta',
+        readyLead: 'Copia la chiave offline firmata qui sotto e incollala in VS Code.',
+        copy: 'Copia chiave',
+        copied: 'Copiato!',
+        plan: 'Piano',
+        seats: 'Posti',
+        licensee: 'Titolare',
+        expires: 'Valido fino al',
+        howTitle: 'Come attivare in VS Code',
+        steps: [
+          'Apri la Command Palette (<strong>Ctrl+Shift+P</strong> / <strong>Cmd+Shift+P</strong>).',
+          'Esegui <strong>Chronex: Manage License</strong>.',
+          'Scegli <strong>Enter License Key</strong> e incolla la chiave (100% offline).'
+        ],
+        emailNote: 'Una copia di backup è stata inviata anche alla tua email.',
+        missingSession: 'Nessun session_id nell’URL. Contatta chronexplorer@gmail.com.',
+        home: 'Torna su chronexplorer.dev',
+        support: 'Supporto'
+      },
+      hi: {
+        back: 'वापस जाएं',
+        verifyingTitle: 'भुगतान सत्यापित किया जा रहा है…',
+        verifyingLead: 'कृपया प्रतीक्षा करें, आपकी ऑफ़लाइन Ed25519 लाइसेंस कुंजी तैयार हो रही है।',
+        readyTitle: 'धन्यवाद! आपकी Chronex लाइसेंस कुंजी तैयार है',
+        readyLead: 'नीचे दी गई ऑफ़लाइन कुंजी कॉपी करें और VS Code में पेस्ट करें।',
+        copy: 'कुंजी कॉपी करें',
+        copied: 'कॉपी हो गई!',
+        plan: 'प्लान',
+        seats: 'सीटें',
+        licensee: 'लाइसेंसधारक',
+        expires: 'वैधता तिथि',
+        howTitle: 'VS Code में कैसे सक्रिय करें',
+        steps: [
+          'Command Palette खोलें (<strong>Ctrl+Shift+P</strong> / <strong>Cmd+Shift+P</strong>)।',
+          '<strong>Chronex: Manage License</strong> चलाएं।',
+          '<strong>Enter License Key</strong> चुनें और ऊपर की कुंजी पेस्ट करें (100% ऑफ़लाइन)।'
+        ],
+        emailNote: 'इस कुंजी की एक प्रति आपके ईमेल पर भी भेज दी गई है।',
+        missingSession: 'URL में session_id नहीं मिला। सहायता के लिए chronexplorer@gmail.com पर संपर्क करें।',
+        home: 'chronexplorer.dev पर लौटें',
+        support: 'सहायता'
+      }
+    };
+
+    function detectLang() {
+      try {
+        const saved = localStorage.getItem('chronex_site_lang');
+        if (saved && STRINGS[saved]) return saved;
+      } catch {}
+      const nav = (navigator.language || 'en').toLowerCase().split('-')[0];
+      return STRINGS[nav] ? nav : 'en';
+    }
+
+    const lang = detectLang();
+    const T = STRINGS[lang] || STRINGS.en;
+    document.documentElement.lang = lang;
+
+    document.getElementById('nav-back').textContent = T.back;
+    document.getElementById('page-title').textContent = T.verifyingTitle;
+    document.getElementById('page-lead').textContent = T.verifyingLead;
+    document.getElementById('copy-key-btn').textContent = T.copy;
+    document.getElementById('lbl-plan').textContent = T.plan;
+    document.getElementById('lbl-seats').textContent = T.seats;
+    document.getElementById('lbl-email').textContent = T.licensee;
+    document.getElementById('lbl-expires').textContent = T.expires;
+    document.getElementById('how-title').textContent = T.howTitle;
+    document.getElementById('how-steps').innerHTML = T.steps.map(s => `<li>${s}</li>`).join('');
+    document.getElementById('email-note').textContent = T.emailNote;
+    document.getElementById('btn-home').textContent = T.home;
+    document.getElementById('btn-support').textContent = T.support;
+
+    const loadingEl = document.getElementById('state-loading');
+    const errorEl = document.getElementById('state-error');
+    const readyEl = document.getElementById('state-ready');
+
+    function showError(msg) {
+      loadingEl.style.display = 'none';
+      readyEl.style.display = 'none';
+      errorEl.style.display = 'block';
+      errorEl.textContent = msg;
+      document.getElementById('page-title').textContent = 'Chronex License';
+      document.getElementById('page-lead').textContent = '';
+    }
+
+    async function loadLicense(attempt = 1) {
+      const params = new URLSearchParams(window.location.search);
+      const sessionId = (params.get('session_id') || '').trim();
+      if (!sessionId) {
+        showError(T.missingSession);
+        return;
+      }
+
+      try {
+        const resp = await fetch(`/api/license-from-session?session_id=${encodeURIComponent(sessionId)}`);
+        const data = await resp.json();
+
+        if (resp.status === 202 && data.pending && attempt < 5) {
+          setTimeout(() => loadLicense(attempt + 1), 2000);
+          return;
+        }
+
+        if (!resp.ok || !data.ok || !data.licenseKey) {
+          showError(data.error || 'Could not retrieve license key. Please contact chronexplorer@gmail.com.');
+          return;
+        }
+
+        loadingEl.style.display = 'none';
+        errorEl.style.display = 'none';
+        readyEl.style.display = 'block';
+
+        document.getElementById('page-title').textContent = T.readyTitle;
+        document.getElementById('page-lead').textContent = T.readyLead;
+        document.getElementById('license-key-text').textContent = data.licenseKey;
+
+        const p = data.payload || {};
+        document.getElementById('val-plan').textContent = (p.plan || 'commercial').toUpperCase();
+        document.getElementById('val-seats').textContent = String(p.seats || 1);
+        document.getElementById('val-email').textContent = p.email || p.licensee || '—';
+        document.getElementById('val-expires').textContent = p.expiresAt ? p.expiresAt.slice(0, 10) : '—';
+      } catch (err) {
+        showError('Network error while verifying session. Please refresh the page or email chronexplorer@gmail.com.');
+      }
+    }
+
+    document.getElementById('copy-key-btn').addEventListener('click', async (e) => {
+      const text = document.getElementById('license-key-text').textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        e.target.textContent = T.copied;
+        setTimeout(() => { e.target.textContent = T.copy; }, 1800);
+      } catch {}
+    });
+
+    loadLicense();
+  </script>
+</body>
+</html>

@@ -774,6 +774,61 @@ footer {
   gap: 18px;
 }
 
+/* Checkout & Team Seat Picker */
+.seat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.seat-input {
+  width: 74px;
+  padding: 5px 8px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-align: center;
+}
+
+.seat-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.team-invoice-link {
+  display: block;
+  margin-top: 10px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.team-invoice-link:hover {
+  color: var(--text);
+}
+
+.checkout-status {
+  margin: 18px auto 0;
+  max-width: 640px;
+  text-align: center;
+  font-size: 13.5px;
+  color: #ef4444;
+  min-height: 20px;
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1024px) {
   .grid-3, .pricing-grid {

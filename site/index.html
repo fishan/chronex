@@ -334,7 +334,7 @@
               </ul>
             </div>
             <div style="margin-top:24px;">
-              <a class="btn btn-primary" style="width:100%;" href="#contact" data-topic="license" data-i18n="tierCommBtn">Get Commercial License</a>
+              <button id="buy-commercial-btn" type="button" class="btn btn-primary" style="width:100%;" data-i18n="tierCommBtn">Get Commercial License</button>
             </div>
           </div>
 
@@ -353,11 +353,18 @@
                 <li><span class="dot"></span><span data-i18n="t4">100% local — air-gapped &amp; enterprise friendly</span></li>
               </ul>
             </div>
-            <div style="margin-top:24px;">
-              <a class="btn btn-secondary" style="width:100%;" href="#contact" data-topic="license" data-i18n="tierTeamBtn">Contact for Team Seats</a>
+            <div style="margin-top:20px;">
+              <label class="seat-row" for="team-seats">
+                <span>Seats (5+)</span>
+                <input id="team-seats" class="seat-input" type="number" min="5" max="500" value="5" />
+              </label>
+              <button id="buy-team-btn" type="button" class="btn btn-secondary" style="width:100%;" data-i18n="tierTeamBtn">Buy Team License</button>
+              <a class="team-invoice-link" href="#contact" data-topic="license">Need custom B2B invoice / PO?</a>
             </div>
           </div>
         </div>
+
+        <div id="checkout-status" class="checkout-status" role="status" aria-live="polite"></div>
 
         <p class="payment-note" data-i18n="paymentNote">
           Global checkout via Stripe: Visa, Mastercard, Apple Pay, Google Pay, Alipay, WeChat Pay, SEPA, JCB &amp; Multibanco.
@@ -541,6 +548,57 @@
         if (sel && topic) sel.value = topic;
       });
     });
+
+    // Stripe Checkout handler
+    async function startCheckout(plan, seats, triggerBtn) {
+      const statusEl = document.getElementById('checkout-status');
+      if (statusEl) statusEl.textContent = '';
+      const originalText = triggerBtn.textContent;
+      triggerBtn.disabled = true;
+      triggerBtn.textContent = '...';
+
+      try {
+        const resp = await fetch('/api/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            plan,
+            billing: billingMode,
+            lang: currentLang,
+            seats,
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.ok && data.ok && data.url) {
+          window.location.href = data.url;
+          return;
+        }
+        throw new Error(data.error || ('Checkout unavailable (HTTP ' + resp.status + ')'));
+      } catch (err) {
+        if (statusEl) {
+          statusEl.textContent = (err && err.message) ? err.message : 'Unable to start checkout. Please use the contact form below.';
+        }
+        triggerBtn.disabled = false;
+        triggerBtn.textContent = originalText;
+      }
+    }
+
+    const buyCommBtn = document.getElementById('buy-commercial-btn');
+    if (buyCommBtn) {
+      buyCommBtn.addEventListener('click', () => startCheckout('commercial', 1, buyCommBtn));
+    }
+
+    const buyTeamBtn = document.getElementById('buy-team-btn');
+    const teamSeatsInput = document.getElementById('team-seats');
+    if (buyTeamBtn) {
+      buyTeamBtn.addEventListener('click', () => {
+        let seats = parseInt(teamSeatsInput ? teamSeatsInput.value : '5', 10);
+        if (Number.isNaN(seats) || seats < 5) seats = 5;
+        if (seats > 500) seats = 500;
+        if (teamSeatsInput) teamSeatsInput.value = String(seats);
+        startCheckout('team', seats, buyTeamBtn);
+      });
+    }
 
     const fbForm = document.getElementById('feedback-form');
     if (fbForm) {
