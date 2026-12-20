@@ -203,7 +203,7 @@ export class FileHistoryManager {
                     case 'compareWithSelected': {
                         if (!this.timelineSelectionForCompare) {
                             const isRuMsg3 = (vscode.env.language || '').toLowerCase().startsWith('ru');
-                            vscode.window.showErrorMessage(isRuMsg3 ? 'Версия файла для сравнения не выбрана.' : 'No file version selected for comparison.');
+                            vscode.window.showErrorMessage(vscode.l10n.t("No file version selected for comparison."));
                             return;
                         }
 
@@ -253,7 +253,7 @@ export class FileHistoryManager {
                     case 'cancelCompare': {
                         this.timelineSelectionForCompare = null;
                         const isRuMsg5 = (vscode.env.language || '').toLowerCase().startsWith('ru');
-                        vscode.window.showInformationMessage(isRuMsg5 ? 'Сравнение отменено.' : 'Comparison cancelled.');
+                        vscode.window.showInformationMessage(vscode.l10n.t("Comparison cancelled."));
                         panel.webview.postMessage({ command: 'compareComplete' });
                         break;
                     }
@@ -294,42 +294,42 @@ export class FileHistoryManager {
         const currentSyntaxTheme = savedSettings.syntaxTheme || 'auto';
         const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const i18n = {
-            title: isRu ? 'История файла' : 'File History',
-            trackHistoryOnly: isRu ? 'Только история трека' : 'Track History Only',
-            fullFileHistory: isRu ? 'Полная история файла' : 'Full File History',
-            lmbDrag: isRu ? 'ЛКМ перетаскивание' : 'LMB Drag',
-            moveTime: isRu ? 'Перемещение времени' : 'Move Time',
-            scroll: isRu ? 'Колёсико' : 'Scroll',
-            timeZoom: isRu ? 'Масштаб времени' : 'Time Zoom',
-            awaitingData: isRu ? 'Ожидание данных...' : 'Awaiting data...',
-            prevCommit: isRu ? 'Предыдущий коммит или чекпоинт' : 'Previous Commit or Checkpoint',
-            nextCommit: isRu ? 'Следующий коммит или чекпоинт' : 'Next Commit or Checkpoint',
-            refresh: isRu ? 'Обновить' : 'Refresh',
-            showChangesDiff: isRu ? 'Показать изменения (Diff)' : 'Show Changes (Diff)',
-            prevChange: isRu ? 'Предыдущее изменение' : 'Previous Change',
-            nextChange: isRu ? 'Следующее изменение' : 'Next Change',
-            diffModeCollapsed: isRu ? 'Скрыто · клик → 50%' : 'Hidden · click → 50%',
-            diffModeHalf: isRu ? '50% · клик → 100%' : '50% · click → 100%',
-            diffModeFull: isRu ? '100% · клик → скрыть' : '100% · click → hide',
-            diffToggleTitle: isRu ? 'Кликните, чтобы переключить размер: скрыто → 50% → 100%' : 'Click to cycle Diff size: hidden → 50% → 100%',
-            changeEditorTheme: isRu ? 'Сменить тему редактора' : 'Change Editor Theme',
-            selectForCompare: isRu ? 'Выбрать для сравнения' : 'Select for Compare',
-            compareWithSelected: isRu ? 'Сравнить с выбранным' : 'Compare with Selected',
-            cancelCompare: isRu ? 'Отменить сравнение' : 'Cancel Compare',
-            save: isRu ? 'Сохранить' : 'Save',
-            createTrackFromVersion: isRu ? 'Создать трек из этой версии' : 'Create Track from this version',
-            trackLabel: isRu ? 'Трек:' : 'Track:',
-            commitAt: isRu ? 'Коммит от:' : 'Commit at:',
-            fileDeletedAt: isRu ? 'Файл удален:' : 'File Deleted at:',
-            fileRestoredAt: isRu ? 'Файл восстановлен:' : 'File Restored at:',
-            fileRenamedAt: isRu ? 'Переименован:' : 'Renamed:',
-            close: isRu ? 'Закрыть' : 'Close',
-            edit: isRu ? 'Редактировать' : 'Edit',
-            delete: isRu ? 'Удалить' : 'Delete',
-            cancel: isRu ? 'Отмена' : 'Cancel',
-            noComment: isRu ? 'Нет комментария.' : 'No comment.',
-            attachments: isRu ? 'Вложения' : 'Attachments',
-            none: isRu ? 'Нет' : 'None'
+            title: vscode.l10n.t("File History"),
+            trackHistoryOnly: vscode.l10n.t("Track History Only"),
+            fullFileHistory: vscode.l10n.t("Full File History"),
+            lmbDrag: vscode.l10n.t("LMB Drag"),
+            moveTime: vscode.l10n.t("Move Time"),
+            scroll: vscode.l10n.t("Scroll"),
+            timeZoom: vscode.l10n.t("Time Zoom"),
+            awaitingData: vscode.l10n.t("Awaiting data..."),
+            prevCommit: vscode.l10n.t("Previous Commit or Checkpoint"),
+            nextCommit: vscode.l10n.t("Next Commit or Checkpoint"),
+            refresh: vscode.l10n.t("Refresh"),
+            showChangesDiff: vscode.l10n.t("Show Changes (Diff)"),
+            prevChange: vscode.l10n.t("Previous Change"),
+            nextChange: vscode.l10n.t("Next Change"),
+            diffModeCollapsed: vscode.l10n.t("Hidden · click → 50%"),
+            diffModeHalf: vscode.l10n.t("50% · click → 100%"),
+            diffModeFull: vscode.l10n.t("100% · click → hide"),
+            diffToggleTitle: vscode.l10n.t("Click to cycle Diff size: hidden → 50% → 100%"),
+            changeEditorTheme: vscode.l10n.t("Change Editor Theme"),
+            selectForCompare: vscode.l10n.t("Select for Compare"),
+            compareWithSelected: vscode.l10n.t("Compare with Selected"),
+            cancelCompare: vscode.l10n.t("Cancel Compare"),
+            save: vscode.l10n.t("Save"),
+            createTrackFromVersion: vscode.l10n.t("Create Track from this version"),
+            trackLabel: vscode.l10n.t("Track:"),
+            commitAt: vscode.l10n.t("Commit at:"),
+            fileDeletedAt: vscode.l10n.t("File Deleted at:"),
+            fileRestoredAt: vscode.l10n.t("File Restored at:"),
+            fileRenamedAt: vscode.l10n.t("Renamed:"),
+            close: vscode.l10n.t("Close"),
+            edit: vscode.l10n.t("Edit"),
+            delete: vscode.l10n.t("Delete"),
+            cancel: vscode.l10n.t("Cancel"),
+            noComment: vscode.l10n.t("No comment."),
+            attachments: vscode.l10n.t("Attachments"),
+            none: vscode.l10n.t("None")
         };
 
 

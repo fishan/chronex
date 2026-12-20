@@ -37,7 +37,18 @@
     "tc_2": "2. Experiment freely in src/core/engine.ts",
     "tc_3": "3. Save a Checkpoint on your experimental track",
     "tc_4": "4. Switch back to \"main\" — workspace restores instantaneously",
-    "tc_done": "✓ Original code is back — your experiment stays safe on its track"
+    "tc_done": "✓ Original code is back — your experiment stays safe on its track",
+    "note_1": "Benchmark 50k snapshots — keep O(n) memory",
+    "note_2": "Verify cdiff compression ratio here",
+    "hdr_c1": "// Simulation entry point",
+    "hdr_c2": "// Benchmarks snapshot performance",
+    "wb_name": "Simulation Feature",
+    "note_title": "Release Checklist",
+    "chk_1": "- [x] Profile 50k snapshots",
+    "chk_2": "- [ ] Benchmark cdiff speed",
+    "ai_comment": "// AI-optimized batch simulation",
+    "exp_comment": "// Experimental O(1) fast-path cache",
+    "cp_name": "Fast cache prototype"
   },
   "ru": {
     "mn_intro": "Заметки на полях Chronex — приватные заметки в коде (вне Git)",
@@ -77,7 +88,18 @@
     "tc_2": "2. Свободно экспериментируйте в src/core/engine.ts",
     "tc_3": "3. Сохраните чекпоинт на экспериментальном треке",
     "tc_4": "4. Переключитесь на «main» — проект мгновенно вернётся в исходный вид",
-    "tc_done": "✓ Исходный код восстановлен, а эксперимент сохранён в треке"
+    "tc_done": "✓ Исходный код восстановлен, а эксперимент сохранён в треке",
+    "note_1": "Замерить 50к снимков — держать память O(n)",
+    "note_2": "Проверить степень сжатия cdiff здесь",
+    "hdr_c1": "// Точка входа симуляции",
+    "hdr_c2": "// Замер производительности снимков",
+    "wb_name": "Симуляция",
+    "note_title": "Чек-лист релиза",
+    "chk_1": "- [x] Профилировать 50к снимков",
+    "chk_2": "- [ ] Замерить скорость cdiff",
+    "ai_comment": "// Пакетная симуляция, оптимизированная ИИ",
+    "exp_comment": "// Экспериментальный быстрый кэш O(1)",
+    "cp_name": "Прототип быстрого кэша"
   },
   "zh": {
     "mn_intro": "Chronex 边注 — 代码行私有笔记（绝不进入 Git）",
@@ -117,7 +139,18 @@
     "tc_2": "2. 在 src/core/engine.ts 中自由实验",
     "tc_3": "3. 在实验轨道上保存检查点",
     "tc_4": "4. 一键切回 \"main\" — 工作区瞬间恢复原状",
-    "tc_done": "✓ 原代码已恢复 — 实验结果安全保存在轨道中"
+    "tc_done": "✓ 原代码已恢复 — 实验结果安全保存在轨道中",
+    "note_1": "测试 5 万快照性能 — 保持 O(n) 内存",
+    "note_2": "在此验证 cdiff 压缩率",
+    "hdr_c1": "// 模拟程序入口",
+    "hdr_c2": "// 快照性能基准测试",
+    "wb_name": "模拟功能",
+    "note_title": "发布清单",
+    "chk_1": "- [x] 分析 5 万快照性能",
+    "chk_2": "- [ ] 测试 cdiff 速度",
+    "ai_comment": "// AI 优化的批量模拟",
+    "exp_comment": "// 实验性 O(1) 快速缓存路径",
+    "cp_name": "快速缓存原型"
   },
   "ja": {
     "mn_intro": "Chronex 余白メモ — コード行に付けるプライベートメモ（Git 非汚染）",
@@ -157,7 +190,18 @@
     "tc_2": "2. src/core/engine.ts で自由に実験",
     "tc_3": "3. 実験トラックにチェックポイントを保存",
     "tc_4": "4. ワンクリックで \"main\" に切替 — 即座に元へ復元",
-    "tc_done": "✓ 元のコードに復帰 — 実験はトラックに安全保存"
+    "tc_done": "✓ 元のコードに復帰 — 実験はトラックに安全保存",
+    "note_1": "5万スナップショット計測 — O(n)メモリ維持",
+    "note_2": "ここで cdiff 圧縮率を検証",
+    "hdr_c1": "// シミュレーション開始点",
+    "hdr_c2": "// スナップショット性能計測",
+    "wb_name": "シミュレーション機能",
+    "note_title": "リリースチェック",
+    "chk_1": "- [x] 5万スナップショット計測",
+    "chk_2": "- [ ] cdiff 速度ベンチマーク",
+    "ai_comment": "// AI 最適化バッチシミュレーション",
+    "exp_comment": "// 実験的 O(1) 高速キャッシュ",
+    "cp_name": "高速キャッシュ試作"
   },
   "hi": {
     "mn_intro": "Chronex मार्जिन नोट्स — कोड लाइनों पर प्राइवेट नोट्स (Git से बाहर)",
@@ -197,7 +241,18 @@
     "tc_2": "2. src/core/engine.ts में खुलकर प्रयोग करें",
     "tc_3": "3. अपने प्रयोगात्मक ट्रैक पर चेकपॉइंट सेव करें",
     "tc_4": "4. एक क्लिक में \"main\" पर लौटें — वर्कस्पेस तुरंत रिस्टोर",
-    "tc_done": "✓ मूल कोड वापस आ गया — आपका प्रयोग ट्रैक में सुरक्षित है"
+    "tc_done": "✓ मूल कोड वापस आ गया — आपका प्रयोग ट्रैक में सुरक्षित है",
+    "note_1": "50k स्नैपशॉट बेंचमार्क — O(n) मेमोरी रखें",
+    "note_2": "यहाँ cdiff कम्प्रेशन अनुपात जाँचें",
+    "hdr_c1": "// सिमुलेशन एंट्री पॉइंट",
+    "hdr_c2": "// स्नैपशॉट परफॉर्मेंस जाँच",
+    "wb_name": "सिमुलेशन फ़ीचर",
+    "note_title": "रिलीज़ चेकलिस्ट",
+    "chk_1": "- [x] 50k स्नैपशॉट प्रोफ़ाइल करें",
+    "chk_2": "- [ ] cdiff गति बेंचमार्क करें",
+    "ai_comment": "// AI-ऑप्टिमाइज़्ड बैच सिमुलेशन",
+    "exp_comment": "// प्रयोगात्मक O(1) फ़ास्ट कैश",
+    "cp_name": "फ़ास्ट कैश प्रोटोटाइप"
   },
   "fr": {
     "mn_intro": "Notes de marge Chronex — Notes privées sur le code (hors Git)",
@@ -237,7 +292,18 @@
     "tc_2": "2. Expérimentez librement dans src/core/engine.ts",
     "tc_3": "3. Enregistrez un point de contrôle sur votre piste",
     "tc_4": "4. Revenez sur « main » — restauration instantanée",
-    "tc_done": "✓ Code original restauré — votre expérience reste en sécurité"
+    "tc_done": "✓ Code original restauré — votre expérience reste en sécurité",
+    "note_1": "Tester 50k instantanés — mémoire O(n)",
+    "note_2": "Vérifier le taux de compression cdiff ici",
+    "hdr_c1": "// Point d'entrée de la simulation",
+    "hdr_c2": "// Mesure des performances",
+    "wb_name": "Simulation",
+    "note_title": "Checklist sortie",
+    "chk_1": "- [x] Profiler 50k instantanés",
+    "chk_2": "- [ ] Mesurer la vitesse cdiff",
+    "ai_comment": "// Simulation par lots optimisée par IA",
+    "exp_comment": "// Cache rapide expérimental O(1)",
+    "cp_name": "Prototype cache rapide"
   },
   "de": {
     "mn_intro": "Chronex Randnotizen — Private Notizen im Code (nie in Git)",
@@ -277,7 +343,18 @@
     "tc_2": "2. Frei in src/core/engine.ts experimentieren",
     "tc_3": "3. Checkpoint auf dem Experimentier-Track speichern",
     "tc_4": "4. Zurück zu „main“ wechseln — sofortige Wiederherstellung",
-    "tc_done": "✓ Originalcode zurück — Experiment sicher auf seinem Track"
+    "tc_done": "✓ Originalcode zurück — Experiment sicher auf seinem Track",
+    "note_1": "50k Snapshots messen — O(n) Speicher halten",
+    "note_2": "Hier cdiff-Kompressionsrate prüfen",
+    "hdr_c1": "// Einstiegspunkt der Simulation",
+    "hdr_c2": "// Snapshot-Leistung messen",
+    "wb_name": "Simulation",
+    "note_title": "Release-Checkliste",
+    "chk_1": "- [x] 50k Snapshots profilieren",
+    "chk_2": "- [ ] cdiff-Geschwindigkeit testen",
+    "ai_comment": "// KI-optimierte Batch-Simulation",
+    "exp_comment": "// Experimenteller O(1) Schnell-Cache",
+    "cp_name": "Schnell-Cache Prototyp"
   },
   "es": {
     "mn_intro": "Notas al margen Chronex — Notas privadas en el código (fuera de Git)",
@@ -317,7 +394,18 @@
     "tc_2": "2. Experimenta libremente en src/core/engine.ts",
     "tc_3": "3. Guarda un punto de control en tu pista experimental",
     "tc_4": "4. Vuelve a «main» — el espacio de trabajo se restaura al instante",
-    "tc_done": "✓ Código original restaurado — tu experimento sigue a salvo"
+    "tc_done": "✓ Código original restaurado — tu experimento sigue a salvo",
+    "note_1": "Medir 50k capturas — mantener memoria O(n)",
+    "note_2": "Verificar tasa de compresión cdiff aquí",
+    "hdr_c1": "// Punto de entrada de simulación",
+    "hdr_c2": "// Rendimiento de capturas",
+    "wb_name": "Simulación",
+    "note_title": "Lista de lanzamiento",
+    "chk_1": "- [x] Perfilar 50k capturas",
+    "chk_2": "- [ ] Medir velocidad de cdiff",
+    "ai_comment": "// Simulación por lotes optimizada por IA",
+    "exp_comment": "// Caché rápida experimental O(1)",
+    "cp_name": "Prototipo caché rápida"
   },
   "pt": {
     "mn_intro": "Notas de margem Chronex — Notas privadas no código (fora do Git)",
@@ -357,7 +445,18 @@
     "tc_2": "2. Experimente livremente em src/core/engine.ts",
     "tc_3": "3. Salve um checkpoint na sua trilha experimental",
     "tc_4": "4. Volte para \"main\" — restauração instantânea do workspace",
-    "tc_done": "✓ Código original restaurado — experimento salvo na trilha"
+    "tc_done": "✓ Código original restaurado — experimento salvo na trilha",
+    "note_1": "Medir 50k snapshots — manter memória O(n)",
+    "note_2": "Verificar taxa de compressão cdiff aqui",
+    "hdr_c1": "// Ponto de entrada da simulação",
+    "hdr_c2": "// Desempenho de snapshots",
+    "wb_name": "Simulação",
+    "note_title": "Checklist de versão",
+    "chk_1": "- [x] Perfilar 50k snapshots",
+    "chk_2": "- [ ] Medir velocidade do cdiff",
+    "ai_comment": "// Simulação em lote otimizada por IA",
+    "exp_comment": "// Cache rápido experimental O(1)",
+    "cp_name": "Protótipo cache rápido"
   },
   "it": {
     "mn_intro": "Note a margine Chronex — Note private nel codice (fuori da Git)",
@@ -397,6 +496,17 @@
     "tc_2": "2. Sperimenta liberamente in src/core/engine.ts",
     "tc_3": "3. Salva un checkpoint sulla traccia sperimentale",
     "tc_4": "4. Torna a «main» — il workspace si ripristina all'istante",
-    "tc_done": "✓ Codice originale ripristinato — esperimento al sicuro"
+    "tc_done": "✓ Codice originale ripristinato — esperimento al sicuro",
+    "note_1": "Test 50k snapshot — memoria O(n)",
+    "note_2": "Verificare compressione cdiff qui",
+    "hdr_c1": "// Punto di ingresso simulazione",
+    "hdr_c2": "// Benchmark prestazioni snapshot",
+    "wb_name": "Simulazione",
+    "note_title": "Checklist rilascio",
+    "chk_1": "- [x] Profilare 50k snapshot",
+    "chk_2": "- [ ] Misurare velocità cdiff",
+    "ai_comment": "// Simulazione batch ottimizzata da IA",
+    "exp_comment": "// Cache rapida sperimentale O(1)",
+    "cp_name": "Prototipo cache rapida"
   }
 }

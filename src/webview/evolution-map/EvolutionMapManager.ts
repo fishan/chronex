@@ -100,7 +100,7 @@ export class EvolutionMapManager {
             const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
             const panel = vscode.window.createWebviewPanel(
                 'chronexEvolutionMap',
-                isRu ? 'Карта Эволюции' : 'Evolution Map',
+                vscode.l10n.t("Evolution Map"),
                 vscode.ViewColumn.One,
                 {
                     enableScripts: true,
@@ -247,7 +247,7 @@ export class EvolutionMapManager {
             });
 
             if (freshData.manifestEpisodes.length === 0) {
-                vscode.window.showInformationMessage(isRu ? 'Нет данных об эпизодах для отображения на карте.' : 'No episode data to display on the map.');
+                vscode.window.showInformationMessage(vscode.l10n.t("No episode data to display on the map."));
             }
 
             panel.webview.onDidReceiveMessage(
@@ -521,129 +521,127 @@ export class EvolutionMapManager {
         const availableThemesJson = JSON.stringify(availableThemes);
         const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const i18n = {
-            evolutionMap: isRu ? 'Карта эволюции' : 'Evolution Map',
-            searchEvolution: isRu ? 'Поиск по эволюции...' : 'Search evolution...',
-            supportChronex: isRu ? 'Поддержать Chronex' : 'Support Chronex',
-            refreshData: isRu ? 'Обновить данные' : 'Refresh Data',
-            functionalSettings: isRu ? 'Функциональные настройки' : 'Functional Settings',
-            initialEpisodePosition: isRu ? 'Начальная позиция эпизода' : 'Initial Episode Position',
-            startFromFirst: isRu ? 'Начать с первого' : 'Start from First',
-            startFromLast: isRu ? 'Начать с последнего' : 'Start from Last',
-            defocusBehavior: isRu ? 'Поведение при снятии фокуса (со списка)' : 'Defocus Behavior (from Elements List)',
-            keepAsPreview: isRu ? 'Оставлять предпросмотр' : 'Keep as Preview',
-            returnToHeaderOnly: isRu ? 'Только заголовок' : 'Return to Header Only',
-            autoDisplayContent: isRu ? 'Автопоказ содержимого' : 'Auto-Display Content',
-            showForAddedFiles: isRu ? 'Показывать для добавленных файлов' : 'Show for Added Files',
-            showForModifiedFiles: isRu ? 'Показывать для измененных файлов' : 'Show for Modified Files',
-            titleOnlyClickAction: isRu ? 'Действие по клику на заголовок' : 'Title-Only Click Action',
-            expandToElements: isRu ? 'Развернуть в список элементов' : 'Expand to Elements List',
-            expandToPreview: isRu ? 'Развернуть в предпросмотр' : 'Expand to Preview',
-            expandToFull: isRu ? 'Развернуть в полный текст' : 'Expand to Full Content',
-            globalSettings: isRu ? 'Глобальные настройки' : 'Global Settings',
-            syntaxTheme: isRu ? 'Тема подсветки синтаксиса' : 'Syntax Highlight Theme',
-            displayMode: isRu ? 'Режим отображения' : 'Display Mode',
-            titleOnly: isRu ? 'Только заголовок' : 'Title Only',
-            elementsList: isRu ? 'Список элементов' : 'Elements List',
-            preview: isRu ? 'Предпросмотр' : 'Preview',
-            fullContent: isRu ? 'Полный текст' : 'Full Content',
-            inheritFromFolder: isRu ? 'Наследовать от папки' : 'Inherit from Folder',
-            inheritFromGlobal: isRu ? 'Наследовать от глобальных' : 'Inherit from Global',
-            fileSortingGlobal: isRu ? 'Сортировка файлов (глобальная)' : 'File Sorting (Global)',
-            byTimeAdded: isRu ? 'По времени добавления' : 'By Time Added',
-            byTimeModified: isRu ? 'По времени изменения' : 'By Time Modified',
-            byName: isRu ? 'По имени' : 'By Name',
-            elementsSorting: isRu ? 'Сортировка элементов (в файле)' : 'Elements Sorting (Inside File)',
-            byPositionDefault: isRu ? 'По позиции (по умолчанию)' : 'By Position (Default)',
-            byStatusLastChanged: isRu ? 'По статусу (последние измененные)' : 'By Status (Last Changed)',
-            groupByType: isRu ? 'Группировать по типу' : 'Group by Type',
-            prevEvent: isRu ? 'Предыдущее событие' : 'Previous Event',
-            nextEvent: isRu ? 'Следующее событие' : 'Next Event',
-            toggleNavigator: isRu ? 'Свернуть/развернуть навигатор' : 'Toggle Navigator',
-            toggleDetails: isRu ? 'Свернуть/развернуть детали' : 'Toggle Details',
-            episodeDetails: isRu ? 'Детали эпизода' : 'Episode Details',
-            resetView: isRu ? 'Сбросить вид' : 'Reset View',
-            elementDetails: isRu ? 'Детали элемента' : 'Element Details',
-            elementActions: isRu ? 'Действия с элементом' : 'Element Actions',
-            copyContent: isRu ? 'Копировать содержимое' : 'Copy Content',
-            openAtElement: isRu ? 'Открыть файл на элементе' : 'Open at Element',
-            collectVersions: isRu ? 'Собрать версии элемента' : 'Collect Versions',
-            focusRelated: isRu ? 'Фокус на связанных элементах' : 'Focus Related Elements',
-            fileActions: isRu ? 'Действия с файлом' : 'File Actions',
-            openInEditor: isRu ? 'Открыть в редакторе' : 'Open in Editor',
-            openToSide: isRu ? 'Открыть сбоку' : 'Open to the Side',
-            showFileHistory: isRu ? 'История файла' : 'Show File History',
-            filterElements: isRu ? 'Фильтр элементов' : 'Filter Elements',
-            showElements: isRu ? 'Показывать элементы' : 'Show Elements',
-            cardSettings: isRu ? 'Настройки карточки' : 'Card Settings',
-            folderSettings: isRu ? 'Настройки папки' : 'Folder Settings',
-            projectRoot: isRu ? 'Корень проекта' : 'Project Root',
-            sorting: isRu ? 'Сортировка' : 'Sorting',
-            centerOnFile: isRu ? 'Перейти к файлу' : 'Center on File',
-            actions: isRu ? 'Действия' : 'Actions',
-            noFilesChangedInEpisode: isRu ? 'В этом эпизоде нет измененных файлов' : 'No files changed in this episode',
-            noHistoryAvailable: isRu ? 'История эволюции недоступна' : 'No evolution history available.',
-            noActiveTrack: isRu ? 'Активный трек не выбран' : 'No active track',
-            loadingDiff: isRu ? 'Загрузка изменений...' : 'Loading diff...',
-            errorLoadingDiff: isRu ? 'Ошибка при загрузке изменений' : 'Error loading diff',
-            noRecordedHistory: isRu ? 'История для этого элемента не найдена.' : 'No recorded history for this element.',
-            showChanges: isRu ? 'Показать изменения' : 'Show Changes',
-            diffNoChanges: isRu ? 'Нет различий' : 'No differences',
-            filesModeChanges: isRu ? 'Только изменения' : 'Changes only',
-            filesModeAll: isRu ? 'Все файлы' : 'All files',
-            filesModeTooltip: isRu
-                ? 'Режим показа файлов эпизода: только изменённые/добавленные/удалённые либо все файлы'
-                : 'Episode file view: changed/added/deleted files only, or all files',
-            track: isRu ? 'Трек' : 'Track',
-            period: isRu ? 'Период' : 'Period',
-            event: isRu ? 'Событие' : 'Event',
-            time: isRu ? 'Время' : 'Time',
-            episodeWord: isRu ? 'Эпизод' : 'Episode',
-            badgeAdded: isRu ? 'добавлен' : 'added',
-            badgeModified: isRu ? 'изменён' : 'modified',
-            badgeDeleted: isRu ? 'удалён' : 'deleted',
-            badgeRenamed: isRu ? 'переименован' : 'renamed',
-            badgeRestored: isRu ? 'восстановлен' : 'restored',
-            badgeUnchanged: isRu ? 'без изменений' : 'unchanged',
-            attachments: isRu ? 'Вложения' : 'Attachments',
-            openAttachmentsFolder: isRu ? 'Открыть папку с вложениями' : 'Open Attachments Folder',
-            noAttachments: isRu ? 'Нет вложений.' : 'No attachments.',
-            checkpoint: isRu ? 'Контрольная точка' : 'Checkpoint',
-            createdAt: isRu ? 'Создано' : 'Created at',
-            comment: isRu ? 'Комментарий' : 'Comment',
-            noComment: isRu ? 'Нет комментария.' : 'No comment.',
-            history: isRu ? 'История' : 'History',
-            unknownTrack: isRu ? 'Неизвестный трек' : 'Unknown Track',
-            welcomeTitle: isRu ? 'Добро пожаловать на Карту эволюции' : 'Welcome to the Evolution Map',
-            welcomeSubtitle: isRu ? 'В этой начальной точке трек только создан и файлы ещё не были добавлены. Выберите рабочий эпизод на шкале навигации слева, чтобы увидеть файлы и их изменения на канвасе.' : 'At this starting point, the track has just been created and no files have been added yet. Select a work episode on the navigation timeline on the left to view files and their changes on the canvas.',
-            welcomeColorsTitle: isRu ? 'Цветовая индикация на канвасе' : 'Canvas Color Coding',
-            welcomeAddedTitle: isRu ? 'Зелёная обводка — Добавлено' : 'Green Border — Added',
-            welcomeAddedDesc: isRu ? 'Файлы и элементы кода, созданные именно в текущем выбранном эпизоде.' : 'Files and code elements created specifically in the currently selected episode.',
-            welcomeModifiedTitle: isRu ? 'Оранжевая обводка — Изменено' : 'Orange Border — Modified',
-            welcomeModifiedDesc: isRu ? 'Файлы и элементы, отредактированные в этом эпизоде. Иконка сравнения открывает построчный diff.' : 'Files and elements edited in this episode. The diff icon opens a line-by-line comparison.',
-            welcomeDeletedTitle: isRu ? 'Красная обводка — Удалено' : 'Red Border — Deleted',
-            welcomeDeletedDesc: isRu ? 'Файлы и зачёркнутые элементы, удалённые в выбранном эпизоде.' : 'Files and struck-through elements removed in the selected episode.',
-            welcomeUnchangedTitle: isRu ? 'Нейтральная обводка — Без изменений' : 'Neutral Border — Unchanged',
-            welcomeUnchangedDesc: isRu ? 'Файлы и элементы, добавленные в прошлых эпизодах и не менявшиеся на текущем шаге.' : 'Files and elements added in previous episodes that were not modified in the current step.',
-            welcomeFeaturesTitle: isRu ? 'Функции и управление на канвасе' : 'Canvas Features & Controls',
-            welcomeNavTitle: isRu ? 'Навигатор («Метро»-шкала)' : 'Timeline Navigator',
-            welcomeNavDesc: isRu ? 'Переключайтесь между созданием треков, рабочими эпизодами и контрольными точками во времени.' : 'Switch between track starts, work episodes, and checkpoints across time.',
-            welcomeModesTitle: isRu ? 'Иерархия режимов отображения' : 'Display Mode Hierarchy',
-            welcomeModesDesc: isRu ? 'Управляйте детализацией карточек (Только заголовок, Список элементов, Предпросмотр, Полный текст) на трёх уровнях: Глобально → Папка → Файл.' : 'Control card detail levels (Title Only, Elements List, Preview, Full Content) across three levels: Global → Folder → File.',
-            welcomeFocusTitle: isRu ? 'Фокус на связанных элементах' : 'Focus on Related Elements',
-            welcomeFocusDesc: isRu ? 'Нажмите на иконку прицела ◎ у элемента, чтобы подсветить все связанные с ним вызовы и импорты на канвасе (активный фокус выделяется жёлтым цветом).' : 'Click the target icon ◎ on an element to highlight all related calls and imports on the canvas (active focus is highlighted in yellow).',
-            welcomeHistoryTitle: isRu ? 'Фильтры и история версий' : 'Filters & Version History',
-            welcomeHistoryDesc: isRu ? 'Фильтруйте типы элементов внутри карточек и собирайте полную историю изменений любой функции или класса через меню ⋮.' : 'Filter element types inside cards and collect the full modification history of any function or class via the ⋮ menu.',
-            goToFirstEpisode: isRu ? 'Перейти к первому эпизоду' : 'Go to First Episode',
-            mainstreamLabel: isRu ? 'Основной поток' : 'Mainstream',
-            mainstreamTooltip: isRu ? 'Путь от корня к текущей ветке Mainstream (изменяется в проводнике Хроники)' : 'Path from root to current Mainstream branch (editable in Chronicle Explorer)',
+            evolutionMap: vscode.l10n.t("Evolution Map"),
+            searchEvolution: vscode.l10n.t("Search evolution..."),
+            supportChronex: vscode.l10n.t("Support Chronex"),
+            refreshData: vscode.l10n.t("Refresh Data"),
+            functionalSettings: vscode.l10n.t("Functional Settings"),
+            initialEpisodePosition: vscode.l10n.t("Initial Episode Position"),
+            startFromFirst: vscode.l10n.t("Start from First"),
+            startFromLast: vscode.l10n.t("Start from Last"),
+            defocusBehavior: vscode.l10n.t("Defocus Behavior (from Elements List)"),
+            keepAsPreview: vscode.l10n.t("Keep as Preview"),
+            returnToHeaderOnly: vscode.l10n.t("Return to Header Only"),
+            autoDisplayContent: vscode.l10n.t("Auto-Display Content"),
+            showForAddedFiles: vscode.l10n.t("Show for Added Files"),
+            showForModifiedFiles: vscode.l10n.t("Show for Modified Files"),
+            titleOnlyClickAction: vscode.l10n.t("Title-Only Click Action"),
+            expandToElements: vscode.l10n.t("Expand to Elements List"),
+            expandToPreview: vscode.l10n.t("Expand to Preview"),
+            expandToFull: vscode.l10n.t("Expand to Full Content"),
+            globalSettings: vscode.l10n.t("Global Settings"),
+            syntaxTheme: vscode.l10n.t("Syntax Highlight Theme"),
+            displayMode: vscode.l10n.t("Display Mode"),
+            titleOnly: vscode.l10n.t("Title Only"),
+            elementsList: vscode.l10n.t("Elements List"),
+            preview: vscode.l10n.t("Preview"),
+            fullContent: vscode.l10n.t("Full Content"),
+            inheritFromFolder: vscode.l10n.t("Inherit from Folder"),
+            inheritFromGlobal: vscode.l10n.t("Inherit from Global"),
+            fileSortingGlobal: vscode.l10n.t("File Sorting (Global)"),
+            byTimeAdded: vscode.l10n.t("By Time Added"),
+            byTimeModified: vscode.l10n.t("By Time Modified"),
+            byName: vscode.l10n.t("By Name"),
+            elementsSorting: vscode.l10n.t("Elements Sorting (Inside File)"),
+            byPositionDefault: vscode.l10n.t("By Position (Default)"),
+            byStatusLastChanged: vscode.l10n.t("By Status (Last Changed)"),
+            groupByType: vscode.l10n.t("Group by Type"),
+            prevEvent: vscode.l10n.t("Previous Event"),
+            nextEvent: vscode.l10n.t("Next Event"),
+            toggleNavigator: vscode.l10n.t("Toggle Navigator"),
+            toggleDetails: vscode.l10n.t("Toggle Details"),
+            episodeDetails: vscode.l10n.t("Episode Details"),
+            resetView: vscode.l10n.t("Reset View"),
+            elementDetails: vscode.l10n.t("Element Details"),
+            elementActions: vscode.l10n.t("Element Actions"),
+            copyContent: vscode.l10n.t("Copy Content"),
+            openAtElement: vscode.l10n.t("Open at Element"),
+            collectVersions: vscode.l10n.t("Collect Versions"),
+            focusRelated: vscode.l10n.t("Focus Related Elements"),
+            fileActions: vscode.l10n.t("File Actions"),
+            openInEditor: vscode.l10n.t("Open in Editor"),
+            openToSide: vscode.l10n.t("Open to the Side"),
+            showFileHistory: vscode.l10n.t("Show File History"),
+            filterElements: vscode.l10n.t("Filter Elements"),
+            showElements: vscode.l10n.t("Show Elements"),
+            cardSettings: vscode.l10n.t("Card Settings"),
+            folderSettings: vscode.l10n.t("Folder Settings"),
+            projectRoot: vscode.l10n.t("Project Root"),
+            sorting: vscode.l10n.t("Sorting"),
+            centerOnFile: vscode.l10n.t("Center on File"),
+            actions: vscode.l10n.t("Actions"),
+            noFilesChangedInEpisode: vscode.l10n.t("No files changed in this episode"),
+            noHistoryAvailable: vscode.l10n.t("No evolution history available."),
+            noActiveTrack: vscode.l10n.t("No active track"),
+            loadingDiff: vscode.l10n.t("Loading diff..."),
+            errorLoadingDiff: vscode.l10n.t("Error loading diff"),
+            noRecordedHistory: vscode.l10n.t("No recorded history for this element."),
+            showChanges: vscode.l10n.t("Show Changes"),
+            diffNoChanges: vscode.l10n.t("No differences"),
+            filesModeChanges: vscode.l10n.t("Changes only"),
+            filesModeAll: vscode.l10n.t("All files"),
+            filesModeTooltip: vscode.l10n.t("Episode file view: changed/added/deleted files only, or all files"),
+            track: vscode.l10n.t("Track"),
+            period: vscode.l10n.t("Period"),
+            event: vscode.l10n.t("Event"),
+            time: vscode.l10n.t("Time"),
+            episodeWord: vscode.l10n.t("Episode"),
+            badgeAdded: vscode.l10n.t("added"),
+            badgeModified: vscode.l10n.t("modified"),
+            badgeDeleted: vscode.l10n.t("deleted"),
+            badgeRenamed: vscode.l10n.t("renamed"),
+            badgeRestored: vscode.l10n.t("restored"),
+            badgeUnchanged: vscode.l10n.t("unchanged"),
+            attachments: vscode.l10n.t("Attachments"),
+            openAttachmentsFolder: vscode.l10n.t("Open Attachments Folder"),
+            noAttachments: vscode.l10n.t("No attachments."),
+            checkpoint: vscode.l10n.t("Checkpoint"),
+            createdAt: vscode.l10n.t("Created at"),
+            comment: vscode.l10n.t("Comment"),
+            noComment: vscode.l10n.t("No comment."),
+            history: vscode.l10n.t("History"),
+            unknownTrack: vscode.l10n.t("Unknown Track"),
+            welcomeTitle: vscode.l10n.t("Welcome to the Evolution Map"),
+            welcomeSubtitle: vscode.l10n.t("At this starting point, the track has just been created and no files have been added yet. Select a work episode on the navigation timeline on the left to view files and their changes on the canvas."),
+            welcomeColorsTitle: vscode.l10n.t("Canvas Color Coding"),
+            welcomeAddedTitle: vscode.l10n.t("Green Border — Added"),
+            welcomeAddedDesc: vscode.l10n.t("Files and code elements created specifically in the currently selected episode."),
+            welcomeModifiedTitle: vscode.l10n.t("Orange Border — Modified"),
+            welcomeModifiedDesc: vscode.l10n.t("Files and elements edited in this episode. The diff icon opens a line-by-line comparison."),
+            welcomeDeletedTitle: vscode.l10n.t("Red Border — Deleted"),
+            welcomeDeletedDesc: vscode.l10n.t("Files and struck-through elements removed in the selected episode."),
+            welcomeUnchangedTitle: vscode.l10n.t("Neutral Border — Unchanged"),
+            welcomeUnchangedDesc: vscode.l10n.t("Files and elements added in previous episodes that were not modified in the current step."),
+            welcomeFeaturesTitle: vscode.l10n.t("Canvas Features & Controls"),
+            welcomeNavTitle: vscode.l10n.t("Timeline Navigator"),
+            welcomeNavDesc: vscode.l10n.t("Switch between track starts, work episodes, and checkpoints across time."),
+            welcomeModesTitle: vscode.l10n.t("Display Mode Hierarchy"),
+            welcomeModesDesc: vscode.l10n.t("Control card detail levels (Title Only, Elements List, Preview, Full Content) across three levels: Global → Folder → File."),
+            welcomeFocusTitle: vscode.l10n.t("Focus on Related Elements"),
+            welcomeFocusDesc: vscode.l10n.t("Click the target icon ◎ on an element to highlight all related calls and imports on the canvas (active focus is highlighted in yellow)."),
+            welcomeHistoryTitle: vscode.l10n.t("Filters & Version History"),
+            welcomeHistoryDesc: vscode.l10n.t("Filter element types inside cards and collect the full modification history of any function or class via the ⋮ menu."),
+            goToFirstEpisode: vscode.l10n.t("Go to First Episode"),
+            mainstreamLabel: vscode.l10n.t("Mainstream"),
+            mainstreamTooltip: vscode.l10n.t("Path from root to current Mainstream branch (editable in Chronicle Explorer)"),
             filterNames: {
-                imports: isRu ? 'Импорты' : 'Imports',
-                classes: isRu ? 'Классы' : 'Classes',
-                functions: isRu ? 'Функции' : 'Functions',
-                variables: isRu ? 'Переменные' : 'Variables',
-                comments: isRu ? 'Комментарии' : 'Comments',
-                logs: isRu ? 'Логи' : 'Logs',
-                markdown_headers: isRu ? 'Заголовки Markdown' : 'Markdown Headers'
+                imports: vscode.l10n.t("Imports"),
+                classes: vscode.l10n.t("Classes"),
+                functions: vscode.l10n.t("Functions"),
+                variables: vscode.l10n.t("Variables"),
+                comments: vscode.l10n.t("Comments"),
+                logs: vscode.l10n.t("Logs"),
+                markdown_headers: vscode.l10n.t("Markdown Headers")
             }
         };
         return `
@@ -1481,7 +1479,7 @@ export class EvolutionMapManager {
             <div class="loading-box">
                 <div class="loading-spinner"></div>
                 <div class="loading-title">${i18n.evolutionMap}</div>
-                <div class="loading-subtitle" id="loading-status-text">${isRu ? 'Сбор истории проекта и подготовка карты...' : 'Gathering project history and preparing map...'}</div>
+                <div class="loading-subtitle" id="loading-status-text">${vscode.l10n.t("Gathering project history and preparing map...")}</div>
                 <div class="loading-progress-bar-container">
                     <div class="loading-progress-bar" id="loading-progress-bar"></div>
                 </div>
@@ -2441,7 +2439,7 @@ function renderFileGroup(file, position, episodeIndex) {
                         finalHtml += renderFolder(node.subfolders[name], fullPath, visibleFiles, episodeIndex);
                     }                    
                     if (node.files && node.files.length > 0) {
-                        const label = path || '${i18n.projectRoot}';
+                        const label = path || i18n.projectRoot;
                         const folderPathForDataAttr = path || '.';
                         const folderSettings = folderSpecificSettings.get(folderPathForDataAttr) || {};
                         const sortedFilePaths = sortFiles([...node.files], visibleFiles, episodeIndex, folderSettings.sortMode || globalSortMode);
@@ -2496,7 +2494,7 @@ function renderFileGroup(file, position, episodeIndex) {
 
                     if (!loadedEpisodes.has(episodeIndex)) {
                         layer.innerHTML = '<div class="episode-loading">' +
-                            (isRuGlobal ? 'Загрузка эпизода…' : 'Loading episode…') + '</div>';
+                            (vscode.l10n.t("Loading episode…")) + '</div>';
                         ensureEpisodeLoaded(episodeIndex);
                         return false;
                     }
@@ -2667,7 +2665,7 @@ function renderFileGroup(file, position, episodeIndex) {
                             const statusEl = document.getElementById('loading-status-text');
                             const detailsEl = document.getElementById('loading-details');
                             const msg = (message.payload && message.payload.message) || 'unknown error';
-                            if (statusEl) statusEl.textContent = (isRuGlobal ? 'Сборка карты прервана: ' : 'Map build failed: ') + msg;
+                            if (statusEl) statusEl.textContent = (vscode.l10n.t("Map build failed: ")) + msg;
                             if (detailsEl) detailsEl.textContent = '';
                             break;
                         }
@@ -2677,16 +2675,16 @@ function renderFileGroup(file, position, episodeIndex) {
                             const detailsEl = document.getElementById('loading-details');
                             const barEl = document.getElementById('loading-progress-bar');
                             const labels = {
-                                index: isRuGlobal ? 'Чтение индекса треков…' : 'Reading track index…',
-                                episodes: isRuGlobal ? 'Сборка эпизодов' : 'Building episodes',
-                                enrich: isRuGlobal ? 'Разбор сущностей' : 'Parsing entities',
-                                nodes: isRuGlobal ? 'Построение узлов карты…' : 'Building map nodes…'
+                                index: vscode.l10n.t("Reading track index…"),
+                                episodes: vscode.l10n.t("Building episodes"),
+                                enrich: vscode.l10n.t("Parsing entities"),
+                                nodes: vscode.l10n.t("Building map nodes…")
                             };
-                            const phaseText = labels[stage] || (isRuGlobal ? 'Подготовка…' : 'Preparing…');
+                            const phaseText = labels[stage] || (vscode.l10n.t("Preparing…"));
                             const counter = (typeof done === 'number' && typeof total === 'number' && total > 1) ? \` \${done}/\${total}\` : '';
                             if (statusEl) statusEl.textContent = phaseText + counter;
                             if (detailsEl && typeof elapsedMs === 'number') {
-                                detailsEl.textContent = (isRuGlobal ? 'прошло ' : 'elapsed ') + (elapsedMs / 1000).toFixed(1) + (isRuGlobal ? ' с' : ' s');
+                                detailsEl.textContent = (vscode.l10n.t("elapsed ")) + (elapsedMs / 1000).toFixed(1) + (vscode.l10n.t(" s"));
                             }
                             if (barEl && typeof done === 'number' && typeof total === 'number' && total > 0) {
                                 barEl.style.width = Math.max(5, Math.min(100, Math.round(done / total * 100))) + '%';
@@ -2756,7 +2754,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                 titleEl.textContent = \`${i18n.history}: \${entitySignature}\`;
                                 
                                 if (versions.length === 0) {
-                                    bodyEl.innerHTML = '<div style="padding: 20px; text-align: center; color: var(--vscode-description-foreground);">${i18n.noRecordedHistory}</div>';
+                                    bodyEl.innerHTML = '<div style="padding: 20px; text-align: center; color: var(--vscode-description-foreground);">' + i18n.noRecordedHistory + '</div>';
                                     popup.classList.remove('hidden');
                                     return;
                                 }
@@ -2855,7 +2853,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                         const originalContainer = details.querySelector('.original-content-container');
 
                                         if (diffContainer.style.display === 'none') {
-                                            diffContainer.innerHTML = '<span style="color: var(--vscode-descriptionForeground); font-size: 11px;">${i18n.loadingDiff}</span>';
+                                            diffContainer.innerHTML = '<span style="color: var(--vscode-descriptionForeground); font-size: 11px;">' + i18n.loadingDiff + '</span>';
                                             diffContainer.style.display = 'block';
                                             originalContainer.style.display = 'none';
 
@@ -2864,7 +2862,7 @@ function renderFileGroup(file, position, episodeIndex) {
 
                                             requestDiff(prevContent, currContent, (patchLines, error) => {
                                                 if (error) {
-                                                    diffContainer.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">${i18n.errorLoadingDiff}</span>';
+                                                    diffContainer.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">' + i18n.errorLoadingDiff + '</span>';
                                                     return;
                                                 }
                                                 try {
@@ -2873,7 +2871,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                                     diffContainer.innerHTML = html;
                                                 } catch (renderErr) {
                                                     console.error('renderDiffContext failed:', renderErr);
-                                                    diffContainer.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">${i18n.errorLoadingDiff}</span>';
+                                                    diffContainer.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">' + i18n.errorLoadingDiff + '</span>';
                                                 }
                                             });
                                         } else {
@@ -3554,7 +3552,7 @@ function renderFileGroup(file, position, episodeIndex) {
                             const contentView = entityItem.querySelector('.entity-content');
                             
                             if (diffView.style.display === 'none') {
-                                diffView.innerHTML = '<span style="color: var(--vscode-descriptionForeground); font-size: 11px;">${i18n.loadingDiff}</span>';
+                                diffView.innerHTML = '<span style="color: var(--vscode-descriptionForeground); font-size: 11px;">' + i18n.loadingDiff + '</span>';
                                 diffView.style.display = 'block';
                                 if (contentView) contentView.style.display = 'none';
 
@@ -3563,7 +3561,7 @@ function renderFileGroup(file, position, episodeIndex) {
 
                                 requestDiff(before, after, (patchLines, error) => {
                                     if (error) {
-                                        diffView.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">${i18n.errorLoadingDiff}</span>';
+                                        diffView.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">' + i18n.errorLoadingDiff + '</span>';
                                         return;
                                     }
                                     try {
@@ -3572,7 +3570,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                         diffView.innerHTML = html;
                                     } catch (renderErr) {
                                         console.error('renderDiffContext failed:', renderErr);
-                                        diffView.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">${i18n.errorLoadingDiff}</span>';
+                                        diffView.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">' + i18n.errorLoadingDiff + '</span>';
                                     }
                                 });
                             } else {
@@ -4630,7 +4628,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                     html += '</ul>';
                                     detailsContent.innerHTML = html;
                                 } else {
-                                    detailsContent.innerHTML = '<div class="no-details">${i18n.noFilesChangedInEpisode}</div>';
+                                    detailsContent.innerHTML = '<div class="no-details">' + i18n.noFilesChangedInEpisode + '</div>';
                                 }
                                 detailsPanel.classList.add('expanded');
                             }
@@ -4725,7 +4723,7 @@ function renderFileGroup(file, position, episodeIndex) {
                 function initialize(isRefresh = false) {
 
                     if (!mapNodes || !mapNodes.length) {
-                        document.body.innerHTML = '<div style="padding: 40px; text-align: center; color: #8b949e;">${i18n.noHistoryAvailable}</div>';
+                        document.body.innerHTML = '<div style="padding: 40px; text-align: center; color: #8b949e;">' + i18n.noHistoryAvailable + '</div>';
                         return;
                     }
 

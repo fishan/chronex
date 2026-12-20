@@ -339,8 +339,9 @@ function createDriver(page) {
     }
 
     async function smoothType(text, delayMs = 35) {
-        for (const ch of text) {
-            await page.keyboard.type(ch);
+        // Use insertText per character so Unicode (RU, ZH, JA, HI, accents) works reliably
+        for (const ch of Array.from(text)) {
+            await page.keyboard.insertText(ch);
             await sleep(delayMs);
         }
     }
@@ -682,7 +683,7 @@ const SCENARIOS = {
 
             const commentInput = reviewWidget.locator('.monaco-editor .view-lines').first();
             await driver.clickLocator(commentInput, { duration: 300, after: 200 });
-            await driver.smoothType('Benchmark 50k snapshots — keep O(n) memory', 26);
+            await driver.smoothType(cap('note_1'), 26);
             await sleep(350);
 
             const saveBtn = reviewWidget.locator('.form-actions a.monaco-button, .form-actions button').first();
@@ -712,7 +713,7 @@ const SCENARIOS = {
             const quickInput = page.locator('.quick-input-widget input.input').first();
             await quickInput.waitFor({ state: 'visible', timeout: 10000 });
             await driver.setCaption(cap('mn_3b'), 'bottom');
-            await driver.smoothType('Verify cdiff compression ratio here', 26);
+            await driver.smoothType(cap('note_2'), 26);
             await sleep(350);
             await page.keyboard.press('Enter');
             await sleep(1000);
@@ -728,14 +729,14 @@ const SCENARIOS = {
             await page.keyboard.press('ArrowUp');
             await page.keyboard.press('ArrowUp');
             await sleep(180);
-            await driver.smoothType('// Simulation entry point', 24);
+            await driver.smoothType(cap('hdr_c1'), 24);
             await page.keyboard.press('ArrowDown');
-            await driver.smoothType('// Benchmarks snapshot performance', 24);
+            await driver.smoothType(cap('hdr_c2'), 24);
             await sleep(900);
 
             // 5. Click the first note in the compact Comments panel to jump & reopen it
             await driver.setCaption(cap('mn_5'), 'top');
-            const firstPanelNote = page.locator('.part.panel .monaco-list-row', { hasText: 'Benchmark 50k snapshots' }).first();
+            const firstPanelNote = page.locator('.part.panel .monaco-list-row', { hasText: cap('note_1').slice(0, 10) }).first();
             if (await firstPanelNote.isVisible()) {
                 await driver.clickLocator(firstPanelNote, { duration: 480, after: 1100 });
             }
@@ -834,7 +835,7 @@ const SCENARIOS = {
 
             const quickInput = page.locator('.quick-input-widget input.input').first();
             await quickInput.waitFor({ state: 'visible', timeout: 10000 });
-            await driver.smoothType('Simulation Feature', 28);
+            await driver.smoothType(cap('wb_name'), 28);
             await sleep(300);
             await page.keyboard.press('Enter');
             await sleep(700);
@@ -858,7 +859,7 @@ const SCENARIOS = {
             const newNoteBtn = wsHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.notes.addNote.title')).first();
             await driver.clickLocator(newNoteBtn, { duration: 350, after: 400 });
             await quickInput.waitFor({ state: 'visible', timeout: 10000 });
-            await driver.smoothType('Release Checklist', 28);
+            await driver.smoothType(cap('note_title'), 28);
             await sleep(280);
             await page.keyboard.press('Enter');
             await sleep(500);
@@ -868,22 +869,22 @@ const SCENARIOS = {
                 await sleep(500);
             }
 
-            const wbRow = page.locator('.pane-body .monaco-list-row', { hasText: 'Simulation Feature' }).first();
+            const wbRow = page.locator('.pane-body .monaco-list-row', { hasText: cap('wb_name') }).first();
             if (await wbRow.isVisible()) {
                 const expanded = await wbRow.getAttribute('aria-expanded');
                 if (expanded === 'false') {
                     await driver.clickLocator(wbRow, { duration: 350, after: 450 });
                 }
             }
-            const noteRow = page.locator('.pane-body .monaco-list-row', { hasText: 'Release Checklist' }).first();
+            const noteRow = page.locator('.pane-body .monaco-list-row', { hasText: cap('note_title') }).first();
             await driver.clickLocator(noteRow, { duration: 400, after: 900 });
 
             await driver.clickInWebview('#editor-container .view-lines', { duration: 420, after: 250 });
-            await driver.smoothType('# Release Checklist', 26);
+            await driver.smoothType(`# ${cap('note_title')}`, 26);
             await page.keyboard.press('Enter');
-            await driver.smoothType('- [x] Profile 50k snapshots', 26);
+            await driver.smoothType(cap('chk_1'), 26);
             await page.keyboard.press('Enter');
-            await driver.smoothType('- [ ] Benchmark cdiff speed', 26);
+            await driver.smoothType(cap('chk_2'), 26);
             await sleep(900);
 
             await driver.setCaption(cap('nw_4'));
@@ -1060,7 +1061,7 @@ const SCENARIOS = {
                 "import { TimeEngine } from '@core/engine';",
                 "import { formatDuration } from '@utils/format';",
                 "",
-                "// AI-optimized batch simulation",
+                cap('ai_comment'),
                 "export function runSimulation(steps: number): string {",
                 "    const engine = new TimeEngine({ precision: 'ms' });",
                 "    const start = performance.now();",
@@ -1207,7 +1208,7 @@ const SCENARIOS = {
             await driver.clickLocator(snapLine, { offsetX: 40, duration: 420, after: 200 });
             await page.keyboard.press('End');
             await page.keyboard.press('Enter');
-            await driver.smoothType('// Experimental O(1) fast-path cache', 24);
+            await driver.smoothType(cap('exp_comment'), 24);
             await page.keyboard.press('Control+s');
             await sleep(1000);
 
@@ -1219,7 +1220,7 @@ const SCENARIOS = {
             const cpBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.createCheckpoint.title')).first();
             await driver.clickLocator(cpBtn, { duration: 380, after: 450 });
             if (await quickInput.isVisible()) {
-                await driver.smoothType('Fast cache prototype', 26);
+                await driver.smoothType(cap('cp_name'), 26);
                 await sleep(250);
                 await page.keyboard.press('Enter');
                 await sleep(500);

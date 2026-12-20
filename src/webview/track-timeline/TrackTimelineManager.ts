@@ -94,7 +94,7 @@ export class TrackTimelineManager {
         const rootTrack = this.trackService.getRootTrack();
 
         if (!rootTrack) {
-            vscode.window.showErrorMessage(isRu ? 'Хроника проекта не найдена или не инициализирована.' : 'Project chronicle not found or not initialized.');
+            vscode.window.showErrorMessage(vscode.l10n.t("Project chronicle not found or not initialized."));
             return;
         }
 
@@ -161,7 +161,7 @@ export class TrackTimelineManager {
                         } catch (error: any) {
                             console.error('[WebViewManager] Failed to open read-only editor from timeline:', error);
                             const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
-                            vscode.window.showErrorMessage(isRu ? 'Не удалось открыть редактор только для чтения.' : 'Could not open read-only editor. See dev console for details.');
+                            vscode.window.showErrorMessage(vscode.l10n.t("Could not open read-only editor. See dev console for details."));
                         }
                         break;
                     }
@@ -174,7 +174,7 @@ export class TrackTimelineManager {
                     case 'compareWithSelected': {
                         if (!this.selectedForCompare) {
                             const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
-                            vscode.window.showErrorMessage(isRu ? 'Файл для сравнения не выбран. Нажмите правой кнопкой мыши на версию файла и выберите "Выбрать для сравнения".' : "No file selected for comparison. Right-click on a file version and select 'Select for Compare'.");
+                            vscode.window.showErrorMessage(vscode.l10n.t("No file selected for comparison. Right-click on a file version and select 'Select for Compare'."));
                             return;
                         }
                         const { trackId: currentTrackId, relativePath: currentPath, timestamp: currentTimestamp } = message.payload;
@@ -291,7 +291,7 @@ export class TrackTimelineManager {
                         } catch (error) {
                             console.error('[Webview] Failed to open activity diff:', error);
                             const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
-                            vscode.window.showErrorMessage(isRu ? 'Не удалось открыть сравнение активности.' : 'Failed to open activity comparison.');
+                            vscode.window.showErrorMessage(vscode.l10n.t("Failed to open activity comparison."));
                         }
                         break;
                     }
@@ -380,63 +380,63 @@ export class TrackTimelineManager {
         const savedSettings = this.context.workspaceState.get(this.SETTINGS_KEY, {});
         const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const i18n = {
-            trackTimeline: isRu ? 'Хронология трека' : 'Track Timeline',
-            trackStart: isRu ? 'Начало трека' : 'Track Start',
-            trackEnd: isRu ? 'Конец трека' : 'Track End',
-            currentTime: isRu ? 'Текущее время' : 'Current Time',
-            trackNavigation: isRu ? 'Навигация по трекам' : 'Track Navigation',
-            projectFiles: isRu ? 'Файлы проекта' : 'Project Files',
-            trackFiles: isRu ? 'Файлы трека' : 'Track Files',
-            deletedTag: isRu ? '(Удален)' : '(Deleted)',
-            showFileHistory: isRu ? 'История файла' : 'Show File History',
-            compareWithCurrent: isRu ? 'Сравнить с текущей версией' : 'Compare with Current Version',
-            lmbDrag: isRu ? 'ЛКМ перетаскивание' : 'LMB Drag',
-            moveView: isRu ? 'Перемещение вида' : 'Move View',
-            scroll: isRu ? 'Колёсико' : 'Scroll',
-            verticalMove: isRu ? 'По вертикали' : 'Vertical Move',
-            shiftScroll: isRu ? 'Shift+Колёсико' : 'Shift+Scroll',
-            horizontalMove: isRu ? 'По горизонтали' : 'Horizontal Move',
-            ctrlScroll: isRu ? 'Ctrl+Колёсико' : 'Ctrl+Scroll',
-            timeZoom: isRu ? 'Масштаб времени' : 'Time Zoom',
-            altScroll: isRu ? 'Alt+Колёсико' : 'Alt+Scroll',
-            canvasZoom: isRu ? 'Масштаб холста' : 'Canvas Zoom',
-            doubleClick: isRu ? 'Двойной клик' : 'Double click',
-            openFileAtTime: isRu ? 'Открыть файл в этой точке' : 'Open file at this time',
-            viewSettings: isRu ? 'Настройки вида' : 'View Settings',
-            pastel: isRu ? 'Пастель' : 'Pastel',
-            transparency: isRu ? 'Прозрачность' : 'Transparency',
-            mixingColor: isRu ? 'Цвет смешивания' : 'Mixing color',
-            grey: isRu ? 'Серый' : 'Grey',
-            compressGaps: isRu ? 'Сжимать промежутки' : 'Compress Gaps',
-            compressHours: isRu ? 'Сжимать > (часов)' : 'Compress > (hours)',
-            resetLayout: isRu ? 'Сбросить макет' : 'Reset Layout',
-            resetCustomLayout: isRu ? 'Сбросить пользовательский макет' : 'Reset custom layout',
-            createTrackFromTimestamp: isRu ? 'Создать трек из этой временной точки' : 'Create Track from this timestamp',
-            compareChanges: isRu ? 'Сравнить изменения (Начало ↔ Конец)' : 'Compare Changes (Start ↔ End)',
-            openAtStart: isRu ? 'Открыть в начале' : 'Open at Start',
-            openAtEnd: isRu ? 'Открыть в конце' : 'Open at End',
-            close: isRu ? 'Закрыть' : 'Close',
-            edit: isRu ? 'Редактировать' : 'Edit',
-            delete: isRu ? 'Удалить' : 'Delete',
-            save: isRu ? 'Сохранить' : 'Save',
-            cancel: isRu ? 'Отмена' : 'Cancel',
-            noComment: isRu ? 'Нет комментария.' : 'No comment.',
-            attachments: isRu ? 'Вложения' : 'Attachments',
-            none: isRu ? 'Нет' : 'None',
-            fileAdded: isRu ? 'Файл добавлен' : 'File Added',
-            fileRenamed: isRu ? 'Файл переименован' : 'File Renamed',
-            fileDeleted: isRu ? 'Файл удален' : 'File Deleted',
-            fileRestored: isRu ? 'Файл восстановлен' : 'File Restored',
-            trackArchived: isRu ? 'Трек архивирован' : 'Track Archived',
-            mergedFrom: isRu ? 'Слияние из' : 'Merged from',
-            trackRestored: isRu ? 'Трек восстановлен' : 'Track Restored',
-            trackRenamedTo: isRu ? 'Трек переименован в' : 'Track Renamed to',
-            clonedFrom: isRu ? 'Клонирован из' : 'Cloned from',
-            checkpoint: isRu ? 'Контрольная точка' : 'Checkpoint',
-            trackCreated: isRu ? 'Создан трек' : 'Track Created',
-            activityLabel: isRu ? 'Активность' : 'Activity',
-            fileNotExist: isRu ? 'Файл не существовал в хронике в этот момент времени.' : '\${i18n.fileNotExist}',
-            fileDeletedHistory: isRu ? 'Файл был удален. История недоступна.' : '\${i18n.fileDeletedHistory}'
+            trackTimeline: vscode.l10n.t("Track Timeline"),
+            trackStart: vscode.l10n.t("Track Start"),
+            trackEnd: vscode.l10n.t("Track End"),
+            currentTime: vscode.l10n.t("Current Time"),
+            trackNavigation: vscode.l10n.t("Track Navigation"),
+            projectFiles: vscode.l10n.t("Project Files"),
+            trackFiles: vscode.l10n.t("Track Files"),
+            deletedTag: vscode.l10n.t("(Deleted)"),
+            showFileHistory: vscode.l10n.t("Show File History"),
+            compareWithCurrent: vscode.l10n.t("Compare with Current Version"),
+            lmbDrag: vscode.l10n.t("LMB Drag"),
+            moveView: vscode.l10n.t("Move View"),
+            scroll: vscode.l10n.t("Scroll"),
+            verticalMove: vscode.l10n.t("Vertical Move"),
+            shiftScroll: vscode.l10n.t("Shift+Scroll"),
+            horizontalMove: vscode.l10n.t("Horizontal Move"),
+            ctrlScroll: vscode.l10n.t("Ctrl+Scroll"),
+            timeZoom: vscode.l10n.t("Time Zoom"),
+            altScroll: vscode.l10n.t("Alt+Scroll"),
+            canvasZoom: vscode.l10n.t("Canvas Zoom"),
+            doubleClick: vscode.l10n.t("Double click"),
+            openFileAtTime: vscode.l10n.t("Open file at this time"),
+            viewSettings: vscode.l10n.t("View Settings"),
+            pastel: vscode.l10n.t("Pastel"),
+            transparency: vscode.l10n.t("Transparency"),
+            mixingColor: vscode.l10n.t("Mixing color"),
+            grey: vscode.l10n.t("Grey"),
+            compressGaps: vscode.l10n.t("Compress Gaps"),
+            compressHours: vscode.l10n.t("Compress > (hours)"),
+            resetLayout: vscode.l10n.t("Reset Layout"),
+            resetCustomLayout: vscode.l10n.t("Reset custom layout"),
+            createTrackFromTimestamp: vscode.l10n.t("Create Track from this timestamp"),
+            compareChanges: vscode.l10n.t("Compare Changes (Start ↔ End)"),
+            openAtStart: vscode.l10n.t("Open at Start"),
+            openAtEnd: vscode.l10n.t("Open at End"),
+            close: vscode.l10n.t("Close"),
+            edit: vscode.l10n.t("Edit"),
+            delete: vscode.l10n.t("Delete"),
+            save: vscode.l10n.t("Save"),
+            cancel: vscode.l10n.t("Cancel"),
+            noComment: vscode.l10n.t("No comment."),
+            attachments: vscode.l10n.t("Attachments"),
+            none: vscode.l10n.t("None"),
+            fileAdded: vscode.l10n.t("File Added"),
+            fileRenamed: vscode.l10n.t("File Renamed"),
+            fileDeleted: vscode.l10n.t("File Deleted"),
+            fileRestored: vscode.l10n.t("File Restored"),
+            trackArchived: vscode.l10n.t("Track Archived"),
+            mergedFrom: vscode.l10n.t("Merged from"),
+            trackRestored: vscode.l10n.t("Track Restored"),
+            trackRenamedTo: vscode.l10n.t("Track Renamed to"),
+            clonedFrom: vscode.l10n.t("Cloned from"),
+            checkpoint: vscode.l10n.t("Checkpoint"),
+            trackCreated: vscode.l10n.t("Track Created"),
+            activityLabel: vscode.l10n.t("Activity"),
+            fileNotExist: vscode.l10n.t("\\${i18n.fileNotExist}"),
+            fileDeletedHistory: vscode.l10n.t("\\${i18n.fileDeletedHistory}")
         };
 
 
