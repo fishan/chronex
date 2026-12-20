@@ -15,6 +15,7 @@
   <img src="https://img.shields.io/badge/100%25_Local-Zero_Telemetry-3fb950.svg" alt="100% Local" />
   <img src="https://img.shields.io/badge/engine-cdiff_%2B_myers--core--diff-8957e5.svg" alt="Powered by cdiff" />
   <img src="https://img.shields.io/badge/license-Free_Personal_%7C_Paid_Commercial-orange.svg" alt="License" />
+  <img src="https://img.shields.io/badge/languages-10_UI_Languages-2f6feb.svg" alt="10 Languages" />
   <img src="https://img.shields.io/badge/platform-VS%20Code-007ACC.svg" alt="Platform" />
 </p>
 
@@ -46,6 +47,7 @@ You know the feeling. You wrote a brilliant function three days ago, deleted it,
 * **🎓 Education, Mentoring & Collaboration:** Export and share entire tracks or work episodes with teammates or students, and replay the exact thought process step by step.
 * **🔬 Scientific Experiments & Creative Writing:** Branch hypotheses, compare iterations of scripts, datasets, research notes, or book chapters side-by-side without Git overhead.
 * **🧩 Modular by Design:** The **Time Machine (Chronicle)** is tightly integrated with **The Workshop** (workbenches & a built-in **Sidebar Notes Editor** that also opens in the main editor, kept cleanly outside Git) and **Pro Explorer** (independent sorting, color zones, multi-language link collection) — yet every module can be used independently alongside the standard VS Code Explorer.
+* **🌐 Multilingual Interface (10 Languages Built-in):** Chronex automatically adapts its UI, commands, dialogs, and interactive Walkthrough to your VS Code display language — supporting **English**, **Русский**, **简体中文**, **日本語**, **हिन्दी**, **Français**, **Deutsch**, **Español**, **Português (BR)**, and **Italiano**.
 
 ---
 

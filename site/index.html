@@ -1,24 +1,38 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="graphite-amber">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Chronex (Chron Explorer) — The Code Time Machine for VS Code</title>
-  <meta name="description" content="Local Time Machine for VS Code powered by cdiff & myers-core-diff. Zero data loss, isolated Tracks, AI Mode + 31 MCP tools, built-in Notes, and Pro Explorer." />
+  <meta name="description" content="Local Time Machine for VS Code powered by cdiff & myers-core-diff. Zero data loss, isolated Tracks, AI Mode + 34 MCP tools, Margin Notes, Workshop Notes, and Pro Explorer." />
   <meta property="og:title" content="Chronex — The Code Time Machine for VS Code" />
-  <meta property="og:description" content="100% local time machine powered by cdiff, AI-agent safety net (AI Mode + MCP), Workshop Notes, and multi-language Pro Explorer." />
+  <meta property="og:description" content="100% local time machine powered by cdiff, AI-agent safety net (AI Mode + 34 MCP tools), Margin Notes, Workshop Notes, and multi-language Pro Explorer." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://chronexplorer.dev/" />
   <meta property="og:image" content="https://chronexplorer.dev/assets/promo_banner.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <link rel="icon" type="image/png" href="assets/chronex_logo.png" />
+  <link rel="icon" type="image/png" href="assets/chronex_logo_clear.png" />
+  <script>
+    (function () {
+      var themes = ['graphite-amber', 'slate-steel', 'obsidian-emerald', 'warm-paper'];
+      var saved = null;
+      try {
+        saved = localStorage.getItem('chronex_site_theme') || sessionStorage.getItem('chronex_site_theme');
+      } catch (e) {}
+      var chosen = (saved && themes.indexOf(saved) !== -1)
+        ? saved
+        : themes[Math.floor(Math.random() * themes.length)];
+      try { sessionStorage.setItem('chronex_site_theme', chosen); } catch (e) {}
+      document.documentElement.setAttribute('data-theme', chosen);
+    })();
+  </script>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="nav">
     <div class="container nav-inner">
       <a class="brand" href="#top">
-        <img src="assets/chronex_logo.png" alt="Chronex logo" />
+        <img src="assets/chronex_logo_clear.png" alt="Chronex logo" />
         <span>Chronex</span>
         <span class="brand-sub">chronexplorer.dev</span>
       </a>
@@ -30,7 +44,15 @@
         <a href="#contact" data-i18n="navContact">Contact</a>
         <a href="https://github.com/fishan/chronex" target="_blank" rel="noopener">GitHub</a>
       </nav>
-      <select id="lang-select" class="lang-select" aria-label="Language"></select>
+      <div class="nav-controls">
+        <div class="theme-switcher" role="group" aria-label="Color Theme">
+          <button class="theme-swatch" type="button" data-set-theme="graphite-amber" title="Graphite & Amber" aria-label="Graphite & Amber"></button>
+          <button class="theme-swatch" type="button" data-set-theme="slate-steel" title="Slate & Steel" aria-label="Slate & Steel"></button>
+          <button class="theme-swatch" type="button" data-set-theme="obsidian-emerald" title="Obsidian & Emerald" aria-label="Obsidian & Emerald"></button>
+          <button class="theme-swatch" type="button" data-set-theme="warm-paper" title="Warm Paper & Ink" aria-label="Warm Paper & Ink"></button>
+        </div>
+        <select id="lang-select" class="lang-select" aria-label="Language"></select>
+      </div>
     </div>
   </header>
 
@@ -38,13 +60,13 @@
     <section class="hero" style="border-top: none;">
       <div class="container">
         <div class="pill-row">
-          <span class="pill green" data-i18n="pillLocal">100% Local · Zero Telemetry</span>
-          <span class="pill violet">Powered by @fishan/cdiff &amp; myers-core-diff</span>
-          <span class="pill cyan" data-i18n="pillGit">Never touches your .git</span>
+          <span class="pill accent" data-i18n="pillLocal">100% Local · Zero Telemetry</span>
+          <span class="pill">@fishan/cdiff &amp; myers-core-diff</span>
+          <span class="pill" data-i18n="pillGit">Never touches your .git</span>
           <span class="pill" data-i18n="pillLangs">10 Languages Built-in</span>
         </div>
 
-        <h1><span class="gradient-text" data-i18n="heroTitle">The Code Time Machine for VS Code</span></h1>
+        <h1 data-i18n="heroTitle">The Code Time Machine for VS Code</h1>
         <p class="hero-lead" data-i18n="heroLead">
           Travel back to any micro-save, branch ideas in instant Tracks, isolate AI agent experiments automatically, and write notes right in your sidebar without polluting Git.
         </p>
@@ -70,7 +92,7 @@
     <section id="time-machine">
       <div class="container">
         <div class="section-header">
-          <span class="eyebrow" data-i18n="tmEyebrow">Core Engine</span>
+          <span class="eyebrow" data-i18n="tmEyebrow">01 / Core Engine</span>
           <h2 data-i18n="tmTitle">Ultra-Compact Deltas. Native Instant Rollback.</h2>
           <p data-i18n="tmDesc">
             Built on custom-engineered @fishan/cdiff and @fishan/myers-core-diff — producing industry-leading tiny patches with native reverse rollback that runs locally in milliseconds.
@@ -78,17 +100,34 @@
         </div>
 
         <div class="grid-3">
-          <div class="card card-accent-green">
-            <h3 data-i18n="card1Title">⏳ Zero Data Loss History</h3>
+          <div class="card card-accent">
+            <h3 data-i18n="card1Title">Zero Data Loss History</h3>
             <p data-i18n="card1Desc">Every edit is stored locally in .chronicles. Step through any file's timeline with full-color Monaco Diff and 3-state cyclic sizing (hidden → 50% → 100%).</p>
           </div>
-          <div class="card card-accent-cyan">
-            <h3 data-i18n="card2Title">🧪 Instant Tracks &amp; Checkpoints</h3>
+          <div class="card card-accent">
+            <h3 data-i18n="card2Title">Instant Tracks &amp; Checkpoints</h3>
             <p data-i18n="card2Desc">Create isolated idea sandboxes without Git branch clutter or stash conflicts. Pin Checkpoints and switch entire workspace realities in one click.</p>
           </div>
-          <div class="card card-accent-violet">
-            <h3 data-i18n="card3Title">🗺️ Visual Evolution Map</h3>
+          <div class="card card-accent">
+            <h3 data-i18n="card3Title">Visual Evolution Map</h3>
             <p data-i18n="card3Desc">Watch files and functions evolve episode by episode on an interactive canvas. Scroll inside diffs with Ctrl + Wheel and collect all historical versions of any function.</p>
+          </div>
+        </div>
+
+        <div class="media-grid">
+          <div class="media-frame">
+            <div class="media-frame-bar">
+              <span>File History &amp; 3-Mode Monaco Diff</span>
+              <span class="media-frame-tag">cdiff · 50% / 100% / hidden</span>
+            </div>
+            <img src="assets/gifs/time_machine_diff.gif" alt="Chronex File History & 3-Mode Monaco Diff" loading="lazy" />
+          </div>
+          <div class="media-frame">
+            <div class="media-frame-bar">
+              <span>Isolated Tracks &amp; Checkpoints</span>
+              <span class="media-frame-tag">1-click workspace restore</span>
+            </div>
+            <img src="assets/gifs/tracks_and_checkpoints.gif" alt="Chronex Tracks and Checkpoints" loading="lazy" />
           </div>
         </div>
       </div>
@@ -97,8 +136,8 @@
     <section id="ai-agents">
       <div class="container">
         <div class="section-header">
-          <span class="eyebrow" data-i18n="aiEyebrow">AI-Ready Safety Net</span>
-          <h2 data-i18n="aiTitle">AI Mode &amp; Built-in MCP Server (31 Tools)</h2>
+          <span class="eyebrow" data-i18n="aiEyebrow">02 / AI-Ready Safety Net</span>
+          <h2 data-i18n="aiTitle">AI Mode &amp; Built-in MCP Server (34 Tools)</h2>
           <p data-i18n="aiDesc">
             Let Claude Code, Gemini Antigravity, Cursor, Roo-Code, or Cline refactor boldly — Chronex catches every edit automatically and rolls back regressions in one click.
           </p>
@@ -106,12 +145,12 @@
 
         <div class="grid-2">
           <div class="card">
-            <h3 data-i18n="aiModeTitle">🤖 AI Mode: Automatic Disk Watcher</h3>
+            <h3 data-i18n="aiModeTitle">AI Mode: Automatic Disk Watcher</h3>
             <p data-i18n="aiModeDesc">Toggle the robot icon in the Chronicle toolbar. Edits written by agents on disk are batched into commits marked source: "ai" with zero "modified outside of VS Code" dialogs — while your own typing stays untouched.</p>
             <ul class="feature-list">
               <li><span class="dot"></span><span data-i18n="aiBullet1"><strong>Isolated AI Tracks:</strong> Agents branch experiments without touching your Git history.</span></li>
-              <li><span class="dot cyan"></span><span data-i18n="aiBullet2"><strong>Token-Saving AST Search:</strong> Query functions, callers, and cross-track diffs without reading whole files.</span></li>
-              <li><span class="dot violet"></span><span data-i18n="aiBullet3"><strong>Shared Workshop Notes:</strong> Agents create and update live Markdown notes and checklists for you.</span></li>
+              <li><span class="dot"></span><span data-i18n="aiBullet2"><strong>Token-Saving AST Search:</strong> Query functions, callers, and cross-track diffs without reading whole files.</span></li>
+              <li><span class="dot"></span><span data-i18n="aiBullet3"><strong>Shared Workshop Notes:</strong> Agents create and update live Markdown notes and checklists for you.</span></li>
             </ul>
           </div>
 
@@ -134,13 +173,23 @@
 }</pre>
           </div>
         </div>
+
+        <div style="margin-top: 24px;">
+          <div class="media-frame">
+            <div class="media-frame-bar">
+              <span>AI Mode &amp; Visual Evolution Map</span>
+              <span class="media-frame-tag">auto-commit disk edits · zero dialogs</span>
+            </div>
+            <img src="assets/gifs/ai_mode_evolution_map.gif" alt="Chronex AI Mode and Evolution Map" loading="lazy" />
+          </div>
+        </div>
       </div>
     </section>
 
     <section id="workshop">
       <div class="container">
         <div class="section-header">
-          <span class="eyebrow" data-i18n="wsEyebrow">Modular Workspace</span>
+          <span class="eyebrow" data-i18n="wsEyebrow">03 / Modular Workspace</span>
           <h2 data-i18n="wsTitle">The Workshop, Built-in Notes &amp; Pro Explorer</h2>
           <p data-i18n="wsDesc">
             Deeply connected to the Time Machine — yet every module can be used independently alongside the standard VS Code Explorer.
@@ -148,22 +197,49 @@
         </div>
 
         <div class="grid-2">
-          <div class="card card-accent-amber">
-            <h3 data-i18n="wsCard1Title">🏛️ The Workshop &amp; Inline Margin Notes</h3>
+          <div class="card card-accent">
+            <h3 data-i18n="wsCard1Title">The Workshop &amp; Inline Margin Notes</h3>
             <ul class="feature-list">
-              <li><span class="dot amber"></span><span data-i18n="wsBullet1"><strong>Inline Margin Notes &amp; Sidebar Notebook:</strong> Attach private Markdown notes directly to any code line (tracks line shifts automatically, never touches Git), plus edit Workshop notes in the sidebar or main editor.</span></li>
-              <li><span class="dot green"></span><span data-i18n="wsBullet2"><strong>Contextual Workbenches:</strong> Group files by feature or task across folders, with built-in Markdown notes and live checklists.</span></li>
-              <li><span class="dot violet"></span><span data-i18n="wsExtra1"><strong>Clean Up Files, Keep Knowledge:</strong> Clear temporary file links when a task finishes while preserving all notes and checklists.</span></li>
+              <li><span class="dot"></span><span data-i18n="wsBullet1"><strong>Inline Margin Notes &amp; Sidebar Notebook:</strong> Attach private Markdown notes directly to any code line (tracks line shifts automatically, never touches Git), plus edit Workshop notes in the sidebar or main editor.</span></li>
+              <li><span class="dot"></span><span data-i18n="wsBullet2"><strong>Contextual Workbenches:</strong> Group files by feature or task across folders, with built-in Markdown notes and live checklists.</span></li>
+              <li><span class="dot"></span><span data-i18n="wsExtra1"><strong>Clean Up Files, Keep Knowledge:</strong> Clear temporary file links when a task finishes while preserving all notes and checklists.</span></li>
             </ul>
           </div>
 
-          <div class="card card-accent-cyan">
-            <h3 data-i18n="wsCard2Title">🧭 Pro Explorer &amp; Multi-Language Links</h3>
+          <div class="card card-accent">
+            <h3 data-i18n="wsCard2Title">Pro Explorer &amp; Multi-Language Links</h3>
             <ul class="feature-list">
-              <li><span class="dot cyan"></span><span data-i18n="wsBullet3"><strong>Pro Explorer Sorting &amp; Colors:</strong> Independent folder/file sorting (by name or activity) and color zones with inheritance.</span></li>
-              <li><span class="dot violet"></span><span data-i18n="wsBullet4"><strong>Multi-Language Collect Links:</strong> Resolve local imports under any file for JS/TS (with tsconfig aliases), Python, C/C++, SCSS, Rust, Go, PHP, Java/Kotlin/C#, HTML, and Markdown.</span></li>
-              <li><span class="dot green"></span><span data-i18n="wsExtra2"><strong>Modular Integration:</strong> Use Chronex Explorer or inject Chronicle &amp; Workshop directly into the native VS Code Explorer in one click.</span></li>
+              <li><span class="dot"></span><span data-i18n="wsBullet3"><strong>Pro Explorer Sorting &amp; Colors:</strong> Independent folder/file sorting (by name or activity) and color zones with inheritance.</span></li>
+              <li><span class="dot"></span><span data-i18n="wsBullet4"><strong>Multi-Language Collect Links:</strong> Resolve local imports under any file for JS/TS (with tsconfig aliases), Python, C/C++, SCSS, Rust, Go, PHP, Java/Kotlin/C#, HTML, and Markdown.</span></li>
+              <li><span class="dot"></span><span data-i18n="wsExtra2"><strong>Modular Integration:</strong> Use Chronex Explorer or inject Chronicle &amp; Workshop directly into the native VS Code Explorer in one click.</span></li>
             </ul>
+          </div>
+        </div>
+
+        <div class="media-grid">
+          <div class="media-frame">
+            <div class="media-frame-bar">
+              <span>Private Margin Notes on Code Lines</span>
+              <span class="media-frame-tag">stored in .workshop · auto line-shift</span>
+            </div>
+            <img src="assets/gifs/margin_notes.gif" alt="Chronex Private Margin Notes" loading="lazy" />
+          </div>
+          <div class="media-frame">
+            <div class="media-frame-bar">
+              <span>Workshop &amp; Built-in Sidebar Notes</span>
+              <span class="media-frame-tag">workbenches · checklists · main editor</span>
+            </div>
+            <img src="assets/gifs/notes_and_workshop.gif" alt="Chronex Workshop and Sidebar Notes" loading="lazy" />
+          </div>
+        </div>
+
+        <div style="margin-top: 18px;">
+          <div class="media-frame">
+            <div class="media-frame-bar">
+              <span>Pro Explorer — Multi-Language Collect &amp; Remove Links</span>
+              <span class="media-frame-tag">JS/TS · Python · C/C++ · Rust · Go · SCSS</span>
+            </div>
+            <img src="assets/gifs/pro_explorer_links.gif" alt="Chronex Pro Explorer Collect Links" loading="lazy" />
           </div>
         </div>
       </div>
@@ -172,21 +248,21 @@
     <section id="beyond">
       <div class="container">
         <div class="section-header">
-          <span class="eyebrow" data-i18n="beyondEyebrow">Built for Creative &amp; Technical Work</span>
+          <span class="eyebrow" data-i18n="beyondEyebrow">04 / Built for Technical &amp; Creative Work</span>
           <h2 data-i18n="beyondTitle">Not Just for Coding</h2>
         </div>
 
         <div class="grid-3">
           <div class="card">
-            <h3 data-i18n="use1Title">🎓 Education &amp; Replay</h3>
+            <h3 data-i18n="use1Title">Education &amp; Replay</h3>
             <p data-i18n="use1Desc">Export and share entire tracks or episodes in kilobytes. Teachers and mentors can replay how a solution evolved step by step.</p>
           </div>
           <div class="card">
-            <h3 data-i18n="use2Title">🔬 Scientific Experiments</h3>
+            <h3 data-i18n="use2Title">Scientific Experiments</h3>
             <p data-i18n="use2Desc">Branch hypotheses, compare script and parameter iterations side by side, and roll back cleanly to any checkpoint.</p>
           </div>
           <div class="card">
-            <h3 data-i18n="use3Title">📚 Writing &amp; Books</h3>
+            <h3 data-i18n="use3Title">Writing &amp; Books</h3>
             <p data-i18n="use3Desc">Draft chapters nonlinearly, test alternative plotlines in separate tracks, and keep notes without ever losing a paragraph.</p>
           </div>
         </div>
@@ -196,14 +272,14 @@
     <section id="pricing">
       <div class="container">
         <div class="section-header">
-          <span class="eyebrow" data-i18n="pricingEyebrow">Transparent Licensing</span>
+          <span class="eyebrow" data-i18n="pricingEyebrow">05 / Transparent Licensing</span>
           <h2 data-i18n="pricingTitle">Free for Personal Use. Fair for Teams.</h2>
           <p data-i18n="pricingDesc">
             Chronex is Source Available. Pay monthly or save 18% annually — global payments via Stripe.
           </p>
         </div>
 
-        <div style="text-align: center;">
+        <div class="billing-bar">
           <div class="billing-toggle" role="group" aria-label="Billing Period">
             <button id="bill-monthly" type="button" data-i18n="billMonthly">Monthly</button>
             <button id="bill-yearly" type="button" class="active" data-i18n="billYearly">Yearly (-18%)</button>
@@ -213,7 +289,7 @@
         <div class="pricing-grid">
           <div class="price-card">
             <div>
-              <span class="pill green" data-i18n="tierPersonalBadge">Personal &amp; Education</span>
+              <span class="pill" data-i18n="tierPersonalBadge">Personal &amp; Education</span>
               <div class="price-tag">€0</div>
               <div class="price-sub" data-i18n="tierPersonalSub">Free forever · 1-click personal license inside VS Code</div>
               <ul class="feature-list">
@@ -230,17 +306,17 @@
 
           <div class="price-card featured">
             <div>
-              <span class="pill cyan" data-i18n="tierCommBadge">Commercial · 1 Seat</span>
+              <span class="pill accent" data-i18n="tierCommBadge">Commercial · 1 Seat</span>
               <div class="price-tag">
                 <span id="comm-price">€49</span>
                 <span id="comm-period" class="price-period" data-i18n="perYear">/ year</span>
               </div>
               <div id="comm-sub" class="price-sub" data-i18n="tierCommSubYearly">~€4.08/mo · Save 18% with annual billing</div>
               <ul class="feature-list">
-                <li><span class="dot cyan"></span><span data-i18n="c1">Commercial use in companies &amp; client projects</span></li>
-                <li><span class="dot cyan"></span><span data-i18n="c2">Offline Ed25519 license key (zero telemetry)</span></li>
-                <li><span class="dot cyan"></span><span data-i18n="c3">Official EU / global invoice via Stripe</span></li>
-                <li><span class="dot cyan"></span><span data-i18n="c4">All updates during active subscription</span></li>
+                <li><span class="dot"></span><span data-i18n="c1">Commercial use in companies &amp; client projects</span></li>
+                <li><span class="dot"></span><span data-i18n="c2">Offline Ed25519 license key (zero telemetry)</span></li>
+                <li><span class="dot"></span><span data-i18n="c3">Official EU / global invoice via Stripe</span></li>
+                <li><span class="dot"></span><span data-i18n="c4">All updates during active subscription</span></li>
               </ul>
             </div>
             <div style="margin-top:24px;">
@@ -250,17 +326,17 @@
 
           <div class="price-card">
             <div>
-              <span class="pill violet" data-i18n="tierTeamBadge">Teams · 5+ Seats</span>
+              <span class="pill" data-i18n="tierTeamBadge">Teams · 5+ Seats</span>
               <div class="price-tag">
                 <span id="team-price">€39</span>
                 <span id="team-period" class="price-period" data-i18n="perSeatYear">/ seat / year</span>
               </div>
               <div id="team-sub" class="price-sub" data-i18n="tierTeamSubYearly">Volume discount · Single annual B2B invoice</div>
               <ul class="feature-list">
-                <li><span class="dot violet"></span><span data-i18n="t1">Single consolidated B2B invoice (EU VAT ready)</span></li>
-                <li><span class="dot violet"></span><span data-i18n="t2">Multi-seat offline license key for your org</span></li>
-                <li><span class="dot violet"></span><span data-i18n="t3">Priority bug fixes &amp; feature requests</span></li>
-                <li><span class="dot violet"></span><span data-i18n="t4">100% local — air-gapped &amp; enterprise friendly</span></li>
+                <li><span class="dot"></span><span data-i18n="t1">Single consolidated B2B invoice (EU VAT ready)</span></li>
+                <li><span class="dot"></span><span data-i18n="t2">Multi-seat offline license key for your org</span></li>
+                <li><span class="dot"></span><span data-i18n="t3">Priority bug fixes &amp; feature requests</span></li>
+                <li><span class="dot"></span><span data-i18n="t4">100% local — air-gapped &amp; enterprise friendly</span></li>
               </ul>
             </div>
             <div style="margin-top:24px;">
@@ -278,7 +354,7 @@
     <section id="contact">
       <div class="container">
         <div class="section-header">
-          <span class="eyebrow" data-i18n="contactEyebrow">Feedback &amp; Support</span>
+          <span class="eyebrow" data-i18n="contactEyebrow">06 / Feedback &amp; Support</span>
           <h2 data-i18n="contactTitle">Send a Message</h2>
           <p data-i18n="contactDesc">
             Suggest a feature, report a bug, or request a commercial / team license. Messages go directly to the author.
@@ -315,7 +391,10 @@
 
   <footer>
     <div class="container footer-inner">
-      <div>© 2025–present Aleks Fishan · Chronex (Chron Explorer)</div>
+      <div class="footer-brand">
+        <img src="assets/chronex_logo_clear.png" alt="Chronex" />
+        <span>© 2025–present Aleks Fishan · Chronex (Chron Explorer)</span>
+      </div>
       <div class="footer-links">
         <a href="https://github.com/fishan/chronex" target="_blank" rel="noopener">GitHub</a>
         <a href="https://github.com/fishan/chronex/blob/main/LICENSE.md" target="_blank" rel="noopener" data-i18n="footLicense">License</a>
@@ -330,6 +409,25 @@
     const DICT = window.CHRONEX_I18N || {};
     const LANGS = window.CHRONEX_LANGS || [{ code: 'en', label: 'English' }];
     const htmlKeys = new Set(["aiBullet1","aiBullet2","aiBullet3","wsBullet1","wsBullet2","wsBullet3","wsBullet4","wsExtra1","wsExtra2"]);
+
+    // Theme switcher sync
+    function syncThemeSwatches(activeTheme) {
+      document.querySelectorAll('.theme-swatch').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-set-theme') === activeTheme);
+      });
+    }
+    function setTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      try {
+        localStorage.setItem('chronex_site_theme', theme);
+        sessionStorage.setItem('chronex_site_theme', theme);
+      } catch (e) {}
+      syncThemeSwatches(theme);
+    }
+    syncThemeSwatches(document.documentElement.getAttribute('data-theme') || 'graphite-amber');
+    document.querySelectorAll('.theme-swatch').forEach(btn => {
+      btn.addEventListener('click', () => setTheme(btn.getAttribute('data-set-theme')));
+    });
 
     function detectInitialLang() {
       const saved = localStorage.getItem("chronex_site_lang");
