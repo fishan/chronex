@@ -94,6 +94,7 @@ export async function onRequestPost(context) {
         seats: payload.seats,
         expiresAt: payload.expiresAt,
         licenseKey,
+        lang: meta.lang || 'en',
       });
 
       await Promise.all([
@@ -144,6 +145,7 @@ export async function onRequestPost(context) {
         seats: payload.seats,
         expiresAt: payload.expiresAt,
         licenseKey,
+        lang: meta.lang || 'en',
       });
 
       await bumpCounter(kv, 'paid_licenses:renewals');
