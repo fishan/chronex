@@ -1046,3 +1046,187 @@ window.CHRONEX_I18N = {
     footLicense: "Licenza"
   }
 };
+
+// Local currency equivalents based on base EUR pricing (€5/mo or €49/yr; Team €4/seat/mo or €39/seat/yr)
+window.CHRONEX_CURRENCY = {
+  en: { free: "$0", commMo: "$5.50", commYr: "$54", teamMo: "$4.40", teamYr: "$43" },
+  ru: { free: "0 ₽", commMo: "500 ₽", commYr: "4 900 ₽", teamMo: "400 ₽", teamYr: "3 900 ₽" },
+  zh: { free: "¥0", commMo: "¥39", commYr: "¥388", teamMo: "¥32", teamYr: "¥308" },
+  ja: { free: "¥0", commMo: "¥820", commYr: "¥8,080", teamMo: "¥660", teamYr: "¥6,430" },
+  hi: { free: "₹0", commMo: "₹450", commYr: "₹4,410", teamMo: "₹360", teamYr: "₹3,510" },
+  fr: { free: "0 €", commMo: "5 €", commYr: "49 €", teamMo: "4 €", teamYr: "39 €" },
+  de: { free: "0 €", commMo: "5 €", commYr: "49 €", teamMo: "4 €", teamYr: "39 €" },
+  es: { free: "0 €", commMo: "5 €", commYr: "49 €", teamMo: "4 €", teamYr: "39 €" },
+  pt: { free: "R$ 0", commMo: "R$ 30", commYr: "R$ 294", teamMo: "R$ 24", teamYr: "R$ 234" },
+  it: { free: "0 €", commMo: "5 €", commYr: "49 €", teamMo: "4 €", teamYr: "39 €" }
+};
+
+(function attachGifAndCurrencyStrings() {
+  const extra = {
+    en: {
+      tierCommSubMonthly: "Billed monthly (≈ €5/mo via Stripe) · Cancel anytime",
+      tierCommSubYearly: "~$4.50/mo (≈ €49/yr via Stripe) · Save 18% annually",
+      gif1Title: "File History & 3-Mode Monaco Diff",
+      gif1Desc: "Step backward and forward through every micro-save with full-color Monaco Diff highlighting, and click the Diff header to cycle cleanly between 50%, 100% full screen, and collapsed views.",
+      gif2Title: "Isolated Tracks & Checkpoints",
+      gif2Desc: "Create an isolated experimental track, test changes and pin a checkpoint, then switch back to main in a single click — your workspace files restore instantaneously while your experiment stays safe.",
+      gif3Title: "AI Mode & Visual Evolution Map",
+      gif3Desc: "Turn on AI Mode to automatically record edits made by external AI agents directly on disk without modal dialogs, then inspect every episode visually on the interactive Evolution Map.",
+      gif4Title: "Private Margin Notes on Code Lines",
+      gif4Desc: "Add private Markdown notes directly on any line via the editor gutter \"+\" or right-click menu. Notes collapse cleanly, shift automatically when you edit code above, and reopen from the Comments panel without touching Git.",
+      gif5Title: "Workshop & Built-in Sidebar Notes",
+      gif5Desc: "Group related files into a dedicated Workbench without moving them on disk, write checklist notes right in the sidebar next to your code, and open any note full-screen in the main editor.",
+      gif6Title: "Pro Explorer — Multi-Language Collect & Remove Links",
+      gif6Desc: "Open a source file, run Collect Links to gather its local imports (including tsconfig aliases) into a virtual dependency folder, jump straight to linked files, and remove virtual links anytime without touching source files."
+    },
+    ru: {
+      tierCommSubMonthly: "Помесячно (≈ €5/мес по курсу Stripe) · Отмена в любой момент",
+      tierCommSubYearly: "~408 ₽/мес (≈ €49/год по курсу Stripe) · Выгода 18%",
+      gif1Title: "История файла и 3-режимный Monaco Diff",
+      gif1Desc: "Перемещайтесь по каждому микро-сохранению с цветной подсветкой Monaco Diff и переключайте размер Diff одним кликом по заголовку: 50% → 100% на весь экран → скрыто.",
+      gif2Title: "Изолированные треки и чекпоинты",
+      gif2Desc: "Создайте экспериментальный трек, проверьте идею, поставьте чекпоинт и вернитесь на main за один клик — файлы мгновенно вернутся в исходное состояние, а эксперимент сохранится.",
+      gif3Title: "Режим ИИ и Карта Эволюции",
+      gif3Desc: "Включите AI Mode, чтобы автоматически фиксировать правки внешних ИИ-агентов на диске без модальных диалогов, и просматривайте каждый эпизод на интерактивной Карте Эволюции.",
+      gif4Title: "Приватные заметки на полях прямо в коде",
+      gif4Desc: "Добавляйте заметки в Markdown на любую строку через «+» на полях или правую кнопку мыши. Они сворачиваются, сами сдвигаются при правках выше и открываются из панели COMMENTS без мусора в Git.",
+      gif5Title: "Мастерская и встроенный редактор заметок",
+      gif5Desc: "Объединяйте нужные файлы в верстак без их перемещения на диске, ведите заметки с чек-листами прямо в боковой панели рядом с кодом или открывайте их в основном редакторе.",
+      gif6Title: "Pro Explorer — мультиязычный сбор и удаление ссылок",
+      gif6Desc: "Откройте файл, запустите сбор ссылок (поддерживаются алиасы tsconfig и 10+ языков), переходите по связанным файлам в один клик и удаляйте виртуальные ссылки в любой момент."
+    },
+    zh: {
+      tierCommSubMonthly: "按月付费（Stripe 汇率约 €5/月）· 随时取消",
+      tierCommSubYearly: "约 ¥32/月（Stripe 汇率约 €49/年）· 年付省 18%",
+      gif1Title: "文件历史与 3 模式 Monaco Diff",
+      gif1Desc: "在每次微保存之间自由前后切换并查看彩色 Monaco Diff 高亮，点击 Diff 标题栏即可循环切换 50%、100% 全屏和折叠视图。",
+      gif2Title: "隔离轨道与检查点",
+      gif2Desc: "创建隔离的实验轨道、测试修改并保存检查点，一键切回 main — 工作区文件瞬间恢复原状，实验内容安全保留。",
+      gif3Title: "AI 模式与可视化演化图",
+      gif3Desc: "开启 AI 模式后，外部 AI 代理直接写入磁盘的修改会自动记录且不弹出提示框，随后可在交互式演化图上直观查看每个阶段。",
+      gif4Title: "代码行私有边注（Margin Notes）",
+      gif4Desc: "通过编辑器装订线“+”或右键菜单在任意代码行添加私有 Markdown 边注。边注可折叠、在上方编辑代码时自动跟随行号移动，且绝不污染 Git。",
+      gif5Title: "工作坊与内置侧边栏笔记",
+      gif5Desc: "无需移动磁盘文件即可按任务组合到工作台，在代码旁的侧边栏直接编写带复选框的笔记，并可一键在主编辑器中全屏打开。",
+      gif6Title: "Pro Explorer — 多语言依赖链接收集与移除",
+      gif6Desc: "打开源文件后运行“收集链接”，自动解析本地导入（含 tsconfig 别名）并生成虚拟依赖文件夹，点击直达关联文件，随时安全清除虚拟链接。"
+    },
+    ja: {
+      tierCommSubMonthly: "月額払い（Stripe 為替で約 €5/月）· いつでも解約可能",
+      tierCommSubYearly: "約 ¥673/月（Stripe 為替で約 €49/年）· 年払いで 18% お得",
+      gif1Title: "ファイル履歴 & 3モード Monaco Diff",
+      gif1Desc: "マイクロ保存ごとの履歴をカラー Monaco Diff で前後移動し、Diff ヘッダーをクリックするだけで 50%・100% 全画面・折りたたみを切り替えられます。",
+      gif2Title: "分離トラック & チェックポイント",
+      gif2Desc: "実験用トラックを作成して変更とチェックポイントを記録し、ワンクリックで main に戻すとワークスペースが即座に復元されます。",
+      gif3Title: "AI モード & ビジュアル進化マップ",
+      gif3Desc: "AI モードをオンにすると外部 AI エージェントのディスク変更をダイアログなしで自動記録し、進化マップで各エピソードを視覚的に確認できます。",
+      gif4Title: "コード行へのプライベート余白メモ",
+      gif4Desc: "ガターの「+」や右クリックから任意の行に Markdown メモを追加。折りたたみ可能で、上の行を編集しても自動で追従し、Git を汚しません。",
+      gif5Title: "ワークショップ & サイドバーメモ",
+      gif5Desc: "実ファイルを移動せずにタスク別ワークベンチへまとめ、コード横のサイドバーでチェックリスト付きメモを編集、メインエディタでも開けます。",
+      gif6Title: "Pro Explorer — 多言語リンク収集と削除",
+      gif6Desc: "ファイルのローカルインポート（tsconfig エイリアス含む）を仮想フォルダに収集し、関連ファイルへ即ジャンプ。仮想リンクはいつでも元ファイル無傷で削除できます。"
+    },
+    hi: {
+      tierCommSubMonthly: "मासिक भुगतान (Stripe दर से ≈ €5/माह) · कभी भी रद्द करें",
+      tierCommSubYearly: "~₹368/माह (Stripe दर से ≈ €49/वर्ष) · वार्षिक पर 18% बचत",
+      gif1Title: "फ़ाइल इतिहास और 3-मोड Monaco Diff",
+      gif1Desc: "रंगीन Monaco Diff हाइलाइटिंग के साथ हर माइक्रो-सेव में आगे-पीछे जाएँ और Diff हेडर पर क्लिक करके 50%, 100% फुल स्क्रीन और कोलैप्स व्यू के बीच स्विच करें।",
+      gif2Title: "आइसोलेटेड ट्रैक्स और चेकपॉइंट्स",
+      gif2Desc: "एक अलग प्रयोगात्मक ट्रैक बनाएँ, बदलाव और चेकपॉइंट सेव करें, फिर एक क्लिक में main पर लौटें — वर्कस्पेस तुरंत पहले जैसा हो जाता है।",
+      gif3Title: "AI मोड और विज़ुअल इवोल्यूशन मैप",
+      gif3Desc: "AI मोड चालू करें ताकि बाहरी AI एजेंट्स द्वारा डिस्क पर किए गए बदलाव बिना डायलॉग के ऑटो-रिकॉर्ड हों, और उन्हें इवोल्यूशन मैप पर देखें।",
+      gif4Title: "कोड लाइनों पर प्राइवेट मार्जिन नोट्स",
+      gif4Desc: "एडिटर गटर \"+\" या राइट-क्लिक से किसी भी लाइन पर प्राइवेट Markdown नोट जोड़ें। ऊपर कोड बदलने पर नोट अपने-आप शिफ्ट होते हैं और Git साफ रहता है।",
+      gif5Title: "वर्कशॉप और साइडबार नोट्स एडिटर",
+      gif5Desc: "डिस्क पर फ़ाइलें हिलाए बिना उन्हें वर्कबेंच में समूहित करें, कोड के बगल में चेकलिस्ट नोट्स लिखें और मुख्य एडिटर में खोलें।",
+      gif6Title: "Pro Explorer — मल्टी-लैंग्वेज लिंक कलेक्शन",
+      gif6Desc: "किसी फ़ाइल के लोकल इम्पोर्ट्स (tsconfig एलियास सहित) को वर्चुअल फ़ोल्डर में इकट्ठा करें, लिंक की गई फ़ाइलों पर जाएँ और कभी भी वर्चुअल लिंक हटाएँ।"
+    },
+    fr: {
+      tierCommSubMonthly: "Facturé mensuellement · Annulable à tout moment",
+      tierCommSubYearly: "~4,08 €/mois · Économisez 18 % en annuel",
+      gif1Title: "Historique de fichier & Monaco Diff 3 modes",
+      gif1Desc: "Naviguez entre chaque micro-sauvegarde avec la coloration Monaco Diff et cliquez sur l'en-tête Diff pour alterner entre 50 %, 100 % plein écran et masqué.",
+      gif2Title: "Pistes isolées & Points de contrôle",
+      gif2Desc: "Créez une piste expérimentale isolée, enregistrez un point de contrôle et revenez sur main en un clic — vos fichiers sont restaurés instantanément.",
+      gif3Title: "Mode IA & Carte d'Évolution visuelle",
+      gif3Desc: "Activez le Mode IA pour enregistrer automatiquement les modifications disque des agents IA sans boîte de dialogue, puis inspectez chaque épisode sur la Carte d'Évolution.",
+      gif4Title: "Notes de marge privées sur les lignes de code",
+      gif4Desc: "Ajoutez des notes Markdown privées via le « + » de la marge ou le clic droit. Elles se replient, suivent automatiquement le décalage des lignes et restent hors de Git.",
+      gif5Title: "Atelier & Notes intégrées dans la barre latérale",
+      gif5Desc: "Regroupez vos fichiers dans un établi sans les déplacer sur le disque, rédigez des listes de tâches à côté du code et ouvrez toute note dans l'éditeur principal.",
+      gif6Title: "Pro Explorer — Collecte et suppression de liens multi-langages",
+      gif6Desc: "Collectez les imports locaux d'un fichier (alias tsconfig inclus) dans un dossier virtuel, ouvrez les dépendances en un clic et supprimez les liens virtuels à tout moment."
+    },
+    de: {
+      tierCommSubMonthly: "Monatlich abgerechnet · Jederzeit kündbar",
+      tierCommSubYearly: "~4,08 €/Monat · 18 % Ersparnis bei Jahreszahlung",
+      gif1Title: "Dateiverlauf & 3-Modi-Monaco-Diff",
+      gif1Desc: "Springen Sie mit farbigem Monaco Diff durch jede Mikro-Speicherung und wechseln Sie per Klick auf die Diff-Kopfzeile zwischen 50 %, 100 % Vollbild und ausgeblendet.",
+      gif2Title: "Isolierte Tracks & Checkpoints",
+      gif2Desc: "Erstellen Sie einen isolierten Experimentier-Track, setzen Sie einen Checkpoint und wechseln Sie mit einem Klick zurück zu main — der Workspace wird sofort wiederhergestellt.",
+      gif3Title: "KI-Modus & Visuelle Evolutionskarte",
+      gif3Desc: "Aktivieren Sie den KI-Modus, um Änderungen externer KI-Agenten auf der Festplatte ohne Dialoge automatisch zu erfassen und auf der Evolutionskarte zu prüfen.",
+      gif4Title: "Private Randnotizen direkt an Codezeilen",
+      gif4Desc: "Fügen Sie private Markdown-Notizen über „+“ am Rand oder per Rechtsklick hinzu. Sie lassen sich einklappen, wandern bei Änderungen oben automatisch mit und bleiben außerhalb von Git.",
+      gif5Title: "Werkstatt & Eingebauter Seitenleisten-Notizeditor",
+      gif5Desc: "Gruppieren Sie Dateien in einer Workbench ohne sie auf der Festplatte zu verschieben, schreiben Sie Checklisten direkt neben dem Code und öffnen Sie Notizen im Haupteditor.",
+      gif6Title: "Pro Explorer — Mehrsprachiges Links sammeln & entfernen",
+      gif6Desc: "Sammeln Sie lokale Importe (inkl. tsconfig-Aliase) in einem virtuellen Ordner, springen Sie direkt zu verknüpften Dateien und entfernen Sie virtuelle Links jederzeit."
+    },
+    es: {
+      tierCommSubMonthly: "Facturación mensual · Cancela en cualquier momento",
+      tierCommSubYearly: "~4,08 €/mes · Ahorra un 18 % con facturación anual",
+      gif1Title: "Historial de archivos y Monaco Diff en 3 modos",
+      gif1Desc: "Avanza y retrocede por cada micro-guardado con resaltado Monaco Diff a color y haz clic en el encabezado Diff para alternar entre 50 %, 100 % pantalla completa y oculto.",
+      gif2Title: "Pistas aisladas y Puntos de control",
+      gif2Desc: "Crea una pista experimental aislada, guarda un punto de control y vuelve a main en un clic — tu espacio de trabajo se restaura al instante.",
+      gif3Title: "Modo IA y Mapa de Evolución visual",
+      gif3Desc: "Activa el Modo IA para registrar automáticamente los cambios en disco de agentes IA sin cuadros de diálogo, e inspecciona cada episodio en el Mapa de Evolución.",
+      gif4Title: "Notas al margen privadas en líneas de código",
+      gif4Desc: "Añade notas Markdown privadas mediante el «+» del margen o el menú contextual. Se pliegan, se desplazan automáticamente al editar arriba y nunca ensucian Git.",
+      gif5Title: "Taller y Editor de notas en la barra lateral",
+      gif5Desc: "Agrupa archivos por tarea en un banco de trabajo sin moverlos en disco, escribe listas de tareas junto a tu código y abre cualquier nota en el editor principal.",
+      gif6Title: "Pro Explorer — Recopilar y eliminar enlaces multilenguaje",
+      gif6Desc: "Recopila los imports locales de un archivo (incluidos alias tsconfig) en una carpeta virtual, abre archivos enlazados al instante y elimina los enlaces virtuales cuando quieras."
+    },
+    pt: {
+      tierCommSubMonthly: "Cobrança mensal (≈ €5/mês via Stripe) · Cancele quando quiser",
+      tierCommSubYearly: "~R$ 24,50/mês (≈ €49/ano via Stripe) · Economize 18% no plano anual",
+      gif1Title: "Histórico de Arquivos e Monaco Diff em 3 Modos",
+      gif1Desc: "Navegue por cada micro-salvamento com destaque colorido do Monaco Diff e clique no cabeçalho do Diff para alternar entre 50%, 100% tela cheia e recolhido.",
+      gif2Title: "Trilhas Isoladas e Checkpoints",
+      gif2Desc: "Crie uma trilha experimental isolada, salve um checkpoint e volte para main em um clique — seus arquivos são restaurados instantaneamente.",
+      gif3Title: "Modo IA e Mapa de Evolução Visual",
+      gif3Desc: "Ative o Modo IA para registrar automaticamente alterações em disco feitas por agentes de IA sem diálogos modais e inspecione cada episódio no Mapa de Evolução.",
+      gif4Title: "Notas de Margem Privadas em Linhas de Código",
+      gif4Desc: "Adicione notas Markdown privadas pelo \"+\" na margem ou menu de contexto. Elas recolhem, acompanham o deslocamento das linhas ao editar acima e não sujam o Git.",
+      gif5Title: "Oficina e Editor de Notas na Barra Lateral",
+      gif5Desc: "Agrupe arquivos em uma bancada sem movê-los no disco, escreva checklists ao lado do código e abra qualquer nota em tela cheia no editor principal.",
+      gif6Title: "Pro Explorer — Coletar e Remover Links Multilíngue",
+      gif6Desc: "Colete imports locais de um arquivo (incluindo aliases tsconfig) em uma pasta virtual, abra arquivos vinculados direto da árvore e remova links virtuais quando quiser."
+    },
+    it: {
+      tierCommSubMonthly: "Fatturazione mensile · Disdici quando vuoi",
+      tierCommSubYearly: "~4,08 €/mese · Risparmia il 18% con il piano annuale",
+      gif1Title: "Cronologia file e Monaco Diff a 3 modalità",
+      gif1Desc: "Naviga avanti e indietro tra ogni micro-salvataggio con evidenziazione Monaco Diff a colori e clicca sull'intestazione Diff per alternare 50%, 100% schermo intero e nascosto.",
+      gif2Title: "Tracce isolate e Checkpoint",
+      gif2Desc: "Crea una traccia sperimentale isolata, fissa un checkpoint e torna su main in un clic — i file del workspace si ripristinano istantaneamente.",
+      gif3Title: "Modalità IA e Mappa di Evoluzione visiva",
+      gif3Desc: "Attiva la Modalità IA per registrare automaticamente le modifiche su disco degli agenti IA senza finestre modali, poi esplora ogni episodio sulla Mappa di Evoluzione.",
+      gif4Title: "Note a margine private sulle righe di codice",
+      gif4Desc: "Aggiungi note Markdown private tramite il «+» nel margine o clic destro. Si comprimono, si spostano automaticamente quando modifichi sopra e non toccano Git.",
+      gif5Title: "Officina e Editor Note nella barra laterale",
+      gif5Desc: "Raggruppa i file in un banco di lavoro senza spostarli su disco, scrivi checklist accanto al codice e apri qualsiasi nota a schermo intero nell'editor principale.",
+      gif6Title: "Pro Explorer — Raccolta e rimozione link multilingua",
+      gif6Desc: "Raccogli gli import locali di un file (inclusi alias tsconfig) in una cartella virtuale, apri i file collegati con un clic e rimuovi i link virtuali in qualsiasi momento."
+    }
+  };
+  for (const lang of Object.keys(extra)) {
+    if (window.CHRONEX_I18N[lang]) {
+      Object.assign(window.CHRONEX_I18N[lang], extra[lang]);
+    }
+  }
+})();

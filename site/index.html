@@ -116,21 +116,21 @@
         <div class="media-stack">
           <div class="media-frame">
             <div class="media-frame-bar">
-              <span class="media-frame-title">File History &amp; 3-Mode Monaco Diff</span>
+              <span class="media-frame-title" data-i18n="gif1Title">File History &amp; 3-Mode Monaco Diff</span>
               <span class="media-frame-tag">cdiff · 50% / 100% / hidden</span>
             </div>
             <img src="assets/gifs/time_machine_diff.gif" alt="Chronex File History & 3-Mode Monaco Diff" loading="lazy" />
-            <div class="media-frame-desc">
+            <div class="media-frame-desc" data-i18n="gif1Desc">
               Step backward and forward through every micro-save with full-color Monaco Diff highlighting, and click the Diff header to cycle cleanly between 50%, 100% full screen, and collapsed views.
             </div>
           </div>
           <div class="media-frame">
             <div class="media-frame-bar">
-              <span class="media-frame-title">Isolated Tracks &amp; Checkpoints</span>
+              <span class="media-frame-title" data-i18n="gif2Title">Isolated Tracks &amp; Checkpoints</span>
               <span class="media-frame-tag">1-click workspace restore</span>
             </div>
             <img src="assets/gifs/tracks_and_checkpoints.gif" alt="Chronex Tracks and Checkpoints" loading="lazy" />
-            <div class="media-frame-desc">
+            <div class="media-frame-desc" data-i18n="gif2Desc">
               Create an isolated experimental track, test changes and pin a checkpoint, then switch back to main in a single click — your workspace files restore instantaneously while your experiment stays safe.
             </div>
           </div>
@@ -182,11 +182,11 @@
         <div class="media-stack">
           <div class="media-frame">
             <div class="media-frame-bar">
-              <span class="media-frame-title">AI Mode &amp; Visual Evolution Map</span>
+              <span class="media-frame-title" data-i18n="gif3Title">AI Mode &amp; Visual Evolution Map</span>
               <span class="media-frame-tag">auto-commit disk edits · zero dialogs</span>
             </div>
             <img src="assets/gifs/ai_mode_evolution_map.gif" alt="Chronex AI Mode and Evolution Map" loading="lazy" />
-            <div class="media-frame-desc">
+            <div class="media-frame-desc" data-i18n="gif3Desc">
               Turn on AI Mode to automatically record edits made by external AI agents directly on disk without modal dialogs, then inspect every episode visually on the interactive Evolution Map.
             </div>
           </div>
@@ -227,31 +227,31 @@
         <div class="media-stack">
           <div class="media-frame">
             <div class="media-frame-bar">
-              <span class="media-frame-title">Private Margin Notes on Code Lines</span>
+              <span class="media-frame-title" data-i18n="gif4Title">Private Margin Notes on Code Lines</span>
               <span class="media-frame-tag">stored in .workshop · auto line-shift</span>
             </div>
             <img src="assets/gifs/margin_notes.gif" alt="Chronex Private Margin Notes" loading="lazy" />
-            <div class="media-frame-desc">
+            <div class="media-frame-desc" data-i18n="gif4Desc">
               Add private Markdown notes directly on any line via the editor gutter "+" or right-click menu. Notes collapse cleanly, shift automatically when you edit code above, and reopen from the Comments panel without touching Git.
             </div>
           </div>
           <div class="media-frame">
             <div class="media-frame-bar">
-              <span class="media-frame-title">Workshop &amp; Built-in Sidebar Notes</span>
+              <span class="media-frame-title" data-i18n="gif5Title">Workshop &amp; Built-in Sidebar Notes</span>
               <span class="media-frame-tag">workbenches · checklists · main editor</span>
             </div>
             <img src="assets/gifs/notes_and_workshop.gif" alt="Chronex Workshop and Sidebar Notes" loading="lazy" />
-            <div class="media-frame-desc">
+            <div class="media-frame-desc" data-i18n="gif5Desc">
               Group related files into a dedicated Workbench without moving them on disk, write checklist notes right in the sidebar next to your code, and open any note full-screen in the main editor.
             </div>
           </div>
           <div class="media-frame">
             <div class="media-frame-bar">
-              <span class="media-frame-title">Pro Explorer — Multi-Language Collect &amp; Remove Links</span>
+              <span class="media-frame-title" data-i18n="gif6Title">Pro Explorer — Multi-Language Collect &amp; Remove Links</span>
               <span class="media-frame-tag">JS/TS · Python · C/C++ · Rust · Go · SCSS</span>
             </div>
             <img src="assets/gifs/pro_explorer_links.gif" alt="Chronex Pro Explorer Collect Links" loading="lazy" />
-            <div class="media-frame-desc">
+            <div class="media-frame-desc" data-i18n="gif6Desc">
               Open a source file, run Collect Links to gather its local imports (including tsconfig aliases) into a virtual dependency folder, jump straight to linked files, and remove virtual links anytime without touching source files.
             </div>
           </div>
@@ -304,7 +304,7 @@
           <div class="price-card">
             <div>
               <span class="pill" data-i18n="tierPersonalBadge">Personal &amp; Education</span>
-              <div class="price-tag">€0</div>
+              <div id="free-price" class="price-tag">€0</div>
               <div class="price-sub" data-i18n="tierPersonalSub">Free forever · 1-click personal license inside VS Code</div>
               <ul class="feature-list">
                 <li><span class="dot"></span><span data-i18n="p1">Personal projects, hobbies &amp; research</span></li>
@@ -463,15 +463,21 @@
 
     function updateBillingDisplay() {
       const dict = DICT[currentLang] || DICT.en;
+      const cur = (window.CHRONEX_CURRENCY && window.CHRONEX_CURRENCY[currentLang]) || {
+        free: "€0", commMo: "€5", commYr: "€49", teamMo: "€4", teamYr: "€39"
+      };
       const isMonthly = billingMode === "monthly";
       document.getElementById("bill-monthly").classList.toggle("active", isMonthly);
       document.getElementById("bill-yearly").classList.toggle("active", !isMonthly);
 
-      document.getElementById("comm-price").textContent = isMonthly ? "€5" : "€49";
+      const freeEl = document.getElementById("free-price");
+      if (freeEl) freeEl.textContent = cur.free;
+
+      document.getElementById("comm-price").textContent = isMonthly ? cur.commMo : cur.commYr;
       document.getElementById("comm-period").textContent = isMonthly ? dict.perMonth : dict.perYear;
       document.getElementById("comm-sub").textContent = isMonthly ? dict.tierCommSubMonthly : dict.tierCommSubYearly;
 
-      document.getElementById("team-price").textContent = isMonthly ? "€4" : "€39";
+      document.getElementById("team-price").textContent = isMonthly ? cur.teamMo : cur.teamYr;
       document.getElementById("team-period").textContent = isMonthly ? dict.perSeatMonth : dict.perSeatYear;
       document.getElementById("team-sub").textContent = isMonthly ? dict.tierTeamSubMonthly : dict.tierTeamSubYearly;
     }
