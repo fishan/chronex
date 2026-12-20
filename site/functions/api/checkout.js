@@ -68,6 +68,7 @@ export async function onRequestPost(context) {
   }
   params.set('line_items[0][price_data][currency]', pricing.currency);
   params.set('line_items[0][price_data][unit_amount]', String(pricing.unitAmount));
+  params.set('line_items[0][price_data][tax_behavior]', 'inclusive');
   params.set('line_items[0][price_data][recurring][interval]', pricing.interval);
   params.set('line_items[0][price_data][product_data][name]', productName);
   params.set('line_items[0][price_data][product_data][description]', productDesc);
