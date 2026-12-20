@@ -6,7 +6,7 @@
 //   RESEND_API_KEY   (get free key at https://resend.com)
 // Optional environment variables:
 //   FEEDBACK_TO      (default: chronexplorer@gmail.com)
-//   FEEDBACK_FROM    (default: Chronex Feedback <feedback@chronexplorer.dev>)
+//   FEEDBACK_FROM    (default: Chronex Feedback <feedback@mail.chronexplorer.dev>)
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -62,7 +62,7 @@ export async function onRequestPost(context) {
     }
 
     const toAddress = env.FEEDBACK_TO || 'chronexplorer@gmail.com';
-    const fromAddress = env.FEEDBACK_FROM || 'Chronex Feedback <feedback@chronexplorer.dev>';
+    const fromAddress = env.FEEDBACK_FROM || 'Chronex Feedback <feedback@mail.chronexplorer.dev>';
 
     const lines = [
       `Topic: ${topicLabel}`,

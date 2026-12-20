@@ -187,7 +187,7 @@ export async function sendLicenseEmail(env, { to, licensee, plan, seats, expires
   const apiKey = env.RESEND_API_KEY;
   if (!apiKey || !to) return false;
 
-  const fromEmail = env.LICENSE_FROM_EMAIL || env.FEEDBACK_FROM_EMAIL || 'Chronex <noreply@chronexplorer.dev>';
+  const fromEmail = env.LICENSE_FROM_EMAIL || env.FEEDBACK_FROM_EMAIL || 'Chronex <noreply@mail.chronexplorer.dev>';
   const planTitle = plan === 'team' ? `Chronex Team (${seats} seats)` : 'Chronex Commercial (1 seat)';
   const expDate = expiresAt ? expiresAt.slice(0, 10) : 'Never';
 
