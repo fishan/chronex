@@ -421,8 +421,7 @@
         const saved = localStorage.getItem('chronex_site_lang');
         if (saved && STRINGS[saved]) return saved;
       } catch {}
-      const nav = (navigator.language || 'en').toLowerCase().split('-')[0];
-      return STRINGS[nav] ? nav : 'en';
+      return 'en';
     }
 
     const lang = detectLang();

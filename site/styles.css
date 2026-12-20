@@ -188,6 +188,25 @@ a:hover {
   flex-shrink: 0;
 }
 
+.nav-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.nav-toggle:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 /* Compact 4-Theme Swatch Switcher */
 .theme-switcher {
   display: inline-flex;
@@ -837,8 +856,34 @@ footer {
 }
 
 @media (max-width: 860px) {
+  .nav-toggle {
+    display: inline-flex;
+  }
   .nav-links {
     display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 8px 24px 14px;
+    background: var(--nav-bg);
+    border-bottom: 1px solid var(--border-strong);
+    box-shadow: var(--shadow);
+  }
+  .nav-links.open {
+    display: flex;
+  }
+  .nav-links a {
+    padding: 11px 4px;
+    font-size: 15px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+  }
+  .nav-links a:last-child {
+    border-bottom: none;
   }
   .grid-3, .grid-2, .pricing-grid {
     grid-template-columns: 1fr;
@@ -854,6 +899,24 @@ footer {
 @media (max-width: 640px) {
   .container {
     padding: 0 16px;
+  }
+  .nav-inner {
+    gap: 8px;
+  }
+  .nav-controls {
+    gap: 6px;
+  }
+  .theme-switcher {
+    padding: 3px 5px;
+    gap: 4px;
+  }
+  .lang-select {
+    max-width: 96px;
+    padding: 5px 6px;
+    font-size: 12px;
+  }
+  .nav-links {
+    padding: 8px 16px 14px;
   }
   .form-grid {
     grid-template-columns: 1fr;
