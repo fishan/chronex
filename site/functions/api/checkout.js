@@ -62,11 +62,16 @@ export async function onRequestPost(context) {
 
   const params = new URLSearchParams();
   params.set('mode', 'subscription');
+  // Stripe Managed Payments (Merchant of Record): Stripe handles global VAT/Sales Tax & compliance.
+  if (env.STRIPE_MANAGED_PAYMENTS !== 'false') {
+    params.set('managed_payments[enabled]', 'true');
+  }
   params.set('line_items[0][price_data][currency]', pricing.currency);
   params.set('line_items[0][price_data][unit_amount]', String(pricing.unitAmount));
   params.set('line_items[0][price_data][recurring][interval]', pricing.interval);
   params.set('line_items[0][price_data][product_data][name]', productName);
   params.set('line_items[0][price_data][product_data][description]', productDesc);
+  params.set('line_items[0][price_data][product_data][tax_code]', 'txcd_10000000');
   params.set('line_items[0][quantity]', String(seats));
 
   params.set('allow_promotion_codes', 'true');
