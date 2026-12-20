@@ -132,6 +132,18 @@ function writeLanguagePacksJson(userDataDir, extDir) {
             }
         } catch {}
     }
+    // Add a minimal synthetic "hi" entry so VS Code keeps vscode.env.language === "hi"
+    // and loads Chronex's package.nls.hi.json + l10n/bundle.l10n.hi.json
+    if (!packs['hi']) {
+        const emptyI18n = path.join(userDataDir, 'hi-empty.i18n.json');
+        fs.writeFileSync(emptyI18n, JSON.stringify({ version: '1.0.0', contents: {} }), 'utf8');
+        packs['hi'] = {
+            hash: crypto.createHash('md5').update('chronex-hi-locale').digest('hex'),
+            extensions: [{ extensionIdentifier: { id: 'chronex.hi-locale' }, version: '1.0.0' }],
+            translations: { vscode: emptyI18n },
+            label: 'हिन्दी'
+        };
+    }
     if (Object.keys(packs).length > 0) {
         fs.writeFileSync(path.join(userDataDir, 'languagepacks.json'), JSON.stringify(packs), 'utf8');
     }
