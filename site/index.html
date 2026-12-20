@@ -34,7 +34,6 @@
       <a class="brand" href="#top">
         <img src="assets/chronex_logo_clear.png" alt="Chronex logo" />
         <span>Chronex</span>
-        <span class="brand-sub">chronexplorer.dev</span>
       </a>
       <nav class="nav-links">
         <a href="#time-machine" data-i18n="navTimeMachine">Time Machine</a>
@@ -63,7 +62,7 @@
           <span class="pill accent" data-i18n="pillLocal">100% Local · Zero Telemetry</span>
           <span class="pill">@fishan/cdiff &amp; myers-core-diff</span>
           <span class="pill" data-i18n="pillGit">Never touches your .git</span>
-          <span class="pill" data-i18n="pillLangs">10 Languages Built-in</span>
+          <span class="pill" data-i18n="pillLangs">Multi-language built-in</span>
         </div>
 
         <h1 data-i18n="heroTitle">The Code Time Machine for VS Code</h1>
@@ -114,20 +113,26 @@
           </div>
         </div>
 
-        <div class="media-grid">
+        <div class="media-stack">
           <div class="media-frame">
             <div class="media-frame-bar">
-              <span>File History &amp; 3-Mode Monaco Diff</span>
+              <span class="media-frame-title">File History &amp; 3-Mode Monaco Diff</span>
               <span class="media-frame-tag">cdiff · 50% / 100% / hidden</span>
             </div>
             <img src="assets/gifs/time_machine_diff.gif" alt="Chronex File History & 3-Mode Monaco Diff" loading="lazy" />
+            <div class="media-frame-desc">
+              Step backward and forward through every micro-save with full-color Monaco Diff highlighting, and click the Diff header to cycle cleanly between 50%, 100% full screen, and collapsed views.
+            </div>
           </div>
           <div class="media-frame">
             <div class="media-frame-bar">
-              <span>Isolated Tracks &amp; Checkpoints</span>
+              <span class="media-frame-title">Isolated Tracks &amp; Checkpoints</span>
               <span class="media-frame-tag">1-click workspace restore</span>
             </div>
             <img src="assets/gifs/tracks_and_checkpoints.gif" alt="Chronex Tracks and Checkpoints" loading="lazy" />
+            <div class="media-frame-desc">
+              Create an isolated experimental track, test changes and pin a checkpoint, then switch back to main in a single click — your workspace files restore instantaneously while your experiment stays safe.
+            </div>
           </div>
         </div>
       </div>
@@ -174,13 +179,16 @@
           </div>
         </div>
 
-        <div style="margin-top: 24px;">
+        <div class="media-stack">
           <div class="media-frame">
             <div class="media-frame-bar">
-              <span>AI Mode &amp; Visual Evolution Map</span>
+              <span class="media-frame-title">AI Mode &amp; Visual Evolution Map</span>
               <span class="media-frame-tag">auto-commit disk edits · zero dialogs</span>
             </div>
             <img src="assets/gifs/ai_mode_evolution_map.gif" alt="Chronex AI Mode and Evolution Map" loading="lazy" />
+            <div class="media-frame-desc">
+              Turn on AI Mode to automatically record edits made by external AI agents directly on disk without modal dialogs, then inspect every episode visually on the interactive Evolution Map.
+            </div>
           </div>
         </div>
       </div>
@@ -216,30 +224,36 @@
           </div>
         </div>
 
-        <div class="media-grid">
+        <div class="media-stack">
           <div class="media-frame">
             <div class="media-frame-bar">
-              <span>Private Margin Notes on Code Lines</span>
+              <span class="media-frame-title">Private Margin Notes on Code Lines</span>
               <span class="media-frame-tag">stored in .workshop · auto line-shift</span>
             </div>
             <img src="assets/gifs/margin_notes.gif" alt="Chronex Private Margin Notes" loading="lazy" />
+            <div class="media-frame-desc">
+              Add private Markdown notes directly on any line via the editor gutter "+" or right-click menu. Notes collapse cleanly, shift automatically when you edit code above, and reopen from the Comments panel without touching Git.
+            </div>
           </div>
           <div class="media-frame">
             <div class="media-frame-bar">
-              <span>Workshop &amp; Built-in Sidebar Notes</span>
+              <span class="media-frame-title">Workshop &amp; Built-in Sidebar Notes</span>
               <span class="media-frame-tag">workbenches · checklists · main editor</span>
             </div>
             <img src="assets/gifs/notes_and_workshop.gif" alt="Chronex Workshop and Sidebar Notes" loading="lazy" />
+            <div class="media-frame-desc">
+              Group related files into a dedicated Workbench without moving them on disk, write checklist notes right in the sidebar next to your code, and open any note full-screen in the main editor.
+            </div>
           </div>
-        </div>
-
-        <div style="margin-top: 18px;">
           <div class="media-frame">
             <div class="media-frame-bar">
-              <span>Pro Explorer — Multi-Language Collect &amp; Remove Links</span>
+              <span class="media-frame-title">Pro Explorer — Multi-Language Collect &amp; Remove Links</span>
               <span class="media-frame-tag">JS/TS · Python · C/C++ · Rust · Go · SCSS</span>
             </div>
             <img src="assets/gifs/pro_explorer_links.gif" alt="Chronex Pro Explorer Collect Links" loading="lazy" />
+            <div class="media-frame-desc">
+              Open a source file, run Collect Links to gather its local imports (including tsconfig aliases) into a virtual dependency folder, jump straight to linked files, and remove virtual links anytime without touching source files.
+            </div>
           </div>
         </div>
       </div>
