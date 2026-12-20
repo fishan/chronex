@@ -192,14 +192,26 @@ a:hover {
   display: none;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  flex-shrink: 0;
+}
+
+.nav-toggle svg {
+  pointer-events: none;
+}
+
+.nav-toggle[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .nav-toggle:hover {
@@ -861,14 +873,15 @@ footer {
   }
   .nav-links {
     display: none;
-    position: absolute;
-    top: 100%;
+    position: fixed;
+    top: 61px;
     left: 0;
     right: 0;
+    z-index: 9999;
     flex-direction: column;
     align-items: stretch;
     gap: 0;
-    padding: 8px 24px 14px;
+    padding: 8px 24px 16px;
     background: var(--nav-bg);
     border-bottom: 1px solid var(--border-strong);
     box-shadow: var(--shadow);
@@ -877,7 +890,8 @@ footer {
     display: flex;
   }
   .nav-links a {
-    padding: 11px 4px;
+    display: block;
+    padding: 13px 4px;
     font-size: 15px;
     border-bottom: 1px solid var(--border);
     color: var(--text);
@@ -898,21 +912,33 @@ footer {
 
 @media (max-width: 640px) {
   .container {
-    padding: 0 16px;
+    padding: 0 14px;
+  }
+  .brand {
+    gap: 7px;
+    font-size: 15px;
+  }
+  .brand img {
+    width: 24px;
+    height: 24px;
   }
   .nav-inner {
-    gap: 8px;
-  }
-  .nav-controls {
     gap: 6px;
   }
+  .nav-controls {
+    gap: 5px;
+  }
   .theme-switcher {
-    padding: 3px 5px;
+    padding: 3px 4px;
     gap: 4px;
   }
+  .theme-swatch {
+    width: 12px;
+    height: 12px;
+  }
   .lang-select {
-    max-width: 96px;
-    padding: 5px 6px;
+    max-width: 86px;
+    padding: 5px 5px;
     font-size: 12px;
   }
   .nav-links {

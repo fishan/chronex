@@ -26,7 +26,7 @@
       document.documentElement.setAttribute('data-theme', chosen);
     })();
   </script>
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=2" />
 </head>
 <body>
   <header class="nav">
@@ -458,8 +458,10 @@
     });
 
     function detectInitialLang() {
-      const saved = localStorage.getItem("chronex_site_lang");
-      if (saved && DICT[saved]) return saved;
+      try {
+        const saved = localStorage.getItem("chronex_site_lang");
+        if (saved && DICT[saved]) return saved;
+      } catch (e) {}
       return "en";
     }
 
@@ -471,11 +473,13 @@
         navLinksEl.classList.remove("open");
         navToggleBtn.setAttribute("aria-expanded", "false");
       };
-      navToggleBtn.addEventListener("click", (e) => {
+      const toggleNav = (e) => {
+        e.preventDefault();
         e.stopPropagation();
         const isOpen = navLinksEl.classList.toggle("open");
         navToggleBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
-      });
+      };
+      navToggleBtn.addEventListener("click", toggleNav);
       navLinksEl.querySelectorAll("a").forEach(a => a.addEventListener("click", closeNav));
       document.addEventListener("click", (e) => {
         if (navLinksEl.classList.contains("open") && !navLinksEl.contains(e.target) && !navToggleBtn.contains(e.target)) {
@@ -543,7 +547,7 @@
 
     function applyLang(lang) {
       currentLang = DICT[lang] ? lang : "en";
-      localStorage.setItem("chronex_site_lang", currentLang);
+      try { localStorage.setItem("chronex_site_lang", currentLang); } catch (e) {}
       document.documentElement.lang = currentLang;
       langSelect.value = currentLang;
       const dict = DICT[currentLang] || DICT.en;
