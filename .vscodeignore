@@ -43,3 +43,5 @@ examples/**
 site/**
 scripts/**
 *.pem
+.chronex
+.workshop/**

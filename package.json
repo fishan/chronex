@@ -1,16 +1,47 @@
 {
     "name": "chronex",
     "publisher": "fishan",
-    "license": "Proprietary",
-    "displayName": "Chronex",
-    "description": "Advanced evolutionary workspace with Workshop, Notes, and zero-data-loss Chronicle.",
+    "license": "SEE LICENSE IN LICENSE.md",
+    "displayName": "Chronex — Code Time Machine",
+    "description": "100% local Code Time Machine for VS Code & AI agents (AI Mode + 34 MCP tools), visual Evolution Map, inline Margin Notes, Workshop & Pro Explorer.",
     "version": "0.0.4",
-    "icon": "media/chronex_logo.png",
+    "icon": "media/chronex_logo_clear.png",
+    "homepage": "https://chronexplorer.dev",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/fishan/chronex.git"
+    },
+    "bugs": {
+        "url": "https://github.com/fishan/chronex/issues"
+    },
+    "galleryBanner": {
+        "color": "#111317",
+        "theme": "dark"
+    },
     "engines": {
         "vscode": "^1.85.0"
     },
     "categories": [
+        "AI",
+        "SCM Providers",
+        "Visualization",
         "Other"
+    ],
+    "keywords": [
+        "time machine",
+        "local history",
+        "version control",
+        "ai",
+        "mcp",
+        "claude",
+        "cursor",
+        "diff",
+        "rollback",
+        "notes",
+        "margin notes",
+        "workshop",
+        "explorer",
+        "cdiff"
     ],
     "activationEvents": [
         "onStartupFinished"
