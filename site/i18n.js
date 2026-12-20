@@ -1047,13 +1047,15 @@ window.CHRONEX_I18N = {
   }
 };
 
-// Local currency equivalents based on base EUR pricing (€5/mo or €49/yr; Team €4/seat/mo or €39/seat/yr)
+// Local currency pricing with PPP regional discounts:
+// Base EUR: €5/mo or €49/yr (Team €4/seat/mo or €39/seat/yr)
+// RU & ZH: -50% regional pricing | HI (India): -60% regional pricing
 window.CHRONEX_CURRENCY = {
   en: { free: "$0", commMo: "$5.50", commYr: "$54", teamMo: "$4.40", teamYr: "$43" },
-  ru: { free: "0 ₽", commMo: "500 ₽", commYr: "4 900 ₽", teamMo: "400 ₽", teamYr: "3 900 ₽" },
-  zh: { free: "¥0", commMo: "¥39", commYr: "¥388", teamMo: "¥32", teamYr: "¥308" },
+  ru: { free: "0 ₽", commMo: "250 ₽", commYr: "2 450 ₽", teamMo: "200 ₽", teamYr: "1 950 ₽" },
+  zh: { free: "¥0", commMo: "¥19", commYr: "¥190", teamMo: "¥16", teamYr: "¥154" },
   ja: { free: "¥0", commMo: "¥820", commYr: "¥8,080", teamMo: "¥660", teamYr: "¥6,430" },
-  hi: { free: "₹0", commMo: "₹450", commYr: "₹4,410", teamMo: "₹360", teamYr: "₹3,510" },
+  hi: { free: "₹0", commMo: "₹180", commYr: "₹1,750", teamMo: "₹140", teamYr: "₹1,390" },
   fr: { free: "0 €", commMo: "5 €", commYr: "49 €", teamMo: "4 €", teamYr: "39 €" },
   de: { free: "0 €", commMo: "5 €", commYr: "49 €", teamMo: "4 €", teamYr: "39 €" },
   es: { free: "0 €", commMo: "5 €", commYr: "49 €", teamMo: "4 €", teamYr: "39 €" },
@@ -1080,8 +1082,8 @@ window.CHRONEX_CURRENCY = {
       gif6Desc: "Open a source file, run Collect Links to gather its local imports (including tsconfig aliases) into a virtual dependency folder, jump straight to linked files, and remove virtual links anytime without touching source files."
     },
     ru: {
-      tierCommSubMonthly: "Помесячно (≈ €5/мес по курсу Stripe) · Отмена в любой момент",
-      tierCommSubYearly: "~408 ₽/мес (≈ €49/год по курсу Stripe) · Выгода 18%",
+      tierCommSubMonthly: "Региональный тариф (-50%) · Отмена в любой момент",
+      tierCommSubYearly: "~204 ₽/мес · Региональный тариф (-50%) + 18% за год",
       gif1Title: "История файла и 3-режимный Monaco Diff",
       gif1Desc: "Перемещайтесь по каждому микро-сохранению с цветной подсветкой Monaco Diff и переключайте размер Diff одним кликом по заголовку: 50% → 100% на весь экран → скрыто.",
       gif2Title: "Изолированные треки и чекпоинты",
@@ -1096,8 +1098,8 @@ window.CHRONEX_CURRENCY = {
       gif6Desc: "Откройте файл, запустите сбор ссылок (поддерживаются алиасы tsconfig и 10+ языков), переходите по связанным файлам в один клик и удаляйте виртуальные ссылки в любой момент."
     },
     zh: {
-      tierCommSubMonthly: "按月付费（Stripe 汇率约 €5/月）· 随时取消",
-      tierCommSubYearly: "约 ¥32/月（Stripe 汇率约 €49/年）· 年付省 18%",
+      tierCommSubMonthly: "区域优惠价 (-50%) · 按月付费，随时取消",
+      tierCommSubYearly: "约 ¥16/月 · 区域优惠价 (-50%) + 年付省 18%",
       gif1Title: "文件历史与 3 模式 Monaco Diff",
       gif1Desc: "在每次微保存之间自由前后切换并查看彩色 Monaco Diff 高亮，点击 Diff 标题栏即可循环切换 50%、100% 全屏和折叠视图。",
       gif2Title: "隔离轨道与检查点",
@@ -1128,8 +1130,8 @@ window.CHRONEX_CURRENCY = {
       gif6Desc: "ファイルのローカルインポート（tsconfig エイリアス含む）を仮想フォルダに収集し、関連ファイルへ即ジャンプ。仮想リンクはいつでも元ファイル無傷で削除できます。"
     },
     hi: {
-      tierCommSubMonthly: "मासिक भुगतान (Stripe दर से ≈ €5/माह) · कभी भी रद्द करें",
-      tierCommSubYearly: "~₹368/माह (Stripe दर से ≈ €49/वर्ष) · वार्षिक पर 18% बचत",
+      tierCommSubMonthly: "क्षेत्रीय मूल्य (-60%) · मासिक भुगतान, कभी भी रद्द करें",
+      tierCommSubYearly: "~₹146/माह · क्षेत्रीय मूल्य (-60%) + वार्षिक पर 18% बचत",
       gif1Title: "फ़ाइल इतिहास और 3-मोड Monaco Diff",
       gif1Desc: "रंगीन Monaco Diff हाइलाइटिंग के साथ हर माइक्रो-सेव में आगे-पीछे जाएँ और Diff हेडर पर क्लिक करके 50%, 100% फुल स्क्रीन और कोलैप्स व्यू के बीच स्विच करें।",
       gif2Title: "आइसोलेटेड ट्रैक्स और चेकपॉइंट्स",

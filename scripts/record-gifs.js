@@ -558,6 +558,8 @@ async function runScenario(name, scenarioDef, opts = {}) {
         if (!page) throw new Error('VS Code workbench page not found over CDP');
 
         await page.waitForSelector('.monaco-workbench', { timeout: 25000 });
+        page.on('console', m => { if (m.type() === 'error') console.error('[WebviewConsole]', m.text()); });
+        page.on('pageerror', e => console.error('[PageError]', e.message));
         const cdp = await page.context().newCDPSession(page);
 
         await sleep(3000);
@@ -1110,7 +1112,8 @@ const SCENARIOS = {
                 "    }",
                 "}"
             ].join('\n'), 'utf8');
-            await sleep(2200);
+            // Give AI debounce (400ms) + episodeEndDelay (800ms) plenty of margin so episode finalizes reliably
+            await sleep(3200);
 
             await driver.setCaption(cap('ai_3'));
             if (chrBox) {
@@ -1118,43 +1121,70 @@ const SCENARIOS = {
                 await sleep(250);
             }
             const mapBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.showEvolutionMap.title')).first();
-            await driver.clickLocator(mapBtn, { duration: 380, after: 1600 });
+            await driver.clickLocator(mapBtn, { duration: 380, after: 1800 });
 
-            await driver.findWebviewFrame('#metro-map-container, #main-canvas', 15000);
-            await sleep(1200);
+            const { frame: evoFrame } = await driver.findWebviewFrame('#metro-map-container, #main-canvas', 15000);
+            await sleep(1000);
 
-            try {
-                const { frame } = await driver.findWebviewFrame('.metro-node', 8000);
-                const nodes = frame.locator('.metro-node');
-                const cnt = await nodes.count();
-                if (cnt > 0) {
-                    const lastBox = await nodes.nth(cnt - 1).boundingBox();
-                    if (lastBox) {
-                        await driver.smoothClick(lastBox.x + lastBox.width / 2, lastBox.y + lastBox.height / 2, { duration: 450, after: 1200 });
-                    }
+            // Wait until at least 2 metro-nodes exist (Track started + actual AI episode); click refresh if needed
+            let nodeCount = 0;
+            const epDeadline = Date.now() + 12000;
+            while (Date.now() < epDeadline) {
+                nodeCount = await evoFrame.locator('.metro-node').count();
+                if (nodeCount >= 2) break;
+                const refBtn = evoFrame.locator('#refresh-btn').first();
+                if (await refBtn.isVisible()) {
+                    await refBtn.click().catch(() => {});
                 }
-            } catch {}
+                await sleep(900);
+            }
 
+            if (nodeCount > 0) {
+                const lastNode = evoFrame.locator('.metro-node').nth(nodeCount - 1);
+                const lastBox = await lastNode.boundingBox();
+                if (lastBox) {
+                    await driver.smoothClick(lastBox.x + lastBox.width / 2, lastBox.y + lastBox.height / 2, { duration: 450, after: 1800 });
+                }
+            }
+
+            // Wait explicitly for file/folder cards to render on the Evolution Map canvas
+            const canvasCard = evoFrame.locator('#main-canvas .file-node, #main-canvas .file-card, #main-canvas .folder-container, #main-canvas .entity-item').first();
             try {
-                await driver.clickInWebview('.entity-diff-btn', { duration: 450, after: 800, timeout: 5000 });
-                const { locator: diffLoc } = await driver.findWebviewFrame('.diff-view', 4000);
+                await canvasCard.waitFor({ state: 'visible', timeout: 8000 });
+                const cardBox = await canvasCard.boundingBox();
+                if (cardBox) {
+                    // Gently glide cursor over the rendered canvas card so screencast captures 2+ seconds of the cards
+                    await driver.smoothMove(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2, 700);
+                }
+                await sleep(1000);
+            } catch {
+                await sleep(1500);
+            }
+
+            // Toggle a diff card if available and scroll with Ctrl+Wheel
+            try {
+                await driver.clickInWebview('.entity-diff-btn', { duration: 450, after: 900, timeout: 3000 });
+                const { locator: diffLoc } = await driver.findWebviewFrame('.diff-view', 3000);
                 const diffBox = await diffLoc.boundingBox();
                 if (diffBox) {
                     await driver.setCaption(cap('ai_4'));
                     await driver.smoothMove(diffBox.x + diffBox.width / 2, diffBox.y + diffBox.height / 2, 350);
                     await page.keyboard.down('Control');
                     await page.mouse.wheel(0, 140);
-                    await sleep(350);
+                    await sleep(400);
                     await page.mouse.wheel(0, -140);
                     await page.keyboard.up('Control');
-                    await sleep(700);
+                    await sleep(900);
                 }
             } catch {
-                await sleep(1200);
+                await sleep(800);
             }
 
             await driver.setCaption(cap('ai_done'));
-            await sleep(800);
+            // Small smooth cursor nudge so the final caption + canvas cards stay visible for ~2s in the output video
+            await driver.smoothMove(760, 380, 600);
+            await driver.smoothMove(780, 380, 900);
+            await sleep(600);
         }
     },
 

@@ -951,6 +951,24 @@ export class EvolutionMapManager {
                 .settings-menu-container { position: relative; } .menu-icon { cursor: pointer; padding: 4px; border-radius: 4px; display: flex; align-items: center; gap: 4px; }
                 .menu-icon-label { font-size: 11px; white-space: nowrap; }
                 .menu-icon:hover { background-color: #30363d; }
+                .header-toggle-btn {
+                    background: var(--vscode-button-secondaryBackground, #3a3d41);
+                    color: var(--vscode-button-secondaryForeground, #e6edf3);
+                    border: 1px solid var(--vscode-panel-border, #484f58);
+                    border-radius: 4px;
+                    padding: 4px 10px;
+                    font-size: 11.5px;
+                    font-family: inherit;
+                    font-weight: 500;
+                    cursor: pointer;
+                    white-space: nowrap;
+                    line-height: 1.3;
+                    transition: background-color 0.15s ease, border-color 0.15s ease;
+                }
+                .header-toggle-btn:hover {
+                    background: var(--vscode-button-secondaryHoverBackground, #45494e);
+                    border-color: var(--vscode-focusBorder, #58a6ff);
+                }
                 .dropdown-menu { display: none; position: absolute; top: 100%; right: 0; background-color: var(--vscode-menu-background, #252526); border: 1px solid var(--vscode-panel-border); border-radius: 6px; z-index: 1001; min-width: 200px; padding: 5px; box-shadow: 0 8px 24px var(--vscode-widget-shadow); }
                 .dropdown-menu.show { display: block; } 
                 .menu-item { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; cursor: pointer; font-size: 13px; border-radius: 4px; gap: 8px; user-select: none; box-sizing: border-box; }
@@ -1527,10 +1545,9 @@ export class EvolutionMapManager {
                 </div>
                 
                 <div class="settings-menu-container">
-                    <div class="menu-icon" id="files-mode-btn" title="${i18n.filesModeTooltip}" style="cursor: pointer;">
-                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M1 2.5A1.5 1.5 0 0 1 2.5 1h11A1.5 1.5 0 0 1 15 2.5v11a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 1 13.5v-11Zm4 5 1.5 1.5L10 5.5l1 1L7 11 4 8l1-.5Z"/></svg>
-                        <span id="files-mode-label" class="menu-icon-label">${i18n.filesModeChanges}</span>
-                    </div>
+                    <button type="button" class="header-toggle-btn" id="files-mode-btn" title="${i18n.filesModeTooltip}">
+                        <span id="files-mode-label">${i18n.filesModeChanges}</span>
+                    </button>
                 </div>
                 <div class="settings-menu-container">
                     <div class="menu-icon" id="refresh-btn" title="${i18n.refreshData}">
@@ -2494,7 +2511,7 @@ function renderFileGroup(file, position, episodeIndex) {
 
                     if (!loadedEpisodes.has(episodeIndex)) {
                         layer.innerHTML = '<div class="episode-loading">' +
-                            (vscode.l10n.t("Loading episode…")) + '</div>';
+                            (${JSON.stringify(vscode.l10n.t("Loading episode…"))}) + '</div>';
                         ensureEpisodeLoaded(episodeIndex);
                         return false;
                     }
@@ -2665,7 +2682,7 @@ function renderFileGroup(file, position, episodeIndex) {
                             const statusEl = document.getElementById('loading-status-text');
                             const detailsEl = document.getElementById('loading-details');
                             const msg = (message.payload && message.payload.message) || 'unknown error';
-                            if (statusEl) statusEl.textContent = (vscode.l10n.t("Map build failed: ")) + msg;
+                            if (statusEl) statusEl.textContent = (${JSON.stringify(vscode.l10n.t("Map build failed: "))}) + msg;
                             if (detailsEl) detailsEl.textContent = '';
                             break;
                         }
@@ -2675,16 +2692,16 @@ function renderFileGroup(file, position, episodeIndex) {
                             const detailsEl = document.getElementById('loading-details');
                             const barEl = document.getElementById('loading-progress-bar');
                             const labels = {
-                                index: vscode.l10n.t("Reading track index…"),
-                                episodes: vscode.l10n.t("Building episodes"),
-                                enrich: vscode.l10n.t("Parsing entities"),
-                                nodes: vscode.l10n.t("Building map nodes…")
+                                index: ${JSON.stringify(vscode.l10n.t("Reading track index…"))},
+                                episodes: ${JSON.stringify(vscode.l10n.t("Building episodes"))},
+                                enrich: ${JSON.stringify(vscode.l10n.t("Parsing entities"))},
+                                nodes: ${JSON.stringify(vscode.l10n.t("Building map nodes…"))}
                             };
-                            const phaseText = labels[stage] || (vscode.l10n.t("Preparing…"));
+                            const phaseText = labels[stage] || (${JSON.stringify(vscode.l10n.t("Preparing…"))});
                             const counter = (typeof done === 'number' && typeof total === 'number' && total > 1) ? \` \${done}/\${total}\` : '';
                             if (statusEl) statusEl.textContent = phaseText + counter;
                             if (detailsEl && typeof elapsedMs === 'number') {
-                                detailsEl.textContent = (vscode.l10n.t("elapsed ")) + (elapsedMs / 1000).toFixed(1) + (vscode.l10n.t(" s"));
+                                detailsEl.textContent = (${JSON.stringify(vscode.l10n.t("elapsed "))}) + (elapsedMs / 1000).toFixed(1) + (${JSON.stringify(vscode.l10n.t(" s"))});
                             }
                             if (barEl && typeof done === 'number' && typeof total === 'number' && total > 0) {
                                 barEl.style.width = Math.max(5, Math.min(100, Math.round(done / total * 100))) + '%';
