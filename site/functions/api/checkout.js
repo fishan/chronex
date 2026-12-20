@@ -71,7 +71,7 @@ export async function onRequestPost(context) {
   params.set('line_items[0][price_data][recurring][interval]', pricing.interval);
   params.set('line_items[0][price_data][product_data][name]', productName);
   params.set('line_items[0][price_data][product_data][description]', productDesc);
-  params.set('line_items[0][price_data][product_data][tax_code]', 'txcd_10000000');
+  params.set('line_items[0][price_data][product_data][tax_code]', 'txcd_10103001');
   params.set('line_items[0][quantity]', String(seats));
 
   params.set('allow_promotion_codes', 'true');
