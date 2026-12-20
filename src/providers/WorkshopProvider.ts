@@ -115,12 +115,13 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
 
         const recursiveWalker = (node: Workbench) => {
             (node.content || []).forEach(item => {
-                let itemPath: string;
+                let itemPath: string | undefined;
                 if (item.type === 'note') {
                     itemPath = (item as WorkshopNote).filePath;
-                } else {
+                } else if (item.type === 'link') {
                     itemPath = (item as WorkshopLink).path;
                 }
+                if (!itemPath || typeof itemPath !== 'string') { return; }
                 const absolutePath = this.getAbsolutePath(itemPath);
                 WorkshopProvider.workshopCache.add(absolutePath);
             });
@@ -300,7 +301,8 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             uris.push(vscode.Uri.from({ scheme: 'chronex-workshop', path: `/${node.id}` }));
             
             (node.content || []).forEach(item => {
-                const itemPath = item.type === 'link' ? item.path : (item as WorkshopNote).filePath;
+                const itemPath = item.type === 'link' ? item.path : (item.type === 'note' ? (item as WorkshopNote).filePath : undefined);
+                if (!itemPath || typeof itemPath !== 'string') { return; }
                 uris.push(vscode.Uri.from({ 
                     scheme: 'chronex-workshop-link', 
                     authority: item.id, 
@@ -452,7 +454,8 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
 
     private findParentWorkbenchForPath(relativePath: string, node: Workbench): Workbench | null {
         if ((node.content || []).some(item => {
-            const itemPath = item.type === 'link' ? item.path : item.filePath;
+            const itemPath = item.type === 'link' ? item.path : (item.type === 'note' ? (item as WorkshopNote).filePath : undefined);
+            if (!itemPath || typeof itemPath !== 'string') { return false; }
             return this.normalizePath(itemPath) === this.normalizePath(relativePath);
         })) {
             return node; 
@@ -494,7 +497,8 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
 
             if (node.color && node.inheritColor) {
                 const hasFile = (node.content || []).some(item => {
-                    const itemPath = item.type === 'link' ? item.path : (item as WorkshopNote).filePath;
+                    const itemPath = item.type === 'link' ? item.path : (item.type === 'note' ? (item as WorkshopNote).filePath : undefined);
+                    if (!itemPath || typeof itemPath !== 'string') { return false; }
                     return this.normalizePath(itemPath) === this.normalizePath(relativePath);
                 });
                 
@@ -1796,7 +1800,9 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             return wbItem;
         });
 
-        const contentItems = (node.content || []).map(item => {
+        const contentItems = (node.content || [])
+            .filter(item => item.type === 'link' || item.type === 'note')
+            .map(item => {
             const itemPath = item.type === 'link' ? item.path : (item as WorkshopNote).filePath;
             const realAbsolutePath = this.getAbsolutePath(itemPath);
             const basename = path.basename(realAbsolutePath);
