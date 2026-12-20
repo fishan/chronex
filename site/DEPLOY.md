@@ -4,8 +4,9 @@
 2. Настройки сборки:
    - **Production branch:** `main`
    - **Build command:** *(оставить пустым)*
-   - **Build output directory:** `site`
-3. После первого деплоя открой **Custom domains** → добавь `chronexplorer.dev` (DNS пропишется автоматически).
+   - **Build output directory:** `/` *(или `.`)*
+   - **Root directory (advanced):** `site` — **обязательно**, иначе Cloudflare не увидит папку `site/functions/` для `/api/*`!
+3. Нажми **Save and Deploy**. После первого деплоя открой **Custom domains** → добавь `chronexplorer.dev` (DNS пропишется автоматически).
 
 ## Настройка формы обратной связи (`POST /api/feedback`)
 1. Зарегистрируйся на [resend.com](https://resend.com) (бесплатно до 3 000 писем/мес), подтверди домен `chronexplorer.dev` (через Cloudflare DNS) и создай API Key.
