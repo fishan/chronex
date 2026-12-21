@@ -1447,6 +1447,27 @@ if (combinedHistoryItems.length > 0) {
                                         }
                                     });
                                 }
+
+                                // Capture exact horizontal container bounds [leftExtent, rightExtent] for this track
+                                let minBoxX = trackX - 110;
+                                let maxBoxX = trackX + 110;
+                                for (const b of placedBoxes) {
+                                    if (b.x1 < minBoxX) minBoxX = b.x1;
+                                    if (b.x2 > maxBoxX) maxBoxX = b.x2;
+                                }
+                                trackContainerBounds.set(track.id, {
+                                    leftExtent: Math.max(110, trackX - minBoxX),
+                                    rightExtent: Math.max(110, maxBoxX - trackX)
+                                });
+
+                                const ownedIds = [];
+                                newNodes.getIds().forEach(nid => {
+                                    if (!seenNodeIds.has(nid)) {
+                                        seenNodeIds.add(nid);
+                                        ownedIds.push(nid);
+                                    }
+                                });
+                                trackNodeIdSets.set(track.id, ownedIds);
                             });
                             allTracks.forEach(parentTrack => {
                                 const childTracks = allTracks.filter(t => t.parentId === parentTrack.id);
@@ -1472,29 +1493,6 @@ if (combinedHistoryItems.length > 0) {
                                         }
                                     });
                                 });
-
-                                // Capture exact horizontal container bounds [leftExtent, rightExtent] for this track
-                                let minBoxX = trackX - 110;
-                                let maxBoxX = trackX + 110;
-                                if (typeof placedBoxes !== 'undefined' && placedBoxes.length > 0) {
-                                    for (const b of placedBoxes) {
-                                        if (b.x1 < minBoxX) minBoxX = b.x1;
-                                        if (b.x2 > maxBoxX) maxBoxX = b.x2;
-                                    }
-                                }
-                                trackContainerBounds.set(track.id, {
-                                    leftExtent: Math.max(110, trackX - minBoxX),
-                                    rightExtent: Math.max(110, maxBoxX - trackX)
-                                });
-
-                                const ownedIds = [];
-                                newNodes.getIds().forEach(nid => {
-                                    if (!seenNodeIds.has(nid)) {
-                                        seenNodeIds.add(nid);
-                                        ownedIds.push(nid);
-                                    }
-                                });
-                                trackNodeIdSets.set(track.id, ownedIds);
                             });
 
                             // Pass 2: Dynamic container-based horizontal layout (exact asymmetric bounds, vertical Y untouched)
