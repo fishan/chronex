@@ -987,6 +987,9 @@ function layoutTree(track, centerX) {
                             }
 
                             const adjustedXPositions = new Map(trackXPositions);
+                            const trackContainerBounds = new Map();
+                            const trackNodeIdSets = new Map();
+                            const seenNodeIds = new Set();
 
                             const activePathIds = new Set();
                             let currentTrackInPath = allTracks.find(t => t.id === activeTrackId);
@@ -1092,6 +1095,26 @@ function layoutTree(track, centerX) {
                                 ].sort((a, b) => a.timestamp - b.timestamp);
                                 
 
+                                // Container obstacle/bounding boxes for this track (used for both label collision and container width)
+                                const placedBoxes = [];
+                                const trackHeaderHalfW = Math.max(90, estimateTextWidth(track.name) / 2 + 18);
+                                placedBoxes.push({ x1: trackX - trackHeaderHalfW, x2: trackX + trackHeaderHalfW, y1: trackY - 25, y2: trackY + 25 });
+                                placedBoxes.push({ x1: historyX - 50, x2: historyX + 50, y1: trackY + 20, y2: trackY + 50 });
+                                placedBoxes.push({ x1: filesX - 45, x2: filesX + 45, y1: trackY + 20, y2: trackY + 50 });
+
+                                let maxFileW = 100;
+                                if (track.files) {
+                                    for (let fIndex = 0; fIndex < track.files.length; fIndex++) {
+                                        const f = track.files[fIndex];
+                                        const fn = f.path.split(/[\\/]/).pop();
+                                        const fW = estimateTextWidth(fn) + 16;
+                                        maxFileW = Math.max(maxFileW, fW);
+                                        const fY = trackY + 75 + (fIndex * 30);
+                                        placedBoxes.push({ x1: filesX - (fW / 2), x2: filesX + (fW / 2), y1: fY - 14, y2: fY + 14 });
+                                    }
+                                }
+                                const obstacleRightBoundary = filesX + (maxFileW / 2) + 15;
+
 if (combinedHistoryItems.length > 0) {
     const activeTrackEvent = combinedHistoryItems.find(item => item.itemType === 'creation' && activePathIds.has(item.data.id));
     const trackingTimestamp = activeTrackEvent ? activeTrackEvent.timestamp : Infinity;
@@ -1155,7 +1178,6 @@ if (combinedHistoryItems.length > 0) {
     }
 
                             // Dynamic collision avoidance system for canvas labels
-                            const placedBoxes = [];
                             const GAP_X = 14;
                             const GAP_Y = 6;
                             const ICON_MARGIN = 16;
@@ -1170,26 +1192,6 @@ if (combinedHistoryItems.length > 0) {
                                 }
                                 return null;
                             }
-
-                            // Register track node obstacle
-                            placedBoxes.push({ x1: trackX - 90, x2: trackX + 90, y1: trackY - 25, y2: trackY + 25 });
-                            // Register history and files header obstacles
-                            placedBoxes.push({ x1: historyX - 50, x2: historyX + 50, y1: trackY + 20, y2: trackY + 50 });
-                            placedBoxes.push({ x1: filesX - 45, x2: filesX + 45, y1: trackY + 20, y2: trackY + 50 });
-
-                            // Register files column obstacles
-                            let maxFileW = 100;
-                            if (track.files) {
-                                for (let fIndex = 0; fIndex < track.files.length; fIndex++) {
-                                    const f = track.files[fIndex];
-                                    const fn = f.path.split(/[\\/]/).pop();
-                                    const fW = estimateTextWidth(fn) + 16;
-                                    maxFileW = Math.max(maxFileW, fW);
-                                    const fY = trackY + 75 + (fIndex * 30);
-                                    placedBoxes.push({ x1: filesX - (fW / 2), x2: filesX + (fW / 2), y1: fY - 14, y2: fY + 14 });
-                                }
-                            }
-                            const obstacleRightBoundary = filesX + (maxFileW / 2) + 15;
 
                             // Register all event icons as obstacles so labels never cover any icon
                             combinedHistoryItems.forEach(item => {
@@ -1470,21 +1472,139 @@ if (combinedHistoryItems.length > 0) {
                                         }
                                     });
                                 });
+
+                                // Capture exact horizontal container bounds [leftExtent, rightExtent] for this track
+                                let minBoxX = trackX - 110;
+                                let maxBoxX = trackX + 110;
+                                if (typeof placedBoxes !== 'undefined' && placedBoxes.length > 0) {
+                                    for (const b of placedBoxes) {
+                                        if (b.x1 < minBoxX) minBoxX = b.x1;
+                                        if (b.x2 > maxBoxX) maxBoxX = b.x2;
+                                    }
+                                }
+                                trackContainerBounds.set(track.id, {
+                                    leftExtent: Math.max(110, trackX - minBoxX),
+                                    rightExtent: Math.max(110, maxBoxX - trackX)
+                                });
+
+                                const ownedIds = [];
+                                newNodes.getIds().forEach(nid => {
+                                    if (!seenNodeIds.has(nid)) {
+                                        seenNodeIds.add(nid);
+                                        ownedIds.push(nid);
+                                    }
+                                });
+                                trackNodeIdSets.set(track.id, ownedIds);
                             });
 
-                            network.setData({ nodes: newNodes, edges: newEdges });
-                            if (needsInitialSave) {
-                                setTimeout(() => {
-                                    const positions = network.getPositions();
-                                    const positionsToSave = Object.keys(positions)
-                                        .filter(nodeId => nodeId.startsWith('track-'))
-                                        .map(trackId => ({
-                                            trackId: trackId.replace('track-', ''),
-                                            x: positions[trackId].x
-                                        }));
-                                    vscode.postMessage({ command: 'saveAllNodePositions', positions: positionsToSave });
-                                }, 500);
+                            // Pass 2: Dynamic container-based horizontal layout (exact asymmetric bounds, vertical Y untouched)
+                            if (!preserveLayout && rootTrack) {
+                                const TRACK_CONTAINER_GAP = 70;
+                                const subtreeExtents = new Map();
+
+                                function measureContainerSubtree(t) {
+                                    const own = trackContainerBounds.get(t.id) || { leftExtent: 150, rightExtent: 150 };
+                                    const children = allTracks
+                                        .filter(c => c.parentId === t.id)
+                                        .sort((a, b) => a.createdAt - b.createdAt);
+
+                                    if (children.length === 0) {
+                                        const ext = { left: own.leftExtent, right: own.rightExtent };
+                                        subtreeExtents.set(t.id, ext);
+                                        return ext;
+                                    }
+
+                                    const leftChildren = [];
+                                    const rightChildren = [];
+                                    children.forEach((child, idx) => {
+                                        if (idx % 2 === 0) leftChildren.push(child);
+                                        else rightChildren.push(child);
+                                    });
+
+                                    let leftCursor = -(own.leftExtent + TRACK_CONTAINER_GAP);
+                                    let maxLeft = own.leftExtent;
+                                    leftChildren.forEach(child => {
+                                        const cExt = measureContainerSubtree(child);
+                                        const childCenterOffset = leftCursor - cExt.right;
+                                        const childFarLeft = -(childCenterOffset - cExt.left);
+                                        if (childFarLeft > maxLeft) maxLeft = childFarLeft;
+                                        leftCursor = childCenterOffset - cExt.left - TRACK_CONTAINER_GAP;
+                                    });
+
+                                    let rightCursor = own.rightExtent + TRACK_CONTAINER_GAP;
+                                    let maxRight = own.rightExtent;
+                                    rightChildren.forEach(child => {
+                                        const cExt = measureContainerSubtree(child);
+                                        const childCenterOffset = rightCursor + cExt.left;
+                                        const childFarRight = childCenterOffset + cExt.right;
+                                        if (childFarRight > maxRight) maxRight = childFarRight;
+                                        rightCursor = childCenterOffset + cExt.right + TRACK_CONTAINER_GAP;
+                                    });
+
+                                    const ext = { left: maxLeft, right: maxRight };
+                                    subtreeExtents.set(t.id, ext);
+                                    return ext;
+                                }
+
+                                const packedXPositions = new Map();
+                                function placeContainerSubtree(t, centerX) {
+                                    const finalX = t.ui?.graph?.x !== undefined ? t.ui.graph.x : centerX;
+                                    packedXPositions.set(t.id, finalX);
+
+                                    const own = trackContainerBounds.get(t.id) || { leftExtent: 150, rightExtent: 150 };
+                                    const children = allTracks
+                                        .filter(c => c.parentId === t.id)
+                                        .sort((a, b) => a.createdAt - b.createdAt);
+
+                                    const leftChildren = [];
+                                    const rightChildren = [];
+                                    children.forEach((child, idx) => {
+                                        if (idx % 2 === 0) leftChildren.push(child);
+                                        else rightChildren.push(child);
+                                    });
+
+                                    let leftCursor = finalX - own.leftExtent - TRACK_CONTAINER_GAP;
+                                    leftChildren.forEach(child => {
+                                        const cExt = subtreeExtents.get(child.id) || { left: 150, right: 150 };
+                                        const childCenterX = leftCursor - cExt.right;
+                                        placeContainerSubtree(child, childCenterX);
+                                        leftCursor = childCenterX - cExt.left - TRACK_CONTAINER_GAP;
+                                    });
+
+                                    let rightCursor = finalX + own.rightExtent + TRACK_CONTAINER_GAP;
+                                    rightChildren.forEach(child => {
+                                        const cExt = subtreeExtents.get(child.id) || { left: 150, right: 150 };
+                                        const childCenterX = rightCursor + cExt.left;
+                                        placeContainerSubtree(child, childCenterX);
+                                        rightCursor = childCenterX + cExt.right + TRACK_CONTAINER_GAP;
+                                    });
+                                }
+
+                                measureContainerSubtree(rootTrack);
+                                placeContainerSubtree(rootTrack, 0);
+
+                                const nodeUpdates = [];
+                                allTracks.forEach(t => {
+                                    const oldX = adjustedXPositions.get(t.id);
+                                    const newX = packedXPositions.get(t.id);
+                                    if (typeof oldX !== 'number' || typeof newX !== 'number') return;
+                                    const deltaX = newX - oldX;
+                                    trackXPositions.set(t.id, newX);
+                                    if (Math.abs(deltaX) < 0.5) return;
+                                    const ownedIds = trackNodeIdSets.get(t.id) || [];
+                                    ownedIds.forEach(nid => {
+                                        const nd = newNodes.get(nid);
+                                        if (nd && typeof nd.x === 'number') {
+                                            nodeUpdates.push({ id: nid, x: nd.x + deltaX });
+                                        }
+                                    });
+                                });
+                                if (nodeUpdates.length > 0) {
+                                    newNodes.update(nodeUpdates);
+                                }
                             }
+
+                            network.setData({ nodes: newNodes, edges: newEdges });
                         }
                         
                         const settingsHeader = document.getElementById('settings-header');
