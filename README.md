@@ -11,12 +11,16 @@
   <a href="https://chronexplorer.dev" target="_blank">
     <img src="https://img.shields.io/badge/website-chronexplorer.dev-007ACC.svg" alt="Website" />
   </a>
-  <img src="https://img.shields.io/badge/version-0.0.4-blue.svg" alt="Version" />
-  <img src="https://img.shields.io/badge/100%25_Local-Zero_Telemetry-3fb950.svg" alt="100% Local" />
+  <a href="https://marketplace.visualstudio.com/items?itemName=fishan.chronex" target="_blank">
+    <img src="https://img.shields.io/badge/VS_Code_Marketplace-0.0.5-007ACC.svg" alt="VS Code Marketplace" />
+  </a>
+  <a href="https://open-vsx.org/extension/fishan/chronex" target="_blank">
+    <img src="https://img.shields.io/badge/Open_VSX-Cursor_%2F_Windsurf-6f42c1.svg" alt="Open VSX" />
+  </a>
+  <img src="https://img.shields.io/badge/100%25_Local-Zero_Telemetry_%C2%B7_Air--Gapped-3fb950.svg" alt="100% Local" />
   <img src="https://img.shields.io/badge/engine-cdiff_%2B_myers--core--diff-8957e5.svg" alt="Powered by cdiff" />
   <img src="https://img.shields.io/badge/license-Free_Personal_%7C_Paid_Commercial-orange.svg" alt="License" />
   <img src="https://img.shields.io/badge/languages-10_UI_Languages-2f6feb.svg" alt="10 Languages" />
-  <img src="https://img.shields.io/badge/platform-VS%20Code-007ACC.svg" alt="Platform" />
 </p>
 
 ---
@@ -120,6 +124,7 @@ This is not a flat Git log. It is a living **Architectural Canvas of Your Projec
 
 ### 2. 🕸️ Structure of History (Project Graph)
 A bird's-eye interactive network graph of your entire repository's branching evolution.
+* **Dynamic Container-Based Track Layout:** Each track and its files/events/labels are measured as an exact asymmetric container and packed horizontally with clean, uniform spacing—zero overlaps and no wasted gaps while keeping vertical timeline coordinates intact.
 * **Tracks, Checkpoints & Branched Files:** Visualize how idea tracks fork from `main`, where checkpoints were pinned, and which files belong to each branch.
 * **★ Mainstream Lineage Path:** Clearly highlights the accepted **Mainstream** path (`main → ...`) from the root track to the current Mainstream tip, both on the graph nodes and in the interactive header bar.
 * **Direct Graph Context Menu:** Right-click any track or file node directly on the graph to switch tracks, open a track's timeline, clone/rename/archive a branch, or compare a historical file against your current workspace.
@@ -218,7 +223,16 @@ Chronex includes a built-in **Model Context Protocol (MCP)** server over standar
 * **Live VS Code Bridge:** When VS Code is open, agent actions (creating tracks, switching branches, creating checkpoints, managing Workshop workbenches and notes) update workspace files, editor tabs, and UI graphs in real time.
 * **Headless Disk Fallback:** When VS Code is closed, the MCP server reads `.chronicles` and `.chronex` directly from disk so agents can inspect history, tracks, code entities, workbenches, and notes offline.
 
-#### One-Click Configuration
+#### 1-Prompt AI Agent Auto-Setup & Agent Skill (`SKILL.md`)
+Tell any AI coding agent (Claude Code, Cursor, Antigravity, Codex, Cline):
+> `Fetch and follow https://chronexplorer.dev/setup.md to install and configure Chronex (extension, MCP server, and SKILL.md) for me.`
+
+Or install the official Agent Skill directly so your agents automatically use token-saving function/caller search (`chronex_find_entity`, `chronex_find_callers`), create safety checkpoints before refactors, and leave inline Margin Notes:
+```bash
+npx skills add fishan/chronex
+```
+
+#### One-Click Configuration in VS Code
 Inside VS Code, open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and run:  
 **`Chronex: Copy MCP Server Config for AI Agents`**  
 This automatically copies the ready-to-use JSON configuration snippet to your clipboard.
