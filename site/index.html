@@ -169,12 +169,21 @@
             </ul>
           </div>
 
-          <div class="code-box">
-            <div class="code-box-head">
-              <span>mcp.json · One-Click Setup</span>
-              <button class="copy-btn" id="copy-mcp-btn" type="button" data-i18n="copyBtn">Copy</button>
+          <div style="display: grid; gap: 16px;">
+            <div class="code-box">
+              <div class="code-box-head">
+                <span data-i18n="agentPromptTitle">AI Agent · 1-Prompt Auto Setup</span>
+                <button class="copy-btn" id="copy-agent-prompt-btn" type="button" data-i18n="copyAgentPromptBtn">Copy Prompt</button>
+              </div>
+              <pre id="agent-prompt-snippet" style="white-space: pre-wrap;">Fetch and follow https://chronexplorer.dev/setup.md to install and configure Chronex (extension, MCP server, and SKILL.md) for me.</pre>
             </div>
-            <pre id="mcp-snippet">{
+
+            <div class="code-box">
+              <div class="code-box-head">
+                <span>mcp.json · Manual MCP Config</span>
+                <button class="copy-btn" id="copy-mcp-btn" type="button" data-i18n="copyBtn">Copy</button>
+              </div>
+              <pre id="mcp-snippet">{
   "mcpServers": {
     "chronex": {
       "command": "node",
@@ -186,6 +195,7 @@
     }
   }
 }</pre>
+            </div>
           </div>
         </div>
 
@@ -448,7 +458,7 @@
     </div>
   </footer>
 
-  <script src="i18n.js?v=3"></script>
+  <script src="i18n.js?v=4"></script>
   <script>
     const DICT = window.CHRONEX_I18N || {};
     const LANGS = window.CHRONEX_LANGS || [{ code: 'en', label: 'English' }];
@@ -603,6 +613,19 @@
         setTimeout(() => { e.target.textContent = (DICT[currentLang] || DICT.en).copyBtn; }, 1600);
       } catch {}
     });
+
+    const copyAgentPromptBtn = document.getElementById("copy-agent-prompt-btn");
+    if (copyAgentPromptBtn) {
+      copyAgentPromptBtn.addEventListener("click", async (e) => {
+        const text = document.getElementById("agent-prompt-snippet").textContent;
+        const dict = DICT[currentLang] || DICT.en;
+        try {
+          await navigator.clipboard.writeText(text);
+          e.target.textContent = dict.copiedBtn || "Copied!";
+          setTimeout(() => { e.target.textContent = dict.copyAgentPromptBtn || "Copy Prompt"; }, 1800);
+        } catch {}
+      });
+    }
 
     document.querySelectorAll('a[data-topic]').forEach(link => {
       link.addEventListener('click', () => {

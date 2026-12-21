@@ -1276,4 +1276,22 @@ window.CHRONEX_CURRENCY = {
       window.CHRONEX_I18N[lang].securityBadge = securityBadges[lang];
     }
   }
+
+  const agentPrompts = {
+    en: { agentPromptTitle: "AI Agent · 1-Prompt Auto Setup", copyAgentPromptBtn: "Copy Prompt" },
+    ru: { agentPromptTitle: "ИИ-агент · Автонастройка в 1 промпт", copyAgentPromptBtn: "Скопировать промпт" },
+    zh: { agentPromptTitle: "AI 代理 · 一键提示词自动配置", copyAgentPromptBtn: "复制提示词" },
+    ja: { agentPromptTitle: "AI エージェント · 1プロンプト自動セットアップ", copyAgentPromptBtn: "プロンプトをコピー" },
+    hi: { agentPromptTitle: "AI एजेंट · 1-प्रॉम्प्ट ऑटो सेटअप", copyAgentPromptBtn: "प्रॉम्प्ट कॉपी करें" },
+    fr: { agentPromptTitle: "Agent IA · Configuration auto en 1 prompt", copyAgentPromptBtn: "Copier le prompt" },
+    de: { agentPromptTitle: "KI-Agent · 1-Prompt Auto-Setup", copyAgentPromptBtn: "Prompt kopieren" },
+    es: { agentPromptTitle: "Agente IA · Configuración en 1 prompt", copyAgentPromptBtn: "Copiar prompt" },
+    pt: { agentPromptTitle: "Agente IA · Configuração em 1 prompt", copyAgentPromptBtn: "Copiar prompt" },
+    it: { agentPromptTitle: "Agente IA · Setup automatico in 1 prompt", copyAgentPromptBtn: "Copia prompt" }
+  };
+  for (const lang of Object.keys(agentPrompts)) {
+    if (window.CHRONEX_I18N[lang]) {
+      Object.assign(window.CHRONEX_I18N[lang], agentPrompts[lang]);
+    }
+  }
 })();
