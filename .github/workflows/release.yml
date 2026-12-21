@@ -1,0 +1,71 @@
+name: Release Chronex
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+jobs:
+  publish:
+    name: Build, Publish (Marketplace + Open VSX) & GitHub Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Compile TypeScript
+        run: npm run compile
+
+      - name: Package VSIX
+        id: pkg
+        run: |
+          npx @vscode/vsce package
+          VSIX=$(ls -1 chronex-*.vsix | head -n 1)
+          echo "vsix=$VSIX" >> "$GITHUB_OUTPUT"
+          echo "Packaged $VSIX"
+
+      - name: Publish to VS Code Marketplace
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+        run: |
+          if [ -n "$VSCE_PAT" ]; then
+            npx @vscode/vsce publish --packagePath "${{ steps.pkg.outputs.vsix }}" -p "$VSCE_PAT"
+          else
+            # Uses VS Code Marketplace Trusted Publishing (OIDC) when configured on publisher `fishan`
+            npx @vscode/vsce publish --packagePath "${{ steps.pkg.outputs.vsix }}"
+          fi
+
+      - name: Publish to Open VSX
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -n "$OVSX_PAT" ]; then
+            npx ovsx publish "${{ steps.pkg.outputs.vsix }}" -p "$OVSX_PAT"
+          else
+            echo "OVSX_PAT secret not set; skipping Open VSX publish."
+          fi
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" "${{ steps.pkg.outputs.vsix }}" \
+            --title "Chronex $TAG" \
+            --generate-notes
