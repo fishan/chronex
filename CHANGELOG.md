@@ -2,6 +2,16 @@
 
 All notable changes to the "Chronex" extension will be documented in this file.
 
+## [0.0.5] - 2026-12-21
+
+### Improved
+- **Dynamic Container-Based Track Layout (Structure of History)**: Tracks in the Project History Graph are now measured as exact asymmetric containers (`[leftExtent, rightExtent]`) from their actual rendered files, icons, and labels, and packed horizontally with uniform spacing—eliminating overlaps and excessive gaps while keeping vertical timeline positions intact.
+- **Official Agent Skill & 1-Prompt Setup**: Added `skills/chronex/SKILL.md` (`npx skills add fishan/chronex`), `https://chronexplorer.dev/llms.txt`, and `https://chronexplorer.dev/setup.md` so AI agents can install and configure Chronex automatically.
+- **Automated Release Pipeline**: Added GitHub Actions workflow (`release.yml`) for automatic publishing to VS Code Marketplace (OIDC Trusted Publishing), Open VSX, and GitHub Releases.
+
+### Fixed
+- **Workshop `track-link` Initialization Crash**: Guarded `track-link` entries (which have no `path`/`filePath`) during Workshop cache loading and tree traversal in `WorkshopProvider`, preventing initialization errors in workspaces containing linked tracks.
+
 ## [0.0.4] - 2026-12-19
 
 ### Added

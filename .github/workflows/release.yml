@@ -34,7 +34,7 @@ jobs:
       - name: Package VSIX
         id: pkg
         run: |
-          npx @vscode/vsce package
+          npx @vscode/vsce@latest package
           VSIX=$(ls -1 chronex-*.vsix | head -n 1)
           echo "vsix=$VSIX" >> "$GITHUB_OUTPUT"
           echo "Packaged $VSIX"
@@ -44,10 +44,10 @@ jobs:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: |
           if [ -n "$VSCE_PAT" ]; then
-            npx @vscode/vsce publish --packagePath "${{ steps.pkg.outputs.vsix }}" -p "$VSCE_PAT"
+            npx @vscode/vsce@latest publish --packagePath "${{ steps.pkg.outputs.vsix }}" -p "$VSCE_PAT"
           else
-            # Uses VS Code Marketplace Trusted Publishing (OIDC) when configured on publisher `fishan`
-            npx @vscode/vsce publish --packagePath "${{ steps.pkg.outputs.vsix }}"
+            # Uses VS Code Marketplace Trusted Publishing (OIDC) configured on publisher `fishan`
+            npx @vscode/vsce@latest publish --oidc --packagePath "${{ steps.pkg.outputs.vsix }}"
           fi
 
       - name: Publish to Open VSX
