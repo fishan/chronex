@@ -130,7 +130,7 @@
   "chronex.walkthrough.step1.desc": "基于 cdiff 的本地时光机——连续记录微增量，零数据丢失",
   "chronex.walkthrough.step2.desc": "隔离的轨道、检查点、工作坊旁注和 Pro 资源管理器",
   "chronex.walkthrough.step3.desc": "可视化的演化图谱以及适用于每个文件的 Monaco Diff 时光机",
-  "chronex.walkthrough.step4.desc": "自动 AI 模式磁盘监听与面向 AI 编程 Agent 的 34 个 MCP 工具",
+  "chronex.walkthrough.step4.desc": "自动 AI 模式磁盘监听与面向 AI 编程 Agent 的 34 个 MCP 工具\n[复制 AI Agent 的 MCP 配置](command:chronex.copyMcpConfig)",
   "chronex.walkthrough.step1.markdown": "media/walkthrough/step1_tracking.zh-cn.md",
   "chronex.walkthrough.step2.markdown": "media/walkthrough/step2_tracks.zh-cn.md",
   "chronex.walkthrough.step3.markdown": "media/walkthrough/step3_evolution.zh-cn.md",

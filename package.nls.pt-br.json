@@ -130,7 +130,7 @@
   "chronex.walkthrough.step1.desc": "Máquina do Tempo local com tecnologia cdiff — micro-deltas contínuos sem perda de dados",
   "chronex.walkthrough.step2.desc": "Trilhas isoladas, Checkpoints, Notas de Margem do Workshop e Pro Explorer",
   "chronex.walkthrough.step3.desc": "Mapa de Evolução visual e Máquina do Tempo Monaco Diff para cada arquivo",
-  "chronex.walkthrough.step4.desc": "Observador automático de disco no Modo AI e 34 ferramentas MCP para agentes de programação AI",
+  "chronex.walkthrough.step4.desc": "Observador automático de disco no Modo AI e 34 ferramentas MCP para agentes de programação AI\n[Copiar Configuração MCP para Agentes AI](command:chronex.copyMcpConfig)",
   "chronex.walkthrough.step1.markdown": "media/walkthrough/step1_tracking.pt-br.md",
   "chronex.walkthrough.step2.markdown": "media/walkthrough/step2_tracks.pt-br.md",
   "chronex.walkthrough.step3.markdown": "media/walkthrough/step3_evolution.pt-br.md",

@@ -7,5 +7,3 @@ Chronex を **Claude Code**、**Gemini Antigravity**、**Cursor**、**Roo-Code**
 * **34 個の MCP ツール**：エージェントはトラックの作成、ワークショップ ノートやマージン ノートの管理、ファイル全体を読まないコード エンティティ検索、1 回の呼び出しでのリグレーション ロールバックなどを実行できます。
 
 ![AI モードと進化マップ](../gifs/ai_mode_evolution_map.gif)
-
-[AI エージェント用の MCP 設定をコピー](command:chronex.copyMcpConfig)

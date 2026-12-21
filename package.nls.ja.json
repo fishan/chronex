@@ -130,7 +130,7 @@
   "chronex.walkthrough.step1.desc": "cdiff を搭載したローカル タイムマシン — データ損失ゼロの連続マイクロ差分",
   "chronex.walkthrough.step2.desc": "独立したトラック、チェックポイント、ワークショップ マージン ノート、Pro エクスプローラー",
   "chronex.walkthrough.step3.desc": "すべてのファイルに対応した視覚的な進化マップと Monaco Diff タイムマシン",
-  "chronex.walkthrough.step4.desc": "自動 AI モードのディスク監視と AI コーディング エージェント向けの 34 個の MCP ツール",
+  "chronex.walkthrough.step4.desc": "自動 AI モードのディスク監視と AI コーディング エージェント向けの 34 個の MCP ツール\n[AI エージェント用の MCP 設定をコピー](command:chronex.copyMcpConfig)",
   "chronex.walkthrough.step1.markdown": "media/walkthrough/step1_tracking.ja.md",
   "chronex.walkthrough.step2.markdown": "media/walkthrough/step2_tracks.ja.md",
   "chronex.walkthrough.step3.markdown": "media/walkthrough/step3_evolution.ja.md",

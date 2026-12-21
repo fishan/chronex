@@ -7,5 +7,3 @@ Chronex को **Claude Code**, **Gemini Antigravity**, **Cursor**, **Roo-Code**
 * **34 MCP टूल**: एजेंट ट्रैक बना सकते हैं, वर्कशॉप नोट और मार्जिन नोट प्रबंधित कर सकते हैं, पूरी फ़ाइलें पढ़े बिना कोड इकाइयों को खोज सकते हैं, और एक ही कॉल में रिग्रेशन को रोल बैक कर सकते हैं।
 
 ![AI मोड और इवोल्यूशन मैप](../gifs/ai_mode_evolution_map.gif)
-
-[AI एजेंटों के लिए MCP कॉन्फ़िग कॉपी करें](command:chronex.copyMcpConfig)

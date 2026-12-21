@@ -39,7 +39,30 @@ export function activate(context: vscode.ExtensionContext) {
     const feedbackService = new FeedbackService(context);
     context.subscriptions.push(
         vscode.commands.registerCommand('chronex.license.manage', () => licenseService.showManageDialog()),
-        vscode.commands.registerCommand('chronex.sendFeedback', () => feedbackService.showSendFeedbackDialog())
+        vscode.commands.registerCommand('chronex.sendFeedback', () => feedbackService.showSendFeedbackDialog()),
+        vscode.commands.registerCommand('chronex.copyMcpConfig', async () => {
+            const serverPath = path.join(context.extensionPath, 'out', 'mcp', 'server.js');
+            const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '${workspaceFolder}';
+            const configSnippet = {
+                mcpServers: {
+                    chronex: {
+                        command: "node",
+                        args: [serverPath, "--workspace", workspaceRoot]
+                    }
+                }
+            };
+            const jsonStr = JSON.stringify(configSnippet, null, 2);
+            await vscode.env.clipboard.writeText(jsonStr);
+            vscode.window.showInformationMessage(vscode.l10n.t('Chronex MCP Server config copied to clipboard! Ready to paste into Claude Code, Antigravity, or Cursor settings.'));
+        }),
+        vscode.commands.registerCommand('chronex.openWalkthrough', async () => {
+            const extId = context.extension?.id || 'fishan.chronex';
+            try {
+                await vscode.commands.executeCommand('workbench.action.openWalkthrough', { category: `${extId}#chronex.welcome` }, false);
+            } catch {
+                await vscode.commands.executeCommand('workbench.action.openWalkthrough', `${extId}#chronex.welcome`, false);
+            }
+        })
     );
     // console.log('[Chronicle Explorer] Activating extension...');
     if (vscode.workspace.workspaceFolders && vscode.workspace.workspaceFolders.length > 0) {
@@ -1281,31 +1304,6 @@ export function initializeExtension(context: vscode.ExtensionContext) {
             vscode.commands.registerCommand('chronex.createCheckpoint', async () => {
                 await trackService.createCheckpoint();
                 chroniclesProvider.refresh();
-            }),
-
-            vscode.commands.registerCommand('chronex.copyMcpConfig', async () => {
-                const serverPath = path.join(context.extensionPath, 'out', 'mcp', 'server.js');
-                const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || process.cwd();
-                const configSnippet = {
-                    mcpServers: {
-                        chronex: {
-                            command: "node",
-                            args: [serverPath, "--workspace", workspaceRoot]
-                        }
-                    }
-                };
-                const jsonStr = JSON.stringify(configSnippet, null, 2);
-                await vscode.env.clipboard.writeText(jsonStr);
-                vscode.window.showInformationMessage(vscode.l10n.t('Chronex MCP Server config copied to clipboard! Ready to paste into Claude Code, Antigravity, or Cursor settings.'));
-            }),
-
-            vscode.commands.registerCommand('chronex.openWalkthrough', async () => {
-                const extId = context.extension?.id || 'fishan.chronex';
-                try {
-                    await vscode.commands.executeCommand('workbench.action.openWalkthrough', { category: `${extId}#chronex.welcome` }, false);
-                } catch {
-                    await vscode.commands.executeCommand('workbench.action.openWalkthrough', `${extId}#chronex.welcome`, false);
-                }
             }),
 
             vscode.commands.registerCommand('chronex.chronicle.focus', () => {

@@ -7,5 +7,3 @@ Transformez Chronex en filet de sécurité local pour **Claude Code**, **Gemini 
 * **34 outils MCP** : Les agents peuvent créer des pistes, gérer les notes de l'Atelier et les notes en marge, rechercher des entités de code sans lire des fichiers entiers et annuler des régressions en un seul appel.
 
 ![Mode AI et carte d'évolution](../gifs/ai_mode_evolution_map.gif)
-
-[Copier la config MCP pour les agents AI](command:chronex.copyMcpConfig)

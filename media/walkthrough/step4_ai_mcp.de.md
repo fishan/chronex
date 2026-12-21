@@ -7,5 +7,3 @@ Machen Sie Chronex zu einem lokalen Sicherheitsnetz für **Claude Code**, **Gemi
 * **34 MCP-Tools**: Agenten können Tracks erstellen, Workshop-Notizen & Randnotizen verwalten, Code-Entitäten durchsuchen, ohne ganze Dateien zu lesen, und Regressionen mit einem einzigen Aufruf zurücksetzen.
 
 ![AI-Modus und Evolutionskarte](../gifs/ai_mode_evolution_map.gif)
-
-[MCP-Konfiguration für AI-Agenten kopieren](command:chronex.copyMcpConfig)

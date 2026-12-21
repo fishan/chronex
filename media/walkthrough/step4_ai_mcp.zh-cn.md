@@ -7,5 +7,3 @@
 * **34 个 MCP 工具**：Agent 无需读取整文件即可创建轨道、管理工作坊笔记和旁注、搜索代码实体，并可通过一次调用回滚异常退化。
 
 ![AI 模式与演化图谱](../gifs/ai_mode_evolution_map.gif)
-
-[复制 AI Agent 的 MCP 配置](command:chronex.copyMcpConfig)

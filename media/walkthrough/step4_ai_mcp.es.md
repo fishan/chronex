@@ -7,5 +7,3 @@ Convierte a Chronex en una red de seguridad local para **Claude Code**, **Gemini
 * **34 herramientas MCP**: Los agentes pueden crear Tracks, gestionar notas de Workshop y notas al margen, buscar entidades de código sin leer archivos completos y revertir regresiones en una sola llamada.
 
 ![Modo AI y Mapa de evolución](../gifs/ai_mode_evolution_map.gif)
-
-[Copiar configuración MCP para agentes AI](command:chronex.copyMcpConfig)

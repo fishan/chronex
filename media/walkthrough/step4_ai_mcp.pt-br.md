@@ -7,5 +7,3 @@ Transforme o Chronex em uma rede de segurança local para **Claude Code**, **Gem
 * **34 Ferramentas MCP**: Os agentes podem criar trilhas, gerenciar notas do Workshop e Notas de Margem, pesquisar entidades de código sem ler arquivos inteiros e reverter regressões em uma única chamada.
 
 ![Modo AI e Mapa de Evolução](../gifs/ai_mode_evolution_map.gif)
-
-[Copiar Configuração MCP para Agentes AI](command:chronex.copyMcpConfig)

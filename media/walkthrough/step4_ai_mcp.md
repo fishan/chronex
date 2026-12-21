@@ -7,5 +7,3 @@ Turn Chronex into a local safety net for **Claude Code**, **Gemini Antigravity**
 * **34 MCP Tools**: Agents can create tracks, manage Workshop notes & Margin Notes, search code entities without reading whole files, and roll back regressions in one call.
 
 ![AI Mode and Evolution Map](../gifs/ai_mode_evolution_map.gif)
-
-[Copy MCP Config for AI Agents](command:chronex.copyMcpConfig)
