@@ -1422,4 +1422,72 @@ window.CHRONEX_CURRENCY = {
       Object.assign(window.CHRONEX_I18N[lang], benchStrings[lang]);
     }
   }
+
+  const playbookTitles = {
+    en: {
+      pb1Title: "Prompt 1 · Disciplined Task Workflow (Workbench → TODO → Track → Checkpoints)",
+      pb2Title: "Prompt 2 · Safe A/B Experiment (Test 2 Approaches Without Touching Git)",
+      pb3Title: "Prompt 3 · Anti-Context-Rot & Token Savings (For Long Sessions)",
+      pb4Title: "Prompt 4 · AI Code Review via Private Margin Notes (Zero Git Noise)"
+    },
+    ru: {
+      pb1Title: "Промпт 1 · Дисциплина задачи (Верстак → TODO → Трек → Чекпоинты)",
+      pb2Title: "Промпт 2 · Безопасный A/B-эксперимент (2 подхода без риска для Git)",
+      pb3Title: "Промпт 3 · Защита от Context Rot и экономия токенов (длинные сессии)",
+      pb4Title: "Промпт 4 · ИИ-ревью через приватные заметки на полях (без мусора в Git)"
+    },
+    zh: {
+      pb1Title: "提示词 1 · 规范任务工作流（工作台 → TODO → 轨道 → 检查点）",
+      pb2Title: "提示词 2 · 安全 A/B 实验（不碰 Git 并行测试两种方案）",
+      pb3Title: "提示词 3 · 防止上下文退化与节省 Token（长会话专用）",
+      pb4Title: "提示词 4 · 通过私有页边笔记进行 AI 代码审查（零 Git 污染）"
+    },
+    ja: {
+      pb1Title: "プロンプト 1 · 規律あるタスク進行（ワークベンチ → TODO → トラック → チェックポイント）",
+      pb2Title: "プロンプト 2 · 安全な A/B 実験（Git を触らず 2 案を比較）",
+      pb3Title: "プロンプト 3 · コンテキスト劣化防止とトークン節約（長時間セッション向け）",
+      pb4Title: "プロンプト 4 · プライベート余白メモによる AI コードレビュー（Git 汚染ゼロ）"
+    },
+    hi: {
+      pb1Title: "प्रॉम्प्ट 1 · अनुशासित टास्क वर्कफ़्लो (वर्कबेंच → TODO → ट्रैक → चेकपॉइंट)",
+      pb2Title: "प्रॉम्प्ट 2 · सुरक्षित A/B प्रयोग (Git छुए बिना 2 विकल्प आज़माएं)",
+      pb3Title: "प्रॉम्प्ट 3 · Context Rot रोकथाम और टोकन बचत (लंबे सेशन के लिए)",
+      pb4Title: "प्रॉम्प्ट 4 · प्राइवेट मार्जिन नोट्स से AI कोड रिव्यू (ज़ीरो Git शोर)"
+    },
+    fr: {
+      pb1Title: "Prompt 1 · Flux de travail discipliné (Atelier → TODO → Piste → Checkpoints)",
+      pb2Title: "Prompt 2 · Expérience A/B sûre (Tester 2 approches sans toucher à Git)",
+      pb3Title: "Prompt 3 · Anti-Context-Rot & économie de tokens (Longues sessions)",
+      pb4Title: "Prompt 4 · Revue de code IA via notes de marge privées (Zéro bruit Git)"
+    },
+    de: {
+      pb1Title: "Prompt 1 · Disziplinierter Task-Workflow (Workbench → TODO → Track → Checkpoints)",
+      pb2Title: "Prompt 2 · Sicheres A/B-Experiment (2 Ansätze testen ohne Git anzufassen)",
+      pb3Title: "Prompt 3 · Anti-Context-Rot & Token-Ersparnis (Für lange Sessions)",
+      pb4Title: "Prompt 4 · KI-Code-Review per privaten Randnotizen (Null Git-Rauschen)"
+    },
+    es: {
+      pb1Title: "Prompt 1 · Flujo disciplinado de tareas (Taller → TODO → Track → Checkpoints)",
+      pb2Title: "Prompt 2 · Experimento A/B seguro (Probar 2 enfoques sin tocar Git)",
+      pb3Title: "Prompt 3 · Anti-Context-Rot y ahorro de tokens (Sesiones largas)",
+      pb4Title: "Prompt 4 · Revisión de código IA con notas al margen privadas (Cero ruido en Git)"
+    },
+    pt: {
+      pb1Title: "Prompt 1 · Fluxo disciplinado de tarefas (Bancada → TODO → Trilha → Checkpoints)",
+      pb2Title: "Prompt 2 · Experimento A/B seguro (Testar 2 abordagens sem tocar no Git)",
+      pb3Title: "Prompt 3 · Anti-Context-Rot e economia de tokens (Sessões longas)",
+      pb4Title: "Prompt 4 · Code Review por IA via notas de margem privadas (Zero ruído no Git)"
+    },
+    it: {
+      pb1Title: "Prompt 1 · Flusso di lavoro disciplinato (Banco → TODO → Traccia → Checkpoint)",
+      pb2Title: "Prompt 2 · Esperimento A/B sicuro (Testa 2 approcci senza toccare Git)",
+      pb3Title: "Prompt 3 · Anti-Context-Rot e risparmio token (Sessioni lunghe)",
+      pb4Title: "Prompt 4 · Code review IA tramite note a margine private (Zero rumore in Git)"
+    }
+  };
+  for (const lang of Object.keys(playbookTitles)) {
+    if (window.CHRONEX_I18N[lang]) {
+      Object.assign(window.CHRONEX_I18N[lang], playbookTitles[lang]);
+    }
+  }
 })();

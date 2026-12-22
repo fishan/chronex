@@ -209,6 +209,46 @@ Beyond continuous local history and instant rollback, Chronex solves a hidden bo
 
 > *Fairness note:* On small files (100–300 lines), typical savings are **5×–15×**. The larger the file or the deeper the historical comparison across commits/tracks, the more dramatic the reduction — keeping the context window clean, fast, and focused for the main reasoning model.
 
+<details>
+<summary><strong>🧭 Ready-to-Use AI Workflow Prompts (Playbooks) — Click to expand</strong></summary>
+
+#### 1. Disciplined Task Workflow (Workbench → TODO → Track → Checkpoints)
+```text
+Work on this task using the Chronex disciplined workflow:
+1. Create a Workshop Workbench for this task (`chronex_workshop_create_workbench`) and a Markdown TODO checklist note inside it (`chronex_workshop_create_note`).
+2. Before editing any files, create an isolated Track (`chronex_create_track`) and pin a baseline Checkpoint (`chronex_create_checkpoint`, e.g. "Start: <task>").
+3. Use `chronex_find_entity` and `chronex_find_callers` to locate code instead of reading whole large files.
+4. Wrap disk edits with `chronex_begin_external_edit` / `chronex_end_external_edit` (or `chronex_commit_changes`).
+5. As each step finishes, check off items `- [x]` in the Workshop TODO note and pin a named Checkpoint for every completed milestone.
+6. Leave concise review explanations on tricky lines using `chronex_margin_note_add` (never leave temporary AI comments in source code).
+7. When the task is verified, mark the Track as Mainstream (`chronex_set_mainstream`) and clear temporary file links from the Workbench while keeping our notes.
+```
+
+#### 2. Safe A/B Experiment (Test 2 Approaches Without Touching Git)
+```text
+I want to test two alternative approaches without risking our current working state:
+1. Pin a safety Checkpoint on the current track (`chronex_create_checkpoint`: "Before A/B experiment").
+2. Create Track A (`exp/approach-a`), implement the first solution, and commit via Chronex.
+3. Switch back to the baseline track (`chronex_switch_track`), create Track B (`exp/approach-b`), and implement the second solution.
+4. Compare the key changed functions across both tracks using `chronex_compare_entity_across_tracks` and summarize pros/cons so I can pick the winner as Mainstream.
+```
+
+#### 3. Anti-Context-Rot & Token Savings (For Long Sessions)
+```text
+Keep our context window clean and minimize token usage using Chronex MCP:
+- Never read entire large files when you only need one function or its callers—call `chronex_find_entity`, `chronex_find_callers`, and `chronex_get_recent_episodes` first.
+- If we need to understand why a function changed previously, call `chronex_get_entity_history` instead of reading multiple full file versions.
+- Summarize our current progress into a Workshop note so even a fresh chat session can resume instantly.
+```
+
+#### 4. AI Code Review via Private Margin Notes (Zero Git Noise)
+```text
+Review all changes from our recent Chronex episodes (`chronex_get_recent_episodes`).
+For every potential bug, edge case, or architectural trade-off, attach a private inline Margin Note directly on that line using `chronex_margin_note_add`—do NOT edit source files or pollute Git. Then create a summary checklist in our Workshop note.
+```
+
+</details>
+
 ---
 
 ### 🤖 AI Mode: Automatic History for Agent Edits

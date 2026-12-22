@@ -860,6 +860,75 @@ footer {
   min-height: 20px;
 }
 
+/* Workflow Playbooks Accordion */
+.playbooks-wrap {
+  margin-top: 16px;
+  display: grid;
+  gap: 10px;
+  text-align: left;
+}
+
+.playbook-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.playbook-item[open] {
+  border-color: var(--border-strong);
+}
+
+.playbook-item summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 13px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  user-select: none;
+}
+
+.playbook-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.playbook-item summary::after {
+  content: "+";
+  font-family: var(--font-mono);
+  font-size: 15px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.playbook-item[open] summary::after {
+  content: "−";
+  color: var(--accent);
+}
+
+.playbook-body {
+  border-top: 1px solid var(--border);
+  background: var(--code-bg);
+}
+
+.playbook-body .code-box-head {
+  background: var(--surface-2);
+}
+
+.playbook-body pre {
+  margin: 0;
+  padding: 14px 16px;
+  white-space: pre-wrap;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
 /* Responsive Breakpoints */
 @media (max-width: 1024px) {
   .grid-3, .pricing-grid {
