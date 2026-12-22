@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/website-chronexplorer.dev-007ACC.svg" alt="Website" />
   </a>
   <a href="https://marketplace.visualstudio.com/items?itemName=fishan.chronex" target="_blank">
-    <img src="https://img.shields.io/badge/VS_Code_Marketplace-0.0.7-007ACC.svg" alt="VS Code Marketplace" />
+    <img src="https://img.shields.io/badge/VS_Code_Marketplace-0.0.8-007ACC.svg" alt="VS Code Marketplace" />
   </a>
   <a href="https://open-vsx.org/extension/fishan/chronex" target="_blank">
     <img src="https://img.shields.io/badge/Open_VSX-Cursor_%2F_Windsurf-6f42c1.svg" alt="Open VSX" />

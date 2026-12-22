@@ -2,6 +2,16 @@
 
 All notable changes to the "Chronex" extension will be documented in this file.
 
+## [0.0.8] - 2026-12-22
+
+### Improved
+- **Healthy Context & Token Savings Benchmark**: Added real-world benchmark documentation in README explaining how Chronex's sharded local AST index + `@fishan/cdiff` deltas prevent Context Rot and cut token usage dramatically.
+- **Stronger MCP Tool Guidance**: Updated tool descriptions for `chronex_find_entity`, `chronex_find_callers`, `chronex_get_entity_history`, and `chronex_get_recent_episodes` so AI models prioritize targeted AST/delta queries over reading whole files.
+- **Opt-in Always-On Agent Rules**: Added user-consent step in `https://chronexplorer.dev/setup.md` for adding a concise Chronex rule to `AGENTS.md` / `CLAUDE.md` / `.cursor/rules/`.
+
+### Fixed
+- **Headless MCP `.vscode/settings.json` JSONC Parsing**: Stripped `//` and `/* */` comments when resolving `chronex.storagePath` in headless MCP mode (`disk-reader.ts`).
+
 ## [0.0.5] - 2026-12-21
 
 ### Improved
