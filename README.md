@@ -1,7 +1,7 @@
 # Chronex: The Code Time Machine for VS Code
 
-> **⚠️ PRELIMINARY VERSION**
-> This is an early preview of Chronex. Features are subject to change, and active development is ongoing.
+> **🛡️ Stable Storage Format Guarantee**
+> While Chronex continues to evolve with new features and UI improvements, the core **`.chronicles` delta (`@fishan/cdiff`) and episode formats are locked and backward-compatible** — your recorded history will never break across future updates.
 
 <p align="center">
   <img src="media/promo_banner.jpg" alt="Chronex — The Code Time Machine" width="100%" />
