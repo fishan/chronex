@@ -23,6 +23,7 @@ import { NotesFileSystemProvider } from './providers/NotesFileSystemProvider';
 import { ChronicleService } from './services/ChronicleService';
 import { HistoryService } from './services/HistoryService';
 import { TrackService } from './services/TrackService';
+import { ChronexDiskReader } from './mcp/disk-reader';
 import { updateStatusBar } from './statusBar';
 import { ChronicleTreeItem } from './models/chronicle.models';
 import { WebViewProvider } from './webview/WebViewProvider';
@@ -40,6 +41,36 @@ export function activate(context: vscode.ExtensionContext) {
     context.subscriptions.push(
         vscode.commands.registerCommand('chronex.license.manage', () => licenseService.showManageDialog()),
         vscode.commands.registerCommand('chronex.sendFeedback', () => feedbackService.showSendFeedbackDialog()),
+        vscode.commands.registerCommand('chronex.verifyStorage', async () => {
+            const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+            if (!workspaceRoot) {
+                vscode.window.showWarningMessage('Open a workspace folder to verify Chronex storage.');
+                return;
+            }
+            const found = ChronexDiskReader.findChroniclesDir(workspaceRoot);
+            if (!found) {
+                vscode.window.showInformationMessage('No .chronicles storage found in this workspace.');
+                return;
+            }
+            const report = ChronexDiskReader.verifyStorageOnDisk(found.chroniclesDir);
+            if (report.ok) {
+                vscode.window.showInformationMessage(
+                    `Chronex storage OK: ${report.tracksChecked} tracks, ${report.logFilesChecked} log files, ${report.commitsChecked} commits, ${report.chunkRefsChecked} chunk refs verified.`
+                );
+            } else {
+                const channel = vscode.window.createOutputChannel('Chronex Verify Storage');
+                channel.clear();
+                channel.appendLine(`Chronex Storage Verification Report (${found.chroniclesDir})`);
+                channel.appendLine(`Tracks: ${report.tracksChecked} | Logs: ${report.logFilesChecked} | Commits: ${report.commitsChecked} | Chunks: ${report.chunkRefsChecked}`);
+                channel.appendLine(`Issues found: ${report.issues.length}`);
+                channel.appendLine('---');
+                for (const issue of report.issues) {
+                    channel.appendLine(`[${issue.severity.toUpperCase()}] ${issue.file}: ${issue.message}`);
+                }
+                channel.show(true);
+                vscode.window.showWarningMessage(`Chronex storage verification found ${report.issues.length} issue(s). See "Chronex Verify Storage" output.`);
+            }
+        }),
         vscode.commands.registerCommand('chronex.copyMcpConfig', async () => {
             const serverPath = path.join(context.extensionPath, 'out', 'mcp', 'server.js');
             const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '${workspaceFolder}';

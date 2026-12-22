@@ -11,7 +11,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
-import { normalizePath, writeFileAtomic } from '../utils';
+import { normalizePath, writeFileAtomic, resolveSafeWorkspacePath, withChroniclesLock } from '../utils';
 import { CdiffService } from '@fishan/cdiff';
 import { ChronicleService } from './ChronicleService';
 import { HistoryService } from './HistoryService';
@@ -161,7 +161,9 @@ export class TrackService {
                 // console.log(`[CHRONEX DEBUG | saveIndex] ==> About to save index. Current tracks in memory: ${allTrackNames.join('; ')}`);
                 const data = JSON.stringify(this.rootTrack, null, 4);
                 // console.log(`[DEBUG saveIndex] STEP B: JSON stringified. Data length: ${data.length} characters.`);
-                writeFileAtomic(this.indexPath, data, 'utf8');
+                withChroniclesLock(path.dirname(this.indexPath), () => {
+                    writeFileAtomic(this.indexPath!, data, 'utf8');
+                });
                 // console.log(`[DEBUG saveIndex] STEP C: File written to ${this.indexPath} successfully.`);
                 this._onDidTracksChange.fire();
                 // console.log(`[DEBUG saveIndex] STEP D: onDidTracksChange event fired.`);
@@ -388,8 +390,13 @@ export class TrackService {
             }
 
             for (const [filePath, content] of targetState.entries()) {
+                const safe = resolveSafeWorkspacePath(this.workspaceRoot, filePath);
+                if (!safe) {
+                    console.warn(`[TrackService] Skipping unsafe revert path: ${filePath}`);
+                    continue;
+                }
                 progress.report({ message: `Writing ${filePath}` });
-                const fullPath = vscode.Uri.file(path.join(this.workspaceRoot, filePath));
+                const fullPath = vscode.Uri.file(safe.absPath);
                 await vscode.workspace.fs.createDirectory(vscode.Uri.file(path.dirname(fullPath.fsPath)));
                 await vscode.workspace.fs.writeFile(fullPath, Buffer.from(content, 'utf8'));
             }
@@ -463,6 +470,13 @@ export class TrackService {
             }, async (progress) => {
                 progress.report({ message: `Saving pending changes in '${currentTrack.name}'...` });
                 try {
+                    // Save any dirty workspace editors first so unsaved buffers are committed
+                    // on the current track and won't overwrite the target track on a later Ctrl+S.
+                    for (const doc of vscode.workspace.textDocuments) {
+                        if (doc.isDirty && doc.uri.scheme === 'file' && resolveSafeWorkspacePath(this.workspaceRoot, doc.uri.fsPath)) {
+                            await doc.save();
+                        }
+                    }
                     await this.chronicleService.flushPendingCommitsForTrack(currentTrack.id);
                     await this.chronicleService.waitForCommitCompletion();
                     if (this.historyService.hasPendingCommits(currentTrack.id)) {
@@ -530,15 +544,35 @@ export class TrackService {
                 const currentFilePathsOnDisk = new Set(currentFilesOnDisk.map(uri => normalizePath(path.relative(this.workspaceRoot, uri.fsPath))));
 
                 const ioPromises: Promise<void>[] = [];
+                // Capture pre-switch snapshot of files we are about to overwrite/delete so we can roll back on EBUSY/EPERM
+                const rollbackSnapshots = new Map<string, { existed: boolean; content?: Buffer }>();
+                const captureSnapshot = (absPath: string) => {
+                    if (rollbackSnapshots.has(absPath)) { return; }
+                    try {
+                        if (fs.existsSync(absPath)) {
+                            rollbackSnapshots.set(absPath, { existed: true, content: fs.readFileSync(absPath) });
+                        } else {
+                            rollbackSnapshots.set(absPath, { existed: false });
+                        }
+                    } catch {
+                        // best-effort snapshot
+                    }
+                };
 
                 for (const relativePath of allTrackedFiles) {
                     const targetStatus = finalStateMap.get(relativePath);
                     const isPhysicallyOnDisk = currentFilePathsOnDisk.has(relativePath);
-                    const fileUri = vscode.Uri.file(path.join(this.workspaceRoot, relativePath));
+                    const safeTarget = resolveSafeWorkspacePath(this.workspaceRoot, relativePath);
+                    if (!safeTarget) {
+                        console.warn(`[TrackService] Skipping unsafe path during switchTrack: ${relativePath}`);
+                        continue;
+                    }
+                    const fileUri = vscode.Uri.file(safeTarget.absPath);
 
                     if (targetStatus === 'present') {
                         const content = await this.historyService.reconstructFileState(targetTrackId, relativePath);
                         if (content !== null) {
+                            captureSnapshot(safeTarget.absPath);
                             ioPromises.push(new Promise(async (resolve, reject) => {
                                 try {
                                     await fs.promises.mkdir(path.dirname(fileUri.fsPath), { recursive: true });
@@ -570,18 +604,38 @@ export class TrackService {
                             }
 
                             if (wasCreatedInCurrentTrack) {
-                                // console.log(`[TrackService] Deleting '${relativePath}' because it was created in '${currentTrack.name}' and is missing in target.`);
-                                ioPromises.push(new Promise((resolve) => {
-                                    vscode.workspace.fs.delete(fileUri, { useTrash: false }).then(() => resolve(), () => resolve());
+                                captureSnapshot(safeTarget.absPath);
+                                ioPromises.push(new Promise(async (resolve, reject) => {
+                                    try {
+                                        await vscode.workspace.fs.delete(fileUri, { useTrash: false });
+                                        resolve();
+                                    } catch (e) {
+                                        reject(e);
+                                    }
                                 }));
-                            } else {
-                                // console.log(`[TrackService] Preserving '${relativePath}': exists in workspace but wasn't created in '${currentTrack.name}' (it was added/modified).`);
                             }
                         }
                     }
                 }
 
-                await Promise.all(ioPromises);
+                try {
+                    await Promise.all(ioPromises);
+                } catch (ioErr) {
+                    // Roll back any partially written/deleted files so workspace does not stay half-switched
+                    for (const [absPath, snap] of rollbackSnapshots.entries()) {
+                        try {
+                            if (snap.existed && snap.content !== undefined) {
+                                await fs.promises.mkdir(path.dirname(absPath), { recursive: true });
+                                await fs.promises.writeFile(absPath, snap.content);
+                            } else if (!snap.existed && fs.existsSync(absPath)) {
+                                await fs.promises.unlink(absPath);
+                            }
+                        } catch {
+                            // best-effort rollback
+                        }
+                    }
+                    throw ioErr;
+                }
             });
 
             this.recordActivityEnd(currentTrack.id);
@@ -605,7 +659,12 @@ export class TrackService {
 
     private async applyOperations(operations: IOperation[], progress: vscode.Progress<{ message?: string; increment?: number }>): Promise<void> {
         for (const op of operations) {
-            const fullPathUri = vscode.Uri.file(path.join(this.workspaceRoot, op.path));
+            const safeOp = resolveSafeWorkspacePath(this.workspaceRoot, op.path);
+            if (!safeOp) {
+                console.warn(`[Chronex] Blocked unsafe operation path: ${op.path}`);
+                continue;
+            }
+            const fullPathUri = vscode.Uri.file(safeOp.absPath);
             progress.report({ message: `${op.type}: ${path.basename(op.path)}` });
 
             try {
@@ -647,7 +706,12 @@ export class TrackService {
                         break;
                     case 'rename':
                         if (op.content) {
-                            const newFullPathUri = vscode.Uri.file(path.join(this.workspaceRoot, op.content));
+                            const safeRenameTarget = resolveSafeWorkspacePath(this.workspaceRoot, op.content);
+                            if (!safeRenameTarget) {
+                                console.warn(`[Chronex] Blocked unsafe RENAME target path: ${op.content}`);
+                                break;
+                            }
+                            const newFullPathUri = vscode.Uri.file(safeRenameTarget.absPath);
                             try {
                                 await vscode.workspace.fs.stat(fullPathUri);
                                 await vscode.workspace.fs.rename(fullPathUri, newFullPathUri, { overwrite: true });
@@ -1403,7 +1467,12 @@ export class TrackService {
 
                 if (deleteConfirm === "Yes, Delete") {
                     for (const delPath of filesToDelete) {
-                        const fullPath = path.join(this.workspaceRoot, delPath);
+                        const safeDel = resolveSafeWorkspacePath(this.workspaceRoot, delPath);
+                        if (!safeDel) {
+                            console.warn(`[TrackService] Skipping unsafe checkpoint delete path: ${delPath}`);
+                            continue;
+                        }
+                        const fullPath = safeDel.absPath;
                         if (fs.existsSync(fullPath)) {
                             await this.chronicleService.handleFileDelete(vscode.Uri.file(fullPath));
                             await vscode.workspace.fs.delete(vscode.Uri.file(fullPath));
@@ -1413,8 +1482,13 @@ export class TrackService {
             }
 
             for (const [relativePath, content] of contentCache.entries()) {
+                const safeRestore = resolveSafeWorkspacePath(this.workspaceRoot, relativePath);
+                if (!safeRestore) {
+                    console.warn(`[TrackService] Skipping unsafe checkpoint restore path: ${relativePath}`);
+                    continue;
+                }
                 progress.report({ message: `Restoring ${relativePath}...` });
-                const fullPath = path.join(this.workspaceRoot, relativePath);
+                const fullPath = safeRestore.absPath;
                 await fs.promises.mkdir(path.dirname(fullPath), { recursive: true });
                 await vscode.workspace.fs.writeFile(vscode.Uri.file(fullPath), Buffer.from(content, 'utf8'));
 

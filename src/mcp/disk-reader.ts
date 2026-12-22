@@ -9,7 +9,9 @@ const CdiffOptions: CdiffOptions = {
 };
 import * as fs from 'fs';
 import * as path from 'path';
-import { resolveSafeWorkspacePath, writeFileAtomic, readTrackableFile } from '../utils';
+import { resolveSafeWorkspacePath, resolveSafeSubpath, writeFileAtomic, readTrackableFile, isSafeRegexPattern, withChroniclesLock } from '../utils';
+
+const MAX_CHUNK_SIZE_BYTES = 1 * 1024 * 1024; // 1 MB chunk rotation threshold
 
 export interface IDiskWorkspaceInfo {
     workspaceRoot: string;
@@ -38,7 +40,9 @@ export class ChronexDiskReader {
         const search = (t: any) => {
             if (!t || found) return;
             if (t.id === trackId) { found = t; return; }
-            const subs = Array.isArray(t.subtracks) ? t.subtracks : (Array.isArray(t.children) ? t.children : []);
+            const subs = Array.isArray(t.tracks)
+                ? t.tracks
+                : (Array.isArray(t.subtracks) ? t.subtracks : (Array.isArray(t.children) ? t.children : []));
             for (const child of subs) {
                 search(child);
             }
@@ -52,8 +56,9 @@ export class ChronexDiskReader {
         const chunkFile = typeof chunkNum === 'number'
             ? `${String(chunkNum).padStart(4, '0')}.chunk`
             : String(chunkNum);
-        const chunkPath = path.join(chroniclesDir, 'deltas', norm, chunkFile);
-        if (!fs.existsSync(chunkPath)) {
+        const deltasRoot = path.join(chroniclesDir, 'deltas');
+        const chunkPath = resolveSafeSubpath(deltasRoot, norm, chunkFile);
+        if (!chunkPath || !fs.existsSync(chunkPath)) {
             return null;
         }
         try {
@@ -69,9 +74,28 @@ export class ChronexDiskReader {
 
     public static writeChunkOnDisk(chroniclesDir: string, relativePath: string, content: string | string[], isDelta: boolean = false): [number, number, number] {
         const norm = relativePath.replace(/\\/g, '/');
-        const fileDeltaDir = path.join(chroniclesDir, 'deltas', norm);
+        const deltasRoot = path.join(chroniclesDir, 'deltas');
+        const fileDeltaDir = resolveSafeSubpath(deltasRoot, norm);
+        if (!fileDeltaDir) {
+            throw new Error(`Unsafe chunk path escapes .chronicles/deltas: "${relativePath}"`);
+        }
         fs.mkdirSync(fileDeltaDir, { recursive: true });
-        const chunkNumber = 1;
+        let chunkNumber = 1;
+        try {
+            const existingChunks = fs.readdirSync(fileDeltaDir)
+                .map(f => /^(\d+)\.chunk$/.exec(f))
+                .filter((m): m is RegExpExecArray => m !== null)
+                .map(m => parseInt(m[1], 10))
+                .sort((a, b) => a - b);
+            if (existingChunks.length > 0) {
+                const latestNum = existingChunks[existingChunks.length - 1];
+                const latestPath = path.join(fileDeltaDir, `${String(latestNum).padStart(4, '0')}.chunk`);
+                const latestSize = fs.existsSync(latestPath) ? fs.statSync(latestPath).size : 0;
+                chunkNumber = latestSize >= MAX_CHUNK_SIZE_BYTES ? latestNum + 1 : latestNum;
+            }
+        } catch {
+            chunkNumber = 1;
+        }
         const chunkFilePath = path.join(fileDeltaDir, `${String(chunkNumber).padStart(4, '0')}.chunk`);
         const offset = fs.existsSync(chunkFilePath) ? fs.statSync(chunkFilePath).size : 0;
         const contentAsString = Array.isArray(content) ? content.join('\n') : content;
@@ -476,6 +500,9 @@ export class ChronexDiskReader {
                     if (!group || !Array.isArray(group.rules)) { continue; }
 
                     for (const rule of group.rules) {
+                        if (!isSafeRegexPattern(rule.regex)) {
+                            continue;
+                        }
                         try {
                             const regex = new RegExp(rule.regex);
                             const match = line.match(regex);
@@ -790,6 +817,10 @@ export class ChronexDiskReader {
     }
 
     public static trackFilesOnDisk(workspaceRoot: string, chroniclesDir: string, paths: string[]): any {
+        return withChroniclesLock(chroniclesDir, () => this._trackFilesOnDiskUnlocked(workspaceRoot, chroniclesDir, paths));
+    }
+
+    private static _trackFilesOnDiskUnlocked(workspaceRoot: string, chroniclesDir: string, paths: string[]): any {
         const indexPath = path.join(chroniclesDir, '.chronexed');
         if (!fs.existsSync(indexPath)) {
             throw new Error('Chronex database (.chronexed) not found.');
@@ -836,7 +867,7 @@ export class ChronexDiskReader {
                 const contentOnDisk = readRes.buffer.toString('utf8');
                 const prevContent = this.getFileContentBeforeTrackingOnDisk(chroniclesDir, activeTrack.id, rel);
 
-                const ts = baseTimestamp + i * 2;
+                const ts = baseTimestamp;
                 if (prevContent !== null) {
                     if (prevContent !== contentOnDisk) {
                         // File has prior lineage and was modified before tracking
@@ -904,6 +935,19 @@ export class ChronexDiskReader {
         commitId: string | null;
         trackId: string | null;
     } {
+        return withChroniclesLock(chroniclesDir, () => this._commitChangesOnDiskUnlocked(workspaceRoot, chroniclesDir, params));
+    }
+
+    private static _commitChangesOnDiskUnlocked(
+        workspaceRoot: string,
+        chroniclesDir: string,
+        params?: { paths?: string[]; message?: string; source?: 'ai' | 'human' }
+    ): {
+        committed: Array<{ path: string; bytesBefore: number; bytesAfter: number; commitId: string }>;
+        skipped: Array<{ path: string; reason: string }>;
+        commitId: string | null;
+        trackId: string | null;
+    } {
         const indexPath = path.join(chroniclesDir, '.chronexed');
         if (!fs.existsSync(indexPath)) {
             throw new Error('Chronex database (.chronexed) not found.');
@@ -928,7 +972,11 @@ export class ChronexDiskReader {
                 .map((f: any) => String(f.path).replace(/\\/g, '/'));
         }
 
-        const timestamp = Date.now();
+        const maxPrevTs = activeTrack.files.reduce(
+            (max: number, f: any) => Math.max(max, Number(f.lastCommitTimestamp || 0)),
+            0
+        );
+        const timestamp = Math.max(Date.now(), maxPrevTs + 1);
         const changes: any[] = [];
 
         for (const inputPath of targetPaths) {
@@ -1179,5 +1227,121 @@ export class ChronexDiskReader {
         root.quickAccess = root.quickAccess.filter((p: any) => p.trackId !== trackId);
         writeFileAtomic(indexPath, JSON.stringify(root, null, 4), 'utf8');
         return { success: true, trackId, pinnedTracks: root.quickAccess };
+    }
+
+    /**
+     * Verifies integrity of `.chronexed`, all daily log files (`logs/*.json`),
+     * and every referenced chunk offset/length in `deltas/`.
+     */
+    public static verifyStorageOnDisk(chroniclesDir: string): {
+        ok: boolean;
+        tracksChecked: number;
+        logFilesChecked: number;
+        commitsChecked: number;
+        chunkRefsChecked: number;
+        issues: Array<{ severity: 'error' | 'warning'; file: string; message: string }>;
+    } {
+        const issues: Array<{ severity: 'error' | 'warning'; file: string; message: string }> = [];
+        let tracksChecked = 0;
+        let logFilesChecked = 0;
+        let commitsChecked = 0;
+        let chunkRefsChecked = 0;
+
+        // 1. Verify .chronexed index
+        const indexPath = path.join(chroniclesDir, '.chronexed');
+        if (!fs.existsSync(indexPath)) {
+            issues.push({ severity: 'error', file: '.chronexed', message: 'Missing .chronexed index file.' });
+        } else {
+            try {
+                const root = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+                const walk = (t: any) => {
+                    if (!t || typeof t !== 'object') { return; }
+                    if (!t.id || !t.name) {
+                        issues.push({ severity: 'error', file: '.chronexed', message: 'Track entry missing required id or name.' });
+                    }
+                    tracksChecked++;
+                    if (Array.isArray(t.tracks)) {
+                        for (const c of t.tracks) { walk(c); }
+                    }
+                };
+                walk(root);
+            } catch (err: any) {
+                issues.push({ severity: 'error', file: '.chronexed', message: `Invalid JSON: ${err.message}` });
+            }
+        }
+
+        // 2. Verify daily logs and all chunk references
+        const logsDir = path.join(chroniclesDir, 'logs');
+        const deltasRoot = path.join(chroniclesDir, 'deltas');
+        const chunkSizeCache = new Map<string, number | null>();
+
+        if (fs.existsSync(logsDir)) {
+            const logFiles = fs.readdirSync(logsDir).filter(f => f.endsWith('.json')).sort();
+            for (const lf of logFiles) {
+                logFilesChecked++;
+                const fullLog = path.join(logsDir, lf);
+                let commits: any[];
+                try {
+                    const raw = fs.readFileSync(fullLog, 'utf8');
+                    commits = raw.trim() ? JSON.parse(raw) : [];
+                    if (!Array.isArray(commits)) {
+                        issues.push({ severity: 'error', file: `logs/${lf}`, message: 'Log file root is not an array.' });
+                        continue;
+                    }
+                } catch (err: any) {
+                    issues.push({ severity: 'error', file: `logs/${lf}`, message: `Corrupted JSON: ${err.message}` });
+                    continue;
+                }
+
+                for (const commit of commits) {
+                    commitsChecked++;
+                    if (!Array.isArray(commit) || commit.length < 3 || !Array.isArray(commit[2])) {
+                        issues.push({ severity: 'warning', file: `logs/${lf}`, message: 'Malformed commit tuple.' });
+                        continue;
+                    }
+                    for (const change of commit[2]) {
+                        if (!Array.isArray(change) || change[0] !== 'MODIFY' || change.length < 5) {
+                            continue;
+                        }
+                        chunkRefsChecked++;
+                        const relPath = String(change[1] || '').replace(/\\/g, '/');
+                        const chunkNum = change[2];
+                        const offset = Number(change[3]);
+                        const length = Number(change[4]);
+                        const chunkFile = typeof chunkNum === 'number'
+                            ? `${String(chunkNum).padStart(4, '0')}.chunk`
+                            : String(chunkNum);
+                        const chunkPath = resolveSafeSubpath(deltasRoot, relPath, chunkFile);
+                        if (!chunkPath) {
+                            issues.push({ severity: 'error', file: `logs/${lf}`, message: `Unsafe chunk path reference: ${relPath}/${chunkFile}` });
+                            continue;
+                        }
+                        let fileSize = chunkSizeCache.get(chunkPath);
+                        if (fileSize === undefined) {
+                            fileSize = fs.existsSync(chunkPath) ? fs.statSync(chunkPath).size : null;
+                            chunkSizeCache.set(chunkPath, fileSize);
+                        }
+                        if (fileSize === null) {
+                            issues.push({ severity: 'error', file: `deltas/${relPath}/${chunkFile}`, message: 'Referenced chunk file is missing.' });
+                        } else if (offset < 0 || length < 0 || offset + length > fileSize) {
+                            issues.push({
+                                severity: 'error',
+                                file: `deltas/${relPath}/${chunkFile}`,
+                                message: `Chunk range [${offset}..${offset + length}] exceeds file size (${fileSize} bytes).`
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        return {
+            ok: issues.filter(i => i.severity === 'error').length === 0,
+            tracksChecked,
+            logFilesChecked,
+            commitsChecked,
+            chunkRefsChecked,
+            issues
+        };
     }
 }

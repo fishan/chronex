@@ -654,6 +654,8 @@ export class EvolutionMapManager {
         <!DOCTYPE HTML>
         <html>
         <head>
+            <meta charset="UTF-8">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src ${panel.webview.cspSource} data:; font-src ${panel.webview.cspSource} data:;">
             <title>Evolution Map</title>
             <script nonce="${nonce}" src="${panZoomUri}"></script>
             <link nonce="${nonce}" id="highlight-theme-link" rel="stylesheet" href="${activeThemeUri}">

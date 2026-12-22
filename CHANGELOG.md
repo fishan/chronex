@@ -2,6 +2,29 @@
 
 All notable changes to the "Chronex" extension will be documented in this file.
 
+## [0.0.11] - 2026-12-22
+
+### Security
+- **Track Import Hardening (`TransferService` & `TrackService`)**: Added a 200 MB uncompressed size cap (Zip Bomb guard) in `readAndDecompress()` and strict `resolveSafeWorkspacePath()` validation for every file path and rename target in imported `.chronex` deltas, plus workspace boundary checks on all file writes/deletes/renames in `switchTrack`, `revertWorkspaceToCommit`, `applyOperations`, and `restoreCheckpoint`.
+- **Webview Content-Security-Policy (`EvolutionMapManager`)**: Added a strict `Content-Security-Policy` meta tag using `panel.webview.cspSource` and per-render `nonce`.
+- **Delta Chunk Containment (`disk-reader.ts`)**: `readChunkOnDisk` and `writeChunkOnDisk` now enforce `resolveSafeSubpath()` inside `.chronicles/deltas`, preventing path traversal via forged chunk references.
+- **MCP Bridge Hardening (`bridge.ts`)**: Enforced a 16 MB TCP message buffer cap, restricted `mcp-bridge.json` permissions to owner-only (`0o600`), and switched bridge token comparison to `crypto.timingSafeEqual`.
+- **ReDoS Protection (`utils.ts` & `disk-reader.ts`)**: Added `isSafeRegexPattern()` to reject nested quantifiers and overly long regexes in untrusted `.chronicles/chronex.parsers.json` files.
+
+### Added
+- **Storage Integrity Self-Check Command (`Chronex: Verify Chronicle Storage Integrity`)**: New `chronex.verifyStorage` command (`ChronexDiskReader.verifyStorageOnDisk`) validates `.chronexed`, all daily `logs/*.json`, and every referenced chunk offset/length in `deltas/`.
+- **Inter-Process Storage Lock (`withChroniclesLock`)**: Advisory `.chronicles/.lock` file prevents concurrent write clobbering between multiple VS Code windows or headless MCP + VS Code, with same-process re-entrancy and automatic stale-lock recovery (>15 s).
+- **Atomic `switchTrack` Rollback & Dirty Editor Protection**: Unsaved workspace editors are saved before switching tracks, and pre-switch file snapshots are automatically rolled back if a disk I/O error (e.g. Windows `EBUSY`/`EPERM`) interrupts switching.
+- **Automatic Headless Chunk Rotation**: `writeChunkOnDisk` now rotates to `0002.chunk`, `0003.chunk`, etc. once a chunk file reaches 1 MB.
+
+### Performance & Packaging
+- **esbuild Bundling (`esbuild.js`)**: Extension (`out/extension.js`) and MCP server (`out/mcp/server.js`) are now bundled and minified via `esbuild`, removing `node_modules/` (~988 files) from the VSIX package—reducing total VSIX files from **1,539 to 511** and significantly accelerating VS Code startup.
+
+### Fixed
+- **Batch Tracking Timestamp Ordering (`disk-reader.ts`)**: Fixed monotonic timestamps in `trackFilesOnDisk` and `commitChangesOnDisk` so tracking 50+ files in one batch followed by an immediate commit always preserves chronological replay order.
+- **Headless Child Track Lookup (`findTrackById`)**: Fixed `ChronexDiskReader.findTrackById` to traverse `t.tracks` (fixing `chronex_pin_track` on nested child tracks in headless mode).
+- **Expanded Test Coverage**: Verified **43/43 passing tests** across all 9 VS Code Extension Host suites, including 20 dedicated Security & Reliability tests (path traversal, symlink escape, Zip/chunk/ReDoS guards, 100-edit stress test, 50-file batch commit stress test, lock contention, chunk rotation, storage verification, and headless MCP `stdio` E2E).
+
 ## [0.0.10] - 2026-12-22
 
 ### Security

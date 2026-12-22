@@ -182,3 +182,116 @@ export function readTrackableFile(
 
     return { ok: true, buffer };
 }
+
+/**
+ * Ensures that joining `segments` under `baseDir` stays strictly inside `baseDir`
+ * (blocking `..` and absolute path segments). Returns the resolved path or `null`.
+ */
+export function resolveSafeSubpath(baseDir: string, ...segments: string[]): string | null {
+    if (!baseDir) {
+        return null;
+    }
+    const resolvedBase = path.resolve(baseDir);
+    const candidate = path.resolve(resolvedBase, ...segments);
+    const rel = path.relative(resolvedBase, candidate);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+        return null;
+    }
+    return candidate;
+}
+
+/**
+ * Rejects regex patterns that are excessively long or contain common catastrophic
+ * backtracking (ReDoS) constructs such as nested quantifiers `(a+)+`, `(a*)*`, `(\w+)+`.
+ */
+export function isSafeRegexPattern(pattern: string, maxLength: number = 500): boolean {
+    if (typeof pattern !== 'string' || pattern.length === 0 || pattern.length > maxLength) {
+        return false;
+    }
+    // Detect nested quantifiers like (...+)+, (...*)+, (...+)*, (...+){2,}
+    if (/\([^)]*[+*][^)]*\)\s*[+*{]/.test(pattern)) {
+        return false;
+    }
+    // Detect repeated quantifiers like ++, **, *+, +*
+    if (/[+*]\s*[+*]/.test(pattern)) {
+        return false;
+    }
+    return true;
+}
+
+const activeProcessLocks = new Set<string>();
+const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
+
+/**
+ * Acquires an inter-process advisory lock file (`.lock`) inside `chroniclesDir`
+ * before running `fn()`, preventing concurrent writers (e.g. two VS Code windows
+ * or headless MCP + VS Code) from clobbering `.chronexed` or daily logs.
+ * Re-entrant within the same process and automatically breaks stale locks (>15s).
+ */
+export function withChroniclesLock<T>(
+    chroniclesDir: string,
+    fn: () => T,
+    timeoutMs: number = 3000,
+    staleMs: number = 15000
+): T {
+    const resolvedDir = path.resolve(chroniclesDir);
+    if (activeProcessLocks.has(resolvedDir)) {
+        return fn();
+    }
+
+    if (!fs.existsSync(resolvedDir)) {
+        fs.mkdirSync(resolvedDir, { recursive: true });
+    }
+
+    const lockPath = path.join(resolvedDir, '.lock');
+    const deadline = Date.now() + timeoutMs;
+    let acquired = false;
+
+    while (!acquired) {
+        try {
+            const fd = fs.openSync(lockPath, 'wx');
+            try {
+                fs.writeSync(fd, `${process.pid}:${Date.now()}`);
+            } finally {
+                fs.closeSync(fd);
+            }
+            acquired = true;
+        } catch (err: any) {
+            if (err && err.code === 'EEXIST') {
+                try {
+                    const st = fs.statSync(lockPath);
+                    if (Date.now() - st.mtimeMs > staleMs) {
+                        fs.unlinkSync(lockPath);
+                        continue;
+                    }
+                } catch {
+                    // lock disappeared between openSync and statSync — retry
+                    continue;
+                }
+
+                if (Date.now() >= deadline) {
+                    throw new Error(`Timed out waiting for Chronex storage lock (${lockPath}). Another process may be writing.`);
+                }
+                Atomics.wait(sleepBuffer, 0, 0, 25);
+            } else {
+                throw err;
+            }
+        }
+    }
+
+    activeProcessLocks.add(resolvedDir);
+    try {
+        return fn();
+    } finally {
+        activeProcessLocks.delete(resolvedDir);
+        try {
+            if (fs.existsSync(lockPath)) {
+                fs.unlinkSync(lockPath);
+            }
+        } catch {
+            // ignore cleanup error
+        }
+    }
+}
+
+

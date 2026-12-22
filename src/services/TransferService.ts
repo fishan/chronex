@@ -16,6 +16,9 @@ import { TrackService } from './TrackService';
 import { HistoryService } from './HistoryService';
 import { ChronicleService } from './ChronicleService';
 import { IOperation, ITrack } from '../models/chronicle.models';
+import { resolveSafeWorkspacePath } from '../utils';
+
+const MAX_IMPORT_JSON_BYTES = 200 * 1024 * 1024; // 200 MB zip-bomb guard
 
 interface ITrackExportData {
     version: number;
@@ -108,8 +111,19 @@ export class TransferService {
                 progress.report({ message: "Decompressing..." });
                 const data = await this.readAndDecompress(uris[0].fsPath);
 
-                if (!data.version || !data.delta || data.parentId === undefined) {
+                if (!data.version || !Array.isArray(data.delta) || data.parentId === undefined) {
                     throw new Error("Invalid Chronex Track file format.");
+                }
+
+                // Security: validate every path in the imported delta stays strictly inside the workspace
+                const workspaceRoot = this.trackService.getWorkspaceRoot();
+                for (const op of data.delta) {
+                    if (!op || typeof op.path !== 'string' || !resolveSafeWorkspacePath(workspaceRoot, op.path)) {
+                        throw new Error(`Unsafe file path in imported track archive: "${op?.path || ''}". Import aborted.`);
+                    }
+                    if (op.type === 'rename' && op.content && !resolveSafeWorkspacePath(workspaceRoot, op.content)) {
+                        throw new Error(`Unsafe rename target path in imported track archive: "${op.content}". Import aborted.`);
+                    }
                 }
 
                 let parentTrack: ITrack | null = null;
@@ -194,8 +208,22 @@ export class TransferService {
                             }
 
                             const chunks: Buffer[] = [];
-                            readStream.on("data", (chunk) => chunks.push(chunk));
+                            let totalBytes = 0;
+                            let aborted = false;
+                            readStream.on("data", (chunk: Buffer) => {
+                                if (aborted) { return; }
+                                totalBytes += chunk.length;
+                                if (totalBytes > MAX_IMPORT_JSON_BYTES) {
+                                    aborted = true;
+                                    readStream.destroy();
+                                    zipfile.close();
+                                    reject(new Error(`Import archive exceeds maximum allowed uncompressed size (${MAX_IMPORT_JSON_BYTES / (1024 * 1024)} MB).`));
+                                    return;
+                                }
+                                chunks.push(chunk);
+                            });
                             readStream.on("end", () => {
+                                if (aborted) { return; }
                                 try {
                                     const jsonString = Buffer.concat(chunks).toString('utf-8');
                                     resolve(JSON.parse(jsonString));
@@ -203,6 +231,13 @@ export class TransferService {
                                 } catch (e) {
                                     reject(e);
                                     zipfile.close();
+                                }
+                            });
+                            readStream.on("error", (streamErr) => {
+                                if (!aborted) {
+                                    aborted = true;
+                                    zipfile.close();
+                                    reject(streamErr);
                                 }
                             });
                         });

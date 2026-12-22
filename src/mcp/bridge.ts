@@ -15,6 +15,8 @@ import { ICodeEntity, ITrack } from '../models/chronicle.models';
 import { IBridgeConnectionInfo, IBridgeMessage, IBridgeResponse } from './types';
 import { normalizePath } from '../utils';
 
+const MAX_BRIDGE_BUFFER_BYTES = 16 * 1024 * 1024; // 16 MB guard against unbounded socket buffer
+
 export class McpBridgeService {
     private server: net.Server | null = null;
     private bridgeInfoPath: string | null = null;
@@ -42,6 +44,11 @@ export class McpBridgeService {
 
             socket.on('data', async chunk => {
                 buffer += chunk.toString('utf8');
+                if (Buffer.byteLength(buffer, 'utf8') > MAX_BRIDGE_BUFFER_BYTES) {
+                    socket.write(JSON.stringify({ id: null, error: 'Bridge message exceeds maximum allowed size (16 MB).' }) + '\n');
+                    socket.destroy();
+                    return;
+                }
                 let newlineIdx: number;
                 while ((newlineIdx = buffer.indexOf('\n')) !== -1) {
                     const line = buffer.substring(0, newlineIdx).trim();
@@ -76,7 +83,7 @@ export class McpBridgeService {
                 if (!fs.existsSync(this.chroniclesDir)) {
                     fs.mkdirSync(this.chroniclesDir, { recursive: true });
                 }
-                fs.writeFileSync(this.bridgeInfoPath!, JSON.stringify(info, null, 2), 'utf8');
+                fs.writeFileSync(this.bridgeInfoPath!, JSON.stringify(info, null, 2), { encoding: 'utf8', mode: 0o600 });
                 console.log(`[Chronex MCP Bridge] Listening on 127.0.0.1:${addr.port}`);
             } catch (err) {
                 console.error('[Chronex MCP Bridge] Failed to write mcp-bridge.json:', err);
@@ -151,8 +158,20 @@ export class McpBridgeService {
         return result;
     }
 
+    private isTokenValid(candidate: unknown): boolean {
+        if (typeof candidate !== 'string' || !this.token) {
+            return false;
+        }
+        const a = Buffer.from(candidate, 'utf8');
+        const b = Buffer.from(this.token, 'utf8');
+        if (a.length !== b.length) {
+            return false;
+        }
+        return crypto.timingSafeEqual(a, b);
+    }
+
     private async handleMessage(msg: IBridgeMessage): Promise<IBridgeResponse> {
-        if (msg.token !== this.token) {
+        if (!this.isTokenValid(msg.token)) {
             return { id: msg.id, error: 'Unauthorized: Invalid bridge token.' };
         }
 

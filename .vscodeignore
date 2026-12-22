@@ -9,10 +9,11 @@ vsc-extension-quickstart.md
 **/*.map
 **/*.ts
 **/.vscode-test.*
-out/test/**
-out/**/*.map
-out/**/test/**
-out/**/*.test.js
+out/**
+!out/extension.js
+!out/mcp/server.js
+node_modules/**
+esbuild.js
 test-reports/**
 !refs/**
 .chronicles/**
