@@ -10,7 +10,9 @@ const commonOptions = {
     format: 'cjs',
     target: 'node18',
     sourcemap: !isProd,
-    minify: isProd,
+    minifyWhitespace: isProd,
+    minifySyntax: isProd,
+    minifyIdentifiers: false,
     logLevel: 'info'
 };
 

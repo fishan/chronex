@@ -1913,7 +1913,7 @@ export class EvolutionMapManager {
 
                 let globalElementsSortMode = savedSettings.elementsSortMode || 'position';
                 
-                ${renderDiffContext.toString()}
+                const renderDiffContext = ${renderDiffContext.toString()};
 
                 function requestDiff(contentBefore, contentAfter, callback) {
                     const requestId = diffRequestCounter++;

@@ -2,6 +2,11 @@
 
 All notable changes to the "Chronex" extension will be documented in this file.
 
+## [0.0.12] - 2026-12-22
+
+### Fixed
+- **Evolution Map Element Diff Rendering (`esbuild.js` & `EvolutionMapManager.ts`)**: Disabled identifier minification (`minifyIdentifiers: false`) in `esbuild.js` and explicitly bound `const renderDiffContext = ...` inside the Evolution Map webview script, fixing the `"Error loading diff"` regression introduced by `esbuild` renaming `renderDiffContext` in `v0.0.11`.
+
 ## [0.0.11] - 2026-12-22
 
 ### Security

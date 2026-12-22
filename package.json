@@ -4,7 +4,7 @@
     "license": "SEE LICENSE IN LICENSE.md",
     "displayName": "Chronex — Code Time Machine",
     "description": "100% local Code Time Machine for VS Code & AI agents (AI Mode + 34 MCP tools), visual Evolution Map, inline Margin Notes, Workshop & Pro Explorer.",
-    "version": "0.0.11",
+    "version": "0.0.12",
     "icon": "media/chronex_logo_clear.png",
     "homepage": "https://chronexplorer.dev",
     "repository": {
