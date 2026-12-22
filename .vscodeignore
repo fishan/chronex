@@ -45,3 +45,5 @@ scripts/**
 *.pem
 .chronex
 .workshop/**
+glama.json
+skills/**
