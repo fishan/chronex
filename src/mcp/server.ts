@@ -106,7 +106,7 @@ const TOOLS: IMcpTool[] = [
     },
     {
         name: 'chronex_find_entity',
-        description: 'Fast search for code entities (functions, methods, classes, variables, imports) by name or signature across active, mainstream, a specific track, or all tracks without opening entire files. Returns entity metadata, line numbers, and code body.',
+        description: 'PREFERRED over reading whole files: fast token-saving AST search for code entities (functions, methods, classes, variables, imports) by name or signature across active, mainstream, a specific track, or all tracks without opening entire files. Returns entity metadata, line numbers, and code body.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -141,7 +141,7 @@ const TOOLS: IMcpTool[] = [
     },
     {
         name: 'chronex_find_callers',
-        description: 'Find all functions, methods, or classes in which a target symbol or function is called or referenced, returning the enclosing caller functions and call lines without reading whole files.',
+        description: 'PREFERRED over broad grep + reading whole files: find all functions, methods, or classes in which a target symbol or function is called or referenced, returning the enclosing caller functions and call lines to save tokens and keep context clean.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -198,7 +198,7 @@ const TOOLS: IMcpTool[] = [
     },
     {
         name: 'chronex_get_entity_history',
-        description: 'Get the full chronological version history of a specific code element (function, class, etc.) across episodes and tracks, using the same getElementHistory mechanism as "Collect Versions" in the Evolution Map.',
+        description: 'PREFERRED over reading multiple full file commits: get the full chronological version history of a specific code element (function, class, etc.) across episodes and tracks, using the same getElementHistory mechanism as "Collect Versions" in the Evolution Map.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -220,7 +220,7 @@ const TOOLS: IMcpTool[] = [
     },
     {
         name: 'chronex_get_recent_episodes',
-        description: 'Get a structured summary of recent work episodes from the Evolution Map, showing which files and which specific functions/classes/entities were added, modified, deleted, or renamed. Supports pagination and path prefix filtering.',
+        description: 'PREFERRED over reading whole recently edited files: get a structured delta summary of recent work episodes from the Evolution Map, showing which files and which specific functions/classes/entities were added, modified, deleted, or renamed. Supports pagination and path prefix filtering.',
         inputSchema: {
             type: 'object',
             properties: {
