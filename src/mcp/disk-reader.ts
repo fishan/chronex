@@ -195,11 +195,15 @@ export class ChronexDiskReader {
     public static findChroniclesDir(startDir: string): { workspaceRoot: string; chroniclesDir: string } | null {
         let current = path.resolve(startDir);
         while (true) {
-            // 1. Check .vscode/settings.json for configured chronex.storagePath
+            // 1. Check .vscode/settings.json for configured chronex.storagePath (strip JSONC comments)
             const vscodeSettings = path.join(current, '.vscode', 'settings.json');
             if (fs.existsSync(vscodeSettings)) {
                 try {
-                    const parsed = JSON.parse(fs.readFileSync(vscodeSettings, 'utf8'));
+                    const rawSettings = fs.readFileSync(vscodeSettings, 'utf8')
+                        .replace(/^\s*\/\/.*$/gm, '')
+                        .replace(/\/\*[\s\S]*?\*\//g, '')
+                        .replace(/,\s*([}\]])/g, '$1');
+                    const parsed = JSON.parse(rawSettings);
                     if (parsed && typeof parsed['chronex.storagePath'] === 'string') {
                         const configured = path.resolve(current, parsed['chronex.storagePath']);
                         if (fs.existsSync(path.join(configured, '.chronexed'))) {
