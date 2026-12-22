@@ -9,6 +9,7 @@ const CdiffOptions: CdiffOptions = {
 };
 import * as fs from 'fs';
 import * as path from 'path';
+import { resolveSafeWorkspacePath, writeFileAtomic, readTrackableFile } from '../utils';
 
 export interface IDiskWorkspaceInfo {
     workspaceRoot: string;
@@ -621,16 +622,21 @@ export class ChronexDiskReader {
                 const createdAt = node.createdAt || (!isNaN(parsedTs) && parsedTs > 1000000000000 ? parsedTs : null);
                 const files = (node.content || [])
                     .filter((c: any) => c.type === 'link')
-                    .map((l: any) => ({
-                        id: l.id,
-                        path: String(l.path).replace(/\\/g, '/'),
-                        existsOnDisk: fs.existsSync(path.resolve(workspaceRoot, l.path))
-                    }));
+                    .map((l: any) => {
+                        const safe = resolveSafeWorkspacePath(workspaceRoot, l.path);
+                        return {
+                            id: l.id,
+                            path: String(l.path).replace(/\\/g, '/'),
+                            existsOnDisk: safe ? fs.existsSync(safe.absPath) : false
+                        };
+                    });
                 const notes = (node.content || [])
                     .filter((c: any) => c.type === 'note')
                     .map((n: any) => {
-                        const abs = path.resolve(workspaceRoot, n.filePath);
-                        const cl = fs.existsSync(abs) ? parseChecklist(fs.readFileSync(abs, 'utf8')) : { total: 0, checked: 0, unchecked: 0 };
+                        const safe = resolveSafeWorkspacePath(workspaceRoot, n.filePath);
+                        const cl = safe && fs.existsSync(safe.absPath)
+                            ? parseChecklist(fs.readFileSync(safe.absPath, 'utf8'))
+                            : { total: 0, checked: 0, unchecked: 0 };
                         return {
                             id: n.id,
                             title: n.title,
@@ -685,8 +691,11 @@ export class ChronexDiskReader {
         if (!found) {
             throw new Error(`Note "${params.noteId || params.title || ''}" not found.`);
         }
-        const abs = path.resolve(workspaceRoot, found.note.filePath);
-        const content = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
+        const safe = resolveSafeWorkspacePath(workspaceRoot, found.note.filePath);
+        if (!safe) {
+            throw new Error(`Note path "${found.note.filePath}" escapes workspace root.`);
+        }
+        const content = fs.existsSync(safe.absPath) ? fs.readFileSync(safe.absPath, 'utf8') : '';
         return {
             noteId: found.note.id,
             title: found.note.title,
@@ -796,12 +805,6 @@ export class ChronexDiskReader {
         const tracked: string[] = [];
         const skipped: Array<{ path: string; reason: string }> = [];
 
-        const binaryExtensions = new Set([
-            '.png', '.jpg', '.jpeg', '.gif', '.ico', '.bin', '.exe', '.dll', '.so', '.dylib',
-            '.zip', '.tar', '.gz', '.7z', '.rar', '.pdf', '.woff', '.woff2', '.ttf', '.eot',
-            '.mp3', '.mp4', '.avi', '.mov', '.dat', '.dict', '.pyc', '.class', '.wasm', '.pak'
-        ]);
-
         const deltasDir = path.join(chroniclesDir, 'deltas');
         const logsDir = path.join(chroniclesDir, 'logs');
         fs.mkdirSync(deltasDir, { recursive: true });
@@ -816,51 +819,21 @@ export class ChronexDiskReader {
                 continue;
             }
 
-            const absPath = path.isAbsolute(inputPath)
-                ? path.resolve(inputPath)
-                : path.resolve(workspaceRoot, inputPath);
-
-            const rel = path.relative(workspaceRoot, absPath).replace(/\\/g, '/');
-            if (rel.startsWith('..') || path.isAbsolute(rel)) {
-                skipped.push({ path: inputPath, reason: 'Path is outside workspace root.' });
+            const safe = resolveSafeWorkspacePath(workspaceRoot, inputPath);
+            if (!safe) {
+                skipped.push({ path: inputPath, reason: 'Path is outside workspace root or escapes via symlink.' });
                 continue;
             }
+            const { absPath, relPath: rel } = safe;
 
-            if (!fs.existsSync(absPath)) {
-                skipped.push({ path: rel, reason: 'File does not exist on disk.' });
-                continue;
-            }
-
-            const stat = fs.statSync(absPath);
-            if (stat.isDirectory()) {
-                skipped.push({ path: rel, reason: 'Path is a directory, not a file.' });
-                continue;
-            }
-
-            if (stat.size > 5 * 1024 * 1024) {
-                skipped.push({ path: rel, reason: 'File exceeds 5MB size limit.' });
-                continue;
-            }
-
-            const ext = path.extname(absPath).toLowerCase();
-            if (binaryExtensions.has(ext)) {
-                skipped.push({ path: rel, reason: `Binary extension (${ext}) is excluded.` });
+            const readRes = readTrackableFile(absPath);
+            if (!readRes.ok) {
+                skipped.push({ path: rel, reason: readRes.reason });
                 continue;
             }
 
             try {
-                const buffer = fs.readFileSync(absPath);
-                const checkLen = Math.min(buffer.length, 8000);
-                let isBinary = false;
-                for (let b = 0; b < checkLen; b++) {
-                    if (buffer[b] === 0) { isBinary = true; break; }
-                }
-                if (isBinary) {
-                    skipped.push({ path: rel, reason: 'File contains binary data.' });
-                    continue;
-                }
-
-                const contentOnDisk = buffer.toString('utf8');
+                const contentOnDisk = readRes.buffer.toString('utf8');
                 const prevContent = this.getFileContentBeforeTrackingOnDisk(chroniclesDir, activeTrack.id, rel);
 
                 const ts = baseTimestamp + i * 2;
@@ -914,8 +887,8 @@ export class ChronexDiskReader {
                 try { dailyLog = JSON.parse(fs.readFileSync(logPath, 'utf8')); } catch {}
             }
             dailyLog.push(...pendingCommits);
-            fs.writeFileSync(logPath, JSON.stringify(dailyLog, null, 2), 'utf8');
-            fs.writeFileSync(indexPath, JSON.stringify(rootTrack, null, 4), 'utf8');
+            writeFileAtomic(logPath, JSON.stringify(dailyLog, null, 2), 'utf8');
+            writeFileAtomic(indexPath, JSON.stringify(rootTrack, null, 4), 'utf8');
         }
 
         return { tracked, skipped };
@@ -959,11 +932,12 @@ export class ChronexDiskReader {
         const changes: any[] = [];
 
         for (const inputPath of targetPaths) {
-            const absPath = path.isAbsolute(inputPath)
-                ? path.resolve(inputPath)
-                : path.resolve(workspaceRoot, inputPath);
-
-            const rel = path.relative(workspaceRoot, absPath).replace(/\\/g, '/');
+            const safe = resolveSafeWorkspacePath(workspaceRoot, inputPath);
+            if (!safe) {
+                skipped.push({ path: inputPath, reason: 'Path is outside workspace root or escapes via symlink.' });
+                continue;
+            }
+            const { absPath, relPath: rel } = safe;
 
             const trackedEntry = activeTrack.files.find((f: any) => f.path === rel);
             if (!trackedEntry || trackedEntry.status === 'deleted') {
@@ -988,8 +962,12 @@ export class ChronexDiskReader {
             }
 
             try {
-                const buffer = fs.readFileSync(absPath);
-                const contentOnDisk = buffer.toString('utf8');
+                const readRes = readTrackableFile(absPath);
+                if (!readRes.ok) {
+                    skipped.push({ path: rel, reason: readRes.reason });
+                    continue;
+                }
+                const contentOnDisk = readRes.buffer.toString('utf8');
                 const lastContent = this.reconstructFileOnDisk(chroniclesDir, activeTrack.id, rel);
 
                 if (lastContent !== null && lastContent === contentOnDisk) {
@@ -1040,8 +1018,8 @@ export class ChronexDiskReader {
                 try { dailyLog = JSON.parse(fs.readFileSync(logPath, 'utf8')); } catch {}
             }
             dailyLog.push(commit);
-            fs.writeFileSync(logPath, JSON.stringify(dailyLog, null, 2), 'utf8');
-            fs.writeFileSync(indexPath, JSON.stringify(rootTrack, null, 4), 'utf8');
+            writeFileAtomic(logPath, JSON.stringify(dailyLog, null, 2), 'utf8');
+            writeFileAtomic(indexPath, JSON.stringify(rootTrack, null, 4), 'utf8');
             commitId = `${timestamp}`;
         }
 
@@ -1054,14 +1032,11 @@ export class ChronexDiskReader {
     }
 
     public static createFileOnDisk(workspaceRoot: string, chroniclesDir: string, relPath: string, content: string): any {
-        const absPath = path.isAbsolute(relPath)
-            ? path.resolve(relPath)
-            : path.resolve(workspaceRoot, relPath);
-
-        const rel = path.relative(workspaceRoot, absPath).replace(/\\/g, '/');
-        if (rel.startsWith('..') || path.isAbsolute(rel)) {
-            throw new Error('Path is outside workspace root.');
+        const safe = resolveSafeWorkspacePath(workspaceRoot, relPath);
+        if (!safe) {
+            throw new Error('Path is outside workspace root or escapes via symlink.');
         }
+        const { absPath, relPath: rel } = safe;
 
         fs.mkdirSync(path.dirname(absPath), { recursive: true });
         fs.writeFileSync(absPath, content, 'utf8');
@@ -1107,7 +1082,7 @@ export class ChronexDiskReader {
         }
 
         if (untracked.length > 0) {
-            fs.writeFileSync(indexPath, JSON.stringify(rootTrack, null, 4), 'utf8');
+            writeFileAtomic(indexPath, JSON.stringify(rootTrack, null, 4), 'utf8');
         }
 
         return { untracked, notFound };
@@ -1144,7 +1119,7 @@ export class ChronexDiskReader {
             }
             target.isMainstream = true;
 
-            fs.writeFileSync(indexPath, JSON.stringify(rootTrack, null, 4), 'utf8');
+            writeFileAtomic(indexPath, JSON.stringify(rootTrack, null, 4), 'utf8');
 
             const mainstreamPath: Array<{ id: string; name: string }> = [];
             let curr: any = target;
@@ -1192,7 +1167,7 @@ export class ChronexDiskReader {
                 createdAt: Date.now()
             });
         }
-        fs.writeFileSync(indexPath, JSON.stringify(root, null, 4), 'utf8');
+        writeFileAtomic(indexPath, JSON.stringify(root, null, 4), 'utf8');
         return { success: true, trackId, aliasName, pinnedTracks: root.quickAccess };
     }
 
@@ -1202,7 +1177,7 @@ export class ChronexDiskReader {
         const root = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
         if (!Array.isArray(root.quickAccess)) root.quickAccess = [];
         root.quickAccess = root.quickAccess.filter((p: any) => p.trackId !== trackId);
-        fs.writeFileSync(indexPath, JSON.stringify(root, null, 4), 'utf8');
+        writeFileAtomic(indexPath, JSON.stringify(root, null, 4), 'utf8');
         return { success: true, trackId, pinnedTracks: root.quickAccess };
     }
 }

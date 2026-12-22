@@ -16,6 +16,7 @@ import { DndService } from '../services/DndService';
 import { IconService } from '../services/IconService';
 import { NotesEditorViewProvider } from './NotesEditorViewProvider';
 import { TrackService } from '../services/TrackService';
+import { resolveSafeWorkspacePath } from '../utils';
 
 interface WorkshopLink {
     type: 'link';
@@ -2000,21 +2001,21 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             const files = (node.content || [])
                 .filter((c): c is WorkshopLink => c.type === 'link')
                 .map(l => {
-                    const absPath = this.getAbsolutePath(l.path);
+                    const safe = this.rootPath ? resolveSafeWorkspacePath(this.rootPath, l.path) : null;
                     return {
                         id: l.id,
                         path: this.normalizePath(l.path),
-                        existsOnDisk: fs.existsSync(absPath)
+                        existsOnDisk: safe ? fs.existsSync(safe.absPath) : false
                     };
                 });
             const notes = (node.content || [])
                 .filter((c): c is WorkshopNote => c.type === 'note')
                 .map(n => {
-                    const absPath = this.getAbsolutePath(n.filePath);
+                    const safe = this.rootPath ? resolveSafeWorkspacePath(this.rootPath, n.filePath) : null;
                     let checklist = { total: 0, checked: 0, unchecked: 0 };
-                    if (fs.existsSync(absPath)) {
+                    if (safe && fs.existsSync(safe.absPath)) {
                         try {
-                            const parsed = this.parseChecklistStats(fs.readFileSync(absPath, 'utf8'));
+                            const parsed = this.parseChecklistStats(fs.readFileSync(safe.absPath, 'utf8'));
                             checklist = { total: parsed.total, checked: parsed.checked, unchecked: parsed.unchecked };
                         } catch {
                             // ignore
@@ -2280,7 +2281,11 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             this.saveConfig(this.rootConfigPath, config);
         }
 
-        const absNotePath = this.getAbsolutePath(found.note.filePath);
+        const safeNote = this.rootPath ? resolveSafeWorkspacePath(this.rootPath, found.note.filePath) : null;
+        if (!safeNote) {
+            throw new Error(`Note path "${found.note.filePath}" escapes workspace root.`);
+        }
+        const absNotePath = safeNote.absPath;
         fs.mkdirSync(path.dirname(absNotePath), { recursive: true });
         const existingContent = fs.existsSync(absNotePath) ? fs.readFileSync(absNotePath, 'utf8') : '';
         const mode = params.mode || 'replace';
@@ -2374,7 +2379,11 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
         workbench.content = workbench.content.filter(c => c.id !== note.id);
         this.saveConfig(this.rootConfigPath, config);
 
-        const absPath = this.getAbsolutePath(note.filePath);
+        const safeDel = this.rootPath ? resolveSafeWorkspacePath(this.rootPath, note.filePath) : null;
+        if (!safeDel) {
+            throw new Error(`Note path "${note.filePath}" escapes workspace root.`);
+        }
+        const absPath = safeDel.absPath;
         let fileDeleted = false;
         if (fs.existsSync(absPath)) {
             try {
@@ -2413,7 +2422,11 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             throw new Error(`Note "${params.noteId || params.title || ''}" not found in Workshop.`);
         }
 
-        const absPath = this.getAbsolutePath(found.note.filePath);
+        const safe = this.rootPath ? resolveSafeWorkspacePath(this.rootPath, found.note.filePath) : null;
+        if (!safe) {
+            throw new Error(`Note path "${found.note.filePath}" escapes workspace root.`);
+        }
+        const absPath = safe.absPath;
         const content = fs.existsSync(absPath) ? fs.readFileSync(absPath, 'utf8') : '';
         const checklist = this.parseChecklistStats(content);
 

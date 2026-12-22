@@ -11,7 +11,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
-import { normalizePath } from '../utils';
+import { normalizePath, writeFileAtomic } from '../utils';
 import { CdiffService } from '@fishan/cdiff';
 import { ChronicleService } from './ChronicleService';
 import { HistoryService } from './HistoryService';
@@ -161,7 +161,7 @@ export class TrackService {
                 // console.log(`[CHRONEX DEBUG | saveIndex] ==> About to save index. Current tracks in memory: ${allTrackNames.join('; ')}`);
                 const data = JSON.stringify(this.rootTrack, null, 4);
                 // console.log(`[DEBUG saveIndex] STEP B: JSON stringified. Data length: ${data.length} characters.`);
-                fs.writeFileSync(this.indexPath, data, { encoding: 'utf-8' });
+                writeFileAtomic(this.indexPath, data, 'utf8');
                 // console.log(`[DEBUG saveIndex] STEP C: File written to ${this.indexPath} successfully.`);
                 this._onDidTracksChange.fire();
                 // console.log(`[DEBUG saveIndex] STEP D: onDidTracksChange event fired.`);
@@ -1579,7 +1579,7 @@ export class TrackService {
 
         if (this.rootTrack) {
             const data = JSON.stringify(this.rootTrack, null, 4);
-            fs.writeFileSync(this.indexPath, data, { encoding: 'utf-8' });
+            writeFileAtomic(this.indexPath, data, 'utf8');
         }
     }
 

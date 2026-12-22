@@ -18,7 +18,7 @@ import { TrackService } from './TrackService';
 import { HistoryService } from './HistoryService';
 import { ParserService } from './ParserService';
 import { IndexingService } from './IndexingService';
-import { normalizePath, matchesExclude } from '../utils';
+import { normalizePath, matchesExclude, resolveSafeWorkspacePath } from '../utils';
 
 type FileForCompare =
     | { type: 'explorer'; uri: vscode.Uri }
@@ -1721,17 +1721,13 @@ export class ChronicleService {
         ]);
 
         for (const inputPath of paths) {
-            const absPath = path.isAbsolute(inputPath)
-                ? path.resolve(inputPath)
-                : path.resolve(this.workspaceRoot, inputPath);
-
-            const relFromRoot = path.relative(this.workspaceRoot, absPath);
-            if (relFromRoot.startsWith('..') || path.isAbsolute(relFromRoot)) {
-                skipped.push({ path: inputPath, reason: 'Path is outside of workspace root.' });
+            const safe = resolveSafeWorkspacePath(this.workspaceRoot, inputPath);
+            if (!safe) {
+                skipped.push({ path: inputPath, reason: 'Path is outside of workspace root or escapes via symlink.' });
                 continue;
             }
 
-            const relativePath = normalizePath(relFromRoot);
+            const { absPath, relPath: relativePath } = safe;
 
             if (!fs.existsSync(absPath)) {
                 skipped.push({ path: relativePath, reason: 'File does not exist on disk.' });
@@ -1859,9 +1855,12 @@ export class ChronicleService {
         if (params.paths && params.paths.length > 0) {
             targetPaths = [];
             for (const p of params.paths) {
-                const abs = path.isAbsolute(p) ? path.resolve(p) : path.resolve(this.workspaceRoot, p);
-                const rel = normalizePath(path.relative(this.workspaceRoot, abs));
-                targetPaths.push(rel);
+                const safe = resolveSafeWorkspacePath(this.workspaceRoot, p);
+                if (!safe) {
+                    skipped.push({ path: p, reason: 'Path is outside of workspace root or escapes via symlink.' });
+                    continue;
+                }
+                targetPaths.push(safe.relPath);
             }
         } else {
             targetPaths = (activeTrack.files || []).filter(f => f.status !== 'deleted').map(f => f.path);
@@ -2307,16 +2306,12 @@ export class ChronicleService {
     }
 
     public async createFile(relPath: string, content: string): Promise<{ success: boolean; path: string; bytesWritten: number; trackingResult: any }> {
-        const absPath = path.isAbsolute(relPath)
-            ? path.resolve(relPath)
-            : path.resolve(this.workspaceRoot, relPath);
-
-        const relFromRoot = path.relative(this.workspaceRoot, absPath);
-        if (relFromRoot.startsWith('..') || path.isAbsolute(relFromRoot)) {
-            throw new Error('Path is outside of workspace root.');
+        const safe = resolveSafeWorkspacePath(this.workspaceRoot, relPath);
+        if (!safe) {
+            throw new Error('Path is outside of workspace root or escapes via symlink.');
         }
 
-        const relativePath = normalizePath(relFromRoot);
+        const { absPath, relPath: relativePath } = safe;
         fs.mkdirSync(path.dirname(absPath), { recursive: true });
         fs.writeFileSync(absPath, content, 'utf8');
 

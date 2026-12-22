@@ -2,6 +2,16 @@
 
 All notable changes to the "Chronex" extension will be documented in this file.
 
+## [0.0.9] - 2026-12-22
+
+### Security
+- **Workspace Boundary & Symlink Escape Guard (`resolveSafeWorkspacePath`)**: Added strict lexical + `fs.realpathSync()` workspace containment validation across headless MCP (`disk-reader.ts`), live VS Code bridge (`ChronicleService`), and Workshop (`WorkshopProvider`), blocking path traversal (`../`) and symlink/junction escapes when reading/writing/deleting notes or tracking/creating/committing files.
+
+### Improved
+- **Crash-Safe Atomic Storage Writes (`writeFileAtomic`)**: All writes to `.chronexed` track index and daily commit logs (`logs/YYYY-MM-DD.json`) in `disk-reader.ts` and `TrackService.ts` now write to a unique `.tmp` file and atomically replace via `fs.renameSync()`, preventing corrupted JSON on unexpected shutdowns.
+- **Consistent 5 MB & Binary Guard in Headless Commits**: `commitChangesOnDisk` now enforces the same 5 MB file size limit, binary extension filter, and null-byte detection as `trackFilesOnDisk`.
+- **Security & Reliability Test Suite**: Added `src/test/suite/security_and_reliability.test.ts` covering path traversal blocking, symlink/junction escape blocking, 5 MB/binary commit guards, atomic write cleanliness, and a 100-sequential-edits SHA-256 reconstruction stress test.
+
 ## [0.0.8] - 2026-12-22
 
 ### Improved
