@@ -1294,4 +1294,132 @@ window.CHRONEX_CURRENCY = {
       Object.assign(window.CHRONEX_I18N[lang], agentPrompts[lang]);
     }
   }
+
+  const benchStrings = {
+    en: {
+      benchTitle: "Healthy Context & Token Savings (Real Benchmark)",
+      benchBadge: "Sharded AST Index + cdiff Deltas",
+      benchDesc: "Instead of bloating the LLM context window by repeatedly reading entire multi-thousand-line files, agents (or a fast cheap sub-model) query Chronex's local sharded AST index and compact cdiff deltas for only the exact function body, its callers, or its historical versions.",
+      benchM1Label: "Find 1 function in 169 KB file",
+      benchM1Sub: "115× smaller · chronex_find_entity",
+      benchM2Label: "Collect 5 historical versions",
+      benchM2Sub: "550× smaller · chronex_get_entity_history",
+      benchM3Label: "Typical small files (100–300 LOC)",
+      benchM3Val: "cleaner context",
+      benchM3Sub: "Less Context Rot · longer agent sessions"
+    },
+    ru: {
+      benchTitle: "Здоровый контекст и экономия токенов (реальный бенчмарк)",
+      benchBadge: "Шардированный AST-индекс + cdiff",
+      benchDesc: "Вместо того чтобы забивать контекстное окно LLM постоянным перечитыванием файлов на тысячи строк, агент (или быстрая дешёвая младшая модель) запрашивает из локального AST-индекса и дельт cdiff только тело нужной функции, её вызовы или исторические версии.",
+      benchM1Label: "Поиск 1 функции в файле 169 КБ",
+      benchM1Sub: "в 115× меньше · chronex_find_entity",
+      benchM2Label: "Сбор 5 исторических версий функции",
+      benchM2Sub: "в 550× меньше · chronex_get_entity_history",
+      benchM3Label: "Обычные файлы (100–300 строк)",
+      benchM3Val: "чище контекст",
+      benchM3Sub: "Без деградации контекста · дольше сессии"
+    },
+    zh: {
+      benchTitle: "健康上下文与 Token 节省（真实基准测试）",
+      benchBadge: "分片 AST 索引 + cdiff 增量",
+      benchDesc: "无需反复读取数千行完整文件来撑爆 LLM 上下文窗口，AI 代理（或轻量廉价子模型）可直接查询本地分片 AST 索引和紧凑 cdiff 增量，仅提取目标函数体、调用者或其历史版本。",
+      benchM1Label: "在 169 KB 文件中定位 1 个函数",
+      benchM1Sub: "缩小 115× · chronex_find_entity",
+      benchM2Label: "收集 5 个函数历史版本",
+      benchM2Sub: "缩小 550× · chronex_get_entity_history",
+      benchM3Label: "常见小文件（100–300 行）",
+      benchM3Val: "更干净的上下文",
+      benchM3Sub: "减少上下文退化 · 更长的代理会话"
+    },
+    ja: {
+      benchTitle: "健全なコンテキストとトークン削減（実測ベンチマーク）",
+      benchBadge: "シャーディング AST インデックス + cdiff",
+      benchDesc: "数千行のファイルを何度も丸ごと読み込んで LLM のコンテキストを圧迫する代わりに、エージェント（または安価な軽量モデル）がローカルの AST インデックスと cdiff デルタから必要な関数本体・呼び出し元・履歴バージョンのみを抽出します。",
+      benchM1Label: "169 KB ファイルから 1 関数を検索",
+      benchM1Sub: "115分の1 · chronex_find_entity",
+      benchM2Label: "関数の過去 5 バージョンを収集",
+      benchM2Sub: "550分の1 · chronex_get_entity_history",
+      benchM3Label: "一般的な小規模ファイル (100–300行)",
+      benchM3Val: "クリーンな文脈",
+      benchM3Sub: "コンテキスト劣化を防止・長時間セッション"
+    },
+    hi: {
+      benchTitle: "स्वस्थ कॉन्टेक्स्ट और टोकन बचत (वास्तविक बेंचमार्क)",
+      benchBadge: "शार्डेड AST इंडेक्स + cdiff डेल्टा",
+      benchDesc: "हज़ारों लाइनों की पूरी फ़ाइलें बार-बार पढ़कर LLM कॉन्टेक्स्ट विंडो भरने के बजाय, एजेंट (या सस्ता तेज़ सब-मॉडल) लोकल AST इंडेक्स और cdiff डेल्टा से केवल ज़रूरी फ़ंक्शन, कॉलर्स या पुराने संस्करण निकालते हैं।",
+      benchM1Label: "169 KB फ़ाइल में 1 फ़ंक्शन खोजें",
+      benchM1Sub: "115× कम · chronex_find_entity",
+      benchM2Label: "5 ऐतिहासिक संस्करण एकत्र करें",
+      benchM2Sub: "550× कम · chronex_get_entity_history",
+      benchM3Label: "सामान्य छोटी फ़ाइलें (100–300 लाइन)",
+      benchM3Val: "साफ़ कॉन्टेक्स्ट",
+      benchM3Sub: "कम Context Rot · लंबे एजेंट सेशन"
+    },
+    fr: {
+      benchTitle: "Contexte sain & économie de tokens (benchmark réel)",
+      benchBadge: "Index AST shardé + deltas cdiff",
+      benchDesc: "Au lieu de saturer la fenêtre de contexte du LLM en relisant des fichiers entiers de milliers de lignes, les agents (ou un sous-modèle rapide et économique) interrogent l’index AST local et les deltas cdiff pour extraire uniquement la fonction, ses appelants ou ses versions historiques.",
+      benchM1Label: "Trouver 1 fonction dans un fichier de 169 Ko",
+      benchM1Sub: "115× plus petit · chronex_find_entity",
+      benchM2Label: "Collecter 5 versions historiques",
+      benchM2Sub: "550× plus petit · chronex_get_entity_history",
+      benchM3Label: "Petits fichiers courants (100–300 lignes)",
+      benchM3Val: "contexte plus propre",
+      benchM3Sub: "Moins de Context Rot · sessions plus longues"
+    },
+    de: {
+      benchTitle: "Sauberer Kontext & Token-Ersparnis (echter Benchmark)",
+      benchBadge: "Sharded AST-Index + cdiff-Deltas",
+      benchDesc: "Statt das LLM-Kontextfenster durch ständiges Lesen ganzer Dateien mit tausenden Zeilen zu überladen, fragen Agenten (oder ein günstiges Sub-Modell) den lokalen AST-Index und cdiff-Deltas gezielt nach der Funktion, ihren Aufrufern oder historischen Versionen ab.",
+      benchM1Label: "1 Funktion in 169-KB-Datei finden",
+      benchM1Sub: "115× kleiner · chronex_find_entity",
+      benchM2Label: "5 historische Versionen sammeln",
+      benchM2Sub: "550× kleiner · chronex_get_entity_history",
+      benchM3Label: "Kleine Dateien (100–300 Zeilen)",
+      benchM3Val: "sauberer Kontext",
+      benchM3Sub: "Weniger Context Rot · längere Agent-Sessions"
+    },
+    es: {
+      benchTitle: "Contexto limpio y ahorro de tokens (benchmark real)",
+      benchBadge: "Índice AST particionado + deltas cdiff",
+      benchDesc: "En lugar de saturar la ventana de contexto del LLM leyendo archivos completos de miles de líneas una y otra vez, los agentes (o un submodelo rápido y barato) consultan el índice AST local y los deltas cdiff para obtener solo la función exacta, sus llamadas o sus versiones históricas.",
+      benchM1Label: "Buscar 1 función en archivo de 169 KB",
+      benchM1Sub: "115× menor · chronex_find_entity",
+      benchM2Label: "Recopilar 5 versiones históricas",
+      benchM2Sub: "550× menor · chronex_get_entity_history",
+      benchM3Label: "Archivos pequeños (100–300 líneas)",
+      benchM3Val: "contexto limpio",
+      benchM3Sub: "Menos Context Rot · sesiones más largas"
+    },
+    pt: {
+      benchTitle: "Contexto saudável e economia de tokens (benchmark real)",
+      benchBadge: "Índice AST em shards + deltas cdiff",
+      benchDesc: "Em vez de lotar a janela de contexto do LLM relendo arquivos inteiros de milhares de linhas, agentes (ou um submodelo rápido e barato) consultam o índice AST local e deltas cdiff para buscar apenas a função exata, quem a chama ou suas versões históricas.",
+      benchM1Label: "Encontrar 1 função em arquivo de 169 KB",
+      benchM1Sub: "115× menor · chronex_find_entity",
+      benchM2Label: "Coletar 5 versões históricas",
+      benchM2Sub: "550× menor · chronex_get_entity_history",
+      benchM3Label: "Arquivos pequenos (100–300 linhas)",
+      benchM3Val: "contexto limpo",
+      benchM3Sub: "Menos Context Rot · sessões mais longas"
+    },
+    it: {
+      benchTitle: "Contesto pulito e risparmio di token (benchmark reale)",
+      benchBadge: "Indice AST sharded + delta cdiff",
+      benchDesc: "Invece di saturare la finestra di contesto del LLM rileggendo interi file da migliaia di righe, gli agenti (o un sub-modello veloce ed economico) interrogano l'indice AST locale e i delta cdiff per estrarre solo la funzione esatta, i chiamanti o le versioni storiche.",
+      benchM1Label: "Trova 1 funzione in un file da 169 KB",
+      benchM1Sub: "115× più piccolo · chronex_find_entity",
+      benchM2Label: "Raccogli 5 versioni storiche",
+      benchM2Sub: "550× più piccolo · chronex_get_entity_history",
+      benchM3Label: "File piccoli tipici (100–300 righe)",
+      benchM3Val: "contesto più pulito",
+      benchM3Sub: "Meno Context Rot · sessioni più lunghe"
+    }
+  };
+  for (const lang of Object.keys(benchStrings)) {
+    if (window.CHRONEX_I18N[lang]) {
+      Object.assign(window.CHRONEX_I18N[lang], benchStrings[lang]);
+    }
+  }
 })();

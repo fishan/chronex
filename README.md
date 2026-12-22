@@ -191,6 +191,26 @@ As autonomous AI coding assistants (such as **Claude Code**, **Gemini Antigravit
 
 ---
 
+### 📊 Healthy Context & Token Savings (Real-World Benchmark)
+
+Beyond continuous local history and instant rollback, Chronex solves a hidden bottleneck of AI coding: **Context Rot** — bloating the LLM's context window by repeatedly reading and re-reading entire multi-thousand-line files just to inspect one function, trace its callers, or check how it evolved.
+
+**How Chronex achieves this:**
+1. **Sharded Local AST Index (`.chronicles/indices/shards/`):** Every tracked edit updates a lightweight local index of functions, methods, classes, and imports across tracks.
+2. **Targeted Extraction (`chronex_find_entity`, `chronex_find_callers`, `chronex_get_entity_history`):** Instead of dumping entire files into the prompt, an agent (or a cheap/fast sub-model) fetches only the exact function body, its call sites, or its historical versions reconstructed from compact `@fishan/cdiff` deltas.
+
+**Measured on a real tracked repository** (`330` files, `27` tracks, `96` checkpoints, `49,684` indexed entities — inspecting function `fee_manifest` inside a `169 KB` source file, estimated at `chars / 4`):
+
+| Agent Task | Standard File Reading | Chronex MCP | Context Saved |
+|---|---:|---:|---:|
+| Find & read target function body (`chronex_find_entity`) | ~43,251 tokens | **~376 tokens** | **99.1% (115× smaller)** |
+| Find callers across project (`chronex_find_callers`) | ~43,251 tokens | **~24 tokens** | **99.9%** |
+| Collect 5 historical versions of one function (`chronex_get_entity_history`) | ~216,254 tokens *(overflows 200k window)* | **~393 tokens** | **99.8% (550× smaller)** |
+
+> *Fairness note:* On small files (100–300 lines), typical savings are **5×–15×**. The larger the file or the deeper the historical comparison across commits/tracks, the more dramatic the reduction — keeping the context window clean, fast, and focused for the main reasoning model.
+
+---
+
 ### 🤖 AI Mode: Automatic History for Agent Edits
 
 Agents usually edit files from the console, not in the VS Code editor. Without AI mode Chronex sees such changes only when you open the file, and then asks what to do with them in a modal dialog. AI mode removes that step.

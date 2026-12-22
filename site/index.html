@@ -199,6 +199,33 @@
           </div>
         </div>
 
+        <div class="card" style="margin-top: 24px; text-align: left; border-left: 3px solid var(--accent);">
+          <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px;">
+            <h3 style="margin: 0;" data-i18n="benchTitle">Healthy Context &amp; Token Savings (Real Benchmark)</h3>
+            <span class="pill accent" data-i18n="benchBadge">Sharded AST Index + cdiff Deltas</span>
+          </div>
+          <p style="margin: 0 0 14px; color: var(--muted);" data-i18n="benchDesc">
+            Instead of bloating the LLM context window by reading entire multi-thousand-line files repeatedly, agents (or a fast cheap sub-model) query Chronex's local sharded AST index and compact cdiff deltas for only the exact function body, its callers, or its historical versions.
+          </p>
+          <div class="grid-3" style="gap: 12px;">
+            <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px;">
+              <div style="font-size: 12px; color: var(--muted); margin-bottom: 4px;" data-i18n="benchM1Label">Find 1 function in 169 KB file</div>
+              <div style="font-size: 18px; font-weight: 700; color: var(--text);">43,251 → <span style="color: var(--accent);">376</span> tok</div>
+              <div style="font-size: 12px; color: var(--muted); margin-top: 2px;" data-i18n="benchM1Sub">115× smaller · chronex_find_entity</div>
+            </div>
+            <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px;">
+              <div style="font-size: 12px; color: var(--muted); margin-bottom: 4px;" data-i18n="benchM2Label">Collect 5 historical versions</div>
+              <div style="font-size: 18px; font-weight: 700; color: var(--text);">216,254 → <span style="color: var(--accent);">393</span> tok</div>
+              <div style="font-size: 12px; color: var(--muted); margin-top: 2px;" data-i18n="benchM2Sub">550× smaller · chronex_get_entity_history</div>
+            </div>
+            <div style="background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px;">
+              <div style="font-size: 12px; color: var(--muted); margin-bottom: 4px;" data-i18n="benchM3Label">Typical small files (100–300 LOC)</div>
+              <div style="font-size: 18px; font-weight: 700; color: var(--text);"><span style="color: var(--accent);">5×–15×</span> <span data-i18n="benchM3Val">cleaner context</span></div>
+              <div style="font-size: 12px; color: var(--muted); margin-top: 2px;" data-i18n="benchM3Sub">Less Context Rot · longer agent sessions</div>
+            </div>
+          </div>
+        </div>
+
         <div class="media-stack">
           <div class="media-frame">
             <div class="media-frame-bar">
@@ -458,7 +485,7 @@
     </div>
   </footer>
 
-  <script src="i18n.js?v=4"></script>
+  <script src="i18n.js?v=5"></script>
   <script>
     const DICT = window.CHRONEX_I18N || {};
     const LANGS = window.CHRONEX_LANGS || [{ code: 'en', label: 'English' }];
