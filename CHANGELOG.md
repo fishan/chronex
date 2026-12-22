@@ -2,6 +2,18 @@
 
 All notable changes to the "Chronex" extension will be documented in this file.
 
+## [0.0.10] - 2026-12-22
+
+### Security
+- **Symlink Escape Guard in Margin Notes**: `MarginNotesService.addNoteProgrammatic` now validates target paths with `resolveSafeWorkspacePath()` (lexical + `fs.realpathSync()`), blocking symlink escapes when creating margin notes via MCP.
+
+### Improved
+- **End-to-End Crash-Safe Atomic Storage Writes**: Extended `writeFileAtomic()` (`*.tmp` + `fs.renameSync()`) to all remaining persistent JSON writes across the extension—including live daily commit logs and state in `ChronicleService`, episode deltas/caches/index in `HistoryService`, and `.workshop/margin-notes.json` in `MarginNotesService`.
+- **Full Extension Test Suite Verification**: Verified all 9 VS Code Extension Host suites (28/28 tests passing), including track switching, deep inheritance, AI Mode, Workshop MCP notes, Evolution Map, and the Security & Reliability suite.
+
+### Fixed
+- **Track Creation Commit Race Condition**: Added `waitForCommitCompletion()` after `flushPendingCommitsForTrack()` in `TrackService.createTrack()` so branching immediately after a file save always captures the latest commit on the parent track.
+
 ## [0.0.9] - 2026-12-22
 
 ### Security

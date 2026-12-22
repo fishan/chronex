@@ -9,7 +9,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { normalizePath } from '../utils';
+import { normalizePath, resolveSafeWorkspacePath, writeFileAtomic } from '../utils';
 
 export interface StoredMarginNote {
     id: string;
@@ -248,11 +248,11 @@ export class MarginNotesService implements vscode.Disposable {
         if (!rawPath) { throw new Error('filePath is required.'); }
         if (!body) { throw new Error('body is required.'); }
 
-        const absPath = path.isAbsolute(rawPath) ? rawPath : path.join(this.workspaceRoot, rawPath);
-        const relPath = this.toRelativePath(absPath);
-        if (!relPath) {
-            throw new Error(`File path must be inside the workspace: ${rawPath}`);
+        const safe = resolveSafeWorkspacePath(this.workspaceRoot, rawPath);
+        if (!safe) {
+            throw new Error(`File path must be inside the workspace (and not escape via symlink): ${rawPath}`);
         }
+        const { absPath, relPath } = safe;
 
         const zeroBasedLine = Math.max(0, Math.floor((Number(params.line) || 1) - 1));
         let anchorText = (params.anchorText || '').trim();
@@ -585,7 +585,7 @@ export class MarginNotesService implements vscode.Disposable {
                 fs.mkdirSync(dir, { recursive: true });
             }
             const store: MarginNotesStore = { version: 1, notes: this.notes };
-            fs.writeFileSync(this.storePath, JSON.stringify(store, null, 2), 'utf-8');
+            writeFileAtomic(this.storePath, JSON.stringify(store, null, 2), 'utf8');
         } catch (err) {
             console.error('[Chronex MarginNotes] Failed to save margin-notes.json:', err);
         }

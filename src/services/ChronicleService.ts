@@ -18,7 +18,7 @@ import { TrackService } from './TrackService';
 import { HistoryService } from './HistoryService';
 import { ParserService } from './ParserService';
 import { IndexingService } from './IndexingService';
-import { normalizePath, matchesExclude, resolveSafeWorkspacePath } from '../utils';
+import { normalizePath, matchesExclude, resolveSafeWorkspacePath, writeFileAtomic } from '../utils';
 
 type FileForCompare =
     | { type: 'explorer'; uri: vscode.Uri }
@@ -471,7 +471,7 @@ export class ChronicleService {
 
     private updateStateFile(isTracking: boolean): void {
         try {
-            fs.writeFileSync(this.stateFilePath, JSON.stringify({ isTrackingActive: isTracking }));
+            writeFileAtomic(this.stateFilePath, JSON.stringify({ isTrackingActive: isTracking }), 'utf8');
         } catch (error) {
             console.error("[Chronex] Failed to write state file:", error);
         }
@@ -553,7 +553,7 @@ export class ChronicleService {
         fs.mkdirSync(this.logsDir, { recursive: true });
         fs.mkdirSync(this.tracksDir, { recursive: true });
         fs.mkdirSync(this.deltasDir, { recursive: true });
-        fs.writeFileSync(this.indexPath, JSON.stringify(mainTrack, null, 4));
+        writeFileAtomic(this.indexPath, JSON.stringify(mainTrack, null, 4), 'utf8');
         this.trackService.initializeFromData(mainTrack);
     }
 
@@ -1465,7 +1465,7 @@ export class ChronicleService {
             } catch (e) { }
         }
         dailyLog.push(commit);
-        fs.writeFileSync(logFilePath, JSON.stringify(dailyLog));
+        writeFileAtomic(logFilePath, JSON.stringify(dailyLog), 'utf8');
         // console.log(`[CHRONEX DEBUG | appendCommitToLog] ==> Appended commit with timestamp ${commit[0]} to log file: ${path.basename(logFilePath)}. Write successful.`);
 
         this.indexingService.updateIndexForCommit(commit).catch(err => {
@@ -1645,7 +1645,7 @@ export class ChronicleService {
                 } catch (e) { /* ignore */ }
             }
             dailyLog.push(commit);
-            fs.writeFileSync(logFilePath, JSON.stringify(dailyLog));
+            writeFileAtomic(logFilePath, JSON.stringify(dailyLog), 'utf8');
 
             this.indexingService.updateIndexForCommit(commit).catch(err => console.error(err));
 

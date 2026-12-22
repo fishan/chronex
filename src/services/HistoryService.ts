@@ -16,7 +16,7 @@ import { ITrack, TCommitTuple, TChangeTuple, IHistoricalVersion, IHistoryTimelin
 import { ParserService } from './ParserService';
 import { IndexingService } from './IndexingService';
 import { ChronicleService } from './ChronicleService';
-import { normalizePath } from '../utils';
+import { normalizePath, writeFileAtomic } from '../utils';
 
 const CACHE_EPISODE_THRESHOLD = 10;
 
@@ -1429,7 +1429,7 @@ export class HistoryService {
                 const trackEpisodesDir = path.join(this.episodesDir, trackId);
                 fs.mkdirSync(trackEpisodesDir, { recursive: true });
                 const episodeFilePath = path.join(trackEpisodesDir, `${newEpisodeId}.json`);
-                fs.writeFileSync(episodeFilePath, JSON.stringify(episodeDelta));
+                writeFileAtomic(episodeFilePath, JSON.stringify(episodeDelta), 'utf8');
 
                 this.episodesIndex[trackId].episodes.push({
                     episodeId: newEpisodeId,
@@ -2852,7 +2852,7 @@ export class HistoryService {
             fs.mkdirSync(trackEpisodesDir, { recursive: true });
 
             const episodeFilePath = path.join(trackEpisodesDir, `${newEpisodeId}.json`);
-            fs.writeFileSync(episodeFilePath, JSON.stringify(operations));
+            writeFileAtomic(episodeFilePath, JSON.stringify(operations), 'utf8');
 
             trackMetadata.episodes.push(episodeMetadata);
 
@@ -3081,7 +3081,7 @@ export class HistoryService {
         fs.mkdirSync(trackEpisodesDir, { recursive: true });
 
         const episodeFilePath = path.join(trackEpisodesDir, `${newEpisodeId}.json`);
-        fs.writeFileSync(episodeFilePath, JSON.stringify(episodeDelta));
+        writeFileAtomic(episodeFilePath, JSON.stringify(episodeDelta), 'utf8');
 
         trackMetadata.episodes.push(episodeMetadata);
         this.saveEpisodesIndex();
@@ -3152,7 +3152,7 @@ export class HistoryService {
 
             const cacheFileName = `cache_episodes_${fromEpisodeId}-${toEpisodeId}.json`;
             const cacheFilePath = path.join(cacheDir, cacheFileName);
-            fs.writeFileSync(cacheFilePath, JSON.stringify(delta));
+            writeFileAtomic(cacheFilePath, JSON.stringify(delta), 'utf8');
 
             trackMetadata.lastCachedEpisodeId = toEpisodeId;
             this.saveEpisodesIndex();
@@ -3341,7 +3341,7 @@ export class HistoryService {
     private saveEpisodesIndex(): void {
         try {
             const data = JSON.stringify(this.episodesIndex, null, 2);
-            fs.writeFileSync(this.episodesIndexPath, data, { encoding: 'utf-8' });
+            writeFileAtomic(this.episodesIndexPath, data, 'utf8');
         } catch (error) {
             console.error('[Chronex Episodes] CRITICAL: Failed to save episodes_index.json!', error);
         }
@@ -3401,7 +3401,7 @@ export class HistoryService {
         fs.mkdirSync(trackEpisodesDir, { recursive: true });
         const episodeFilePath = path.join(trackEpisodesDir, `${newEpisodeId}.json`);
 
-        fs.writeFileSync(episodeFilePath, JSON.stringify(episodeDelta));
+        writeFileAtomic(episodeFilePath, JSON.stringify(episodeDelta), 'utf8');
 
         // console.log(`[DEBUG _buildAndSaveDeltaEpisode] Delta episode file saved: ${episodeFilePath}`);
 
@@ -3532,7 +3532,7 @@ export class HistoryService {
             fs.mkdirSync(trackEpisodesDir, { recursive: true });
         }
         const episodeFilePath = path.join(trackEpisodesDir, `${newEpisodeId}.json`);
-        fs.writeFileSync(episodeFilePath, JSON.stringify(delta));
+        writeFileAtomic(episodeFilePath, JSON.stringify(delta), 'utf8');
 
         trackMetadata.episodes.push({
             episodeId: newEpisodeId,

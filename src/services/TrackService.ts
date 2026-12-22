@@ -763,6 +763,7 @@ export class TrackService {
         // console.log("parentTrack.name", parentTrack.name);
 
         await this.chronicleService.flushPendingCommitsForTrack(parentTrack.id);
+        await this.chronicleService.waitForCommitCompletion();
 
         // console.log(`[CHRONEX DEBUG | createTrack] ==> flushPendingCommitsForTrack COMPLETED.`);
 
