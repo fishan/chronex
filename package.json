@@ -1,7 +1,7 @@
 {
     "name": "chronex",
     "publisher": "fishan",
-    "license": "SEE LICENSE IN LICENSE.md",
+    "license": "PolyForm-Noncommercial-1.0.0",
     "displayName": "Chronex — Code Time Machine",
     "description": "100% local Code Time Machine for VS Code & AI agents (AI Mode + 34 MCP tools), visual Evolution Map, inline Margin Notes, Workshop & Pro Explorer.",
     "version": "0.0.13",

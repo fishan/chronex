@@ -10,6 +10,14 @@
  * MCP (Model Context Protocol) and Chronex Bridge Types
  */
 
+export interface IMcpToolAnnotations {
+    title?: string;
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+}
+
 export interface IMcpTool {
     name: string;
     description: string;
@@ -20,9 +28,14 @@ export interface IMcpTool {
             description: string;
             enum?: string[];
             items?: any;
+            default?: any;
+            minimum?: number;
+            maximum?: number;
         }>;
         required?: string[];
+        additionalProperties?: boolean;
     };
+    annotations?: IMcpToolAnnotations;
 }
 
 export interface IMcpCallResult {

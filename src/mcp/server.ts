@@ -16,51 +16,83 @@ import { IMcpTool, IBridgeConnectionInfo, IBridgeResponse } from './types';
 const TOOLS: IMcpTool[] = [
     {
         name: 'chronex_status',
-        description: 'Get the current Chronex workspace status, active track, mainstream track and lineage path (from root to latest mainstream branch), and summary of tracks and checkpoints.',
+        description: 'Get the current Chronex workspace status, active track, mainstream track and lineage path (from root to latest mainstream branch), AI mode state, and summary of tracks and checkpoints. Read-only; safe to call first in any session.',
         inputSchema: {
             type: 'object',
-            properties: {}
+            properties: {},
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Get Chronex Workspace Status',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_list_tracks',
-        description: 'List all tracks (branches/ideas) in the Chronex workspace with status, mainstream marker, mainstream lineage path, and creation time.',
+        description: 'List all tracks (experiment branches/ideas) in the Chronex workspace with status, mainstream marker, mainstream lineage path, and creation timestamps. Read-only.',
         inputSchema: {
             type: 'object',
-            properties: {}
+            properties: {},
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'List Chronex Tracks',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_create_track',
-        description: 'Create a new track (branch) for experimenting or implementing an idea from the active track.',
+        description: 'Create a new isolated track (branch) from the active track for experimenting or implementing a feature without touching Git.',
         inputSchema: {
             type: 'object',
             properties: {
                 name: {
                     type: 'string',
-                    description: 'Name of the new track, e.g. "ai/refactor-auth" or "exp/vector-search"'
+                    description: 'Name of the new track, e.g. "ai/refactor-auth" or "exp/vector-search".'
                 }
             },
-            required: ['name']
+            required: ['name'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Create Experiment Track',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_switch_track',
-        description: 'Switch the workspace to an existing track by trackId, updating workspace files.',
+        description: 'Switch the workspace to an existing track by trackId, restoring that track\'s file state onto disk (prior state is automatically preserved in Chronex history).',
         inputSchema: {
             type: 'object',
             properties: {
                 trackId: {
                     type: 'string',
-                    description: 'The unique ID of the track to switch to.'
+                    description: 'The unique ID of the track to switch to (see chronex_list_tracks).'
                 }
             },
-            required: ['trackId']
+            required: ['trackId'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Switch Active Track',
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_set_mainstream',
-        description: 'Mark an existing track as the accepted Mainstream (main project direction). Both the UI (Chronicle Explorer, Evolution Map, Structure of History) and AI agents trace this lineage path (main -> ...).',
+        description: 'Mark an existing track as the accepted Mainstream (main project direction). Both the UI (Chronicle Explorer, Evolution Map, Structure of History) and AI agents trace this lineage path (main -> ...). Does not modify source files.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -69,51 +101,83 @@ const TOOLS: IMcpTool[] = [
                     description: 'The unique ID or exact name of the track to mark as Mainstream.'
                 }
             },
-            required: ['trackId']
+            required: ['trackId'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Set Mainstream Track',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_create_checkpoint',
-        description: 'Create a named milestone checkpoint with optional comments in the active track.',
+        description: 'Create a named milestone checkpoint with an optional comment in the active track so work can be inspected or rolled back in one click.',
         inputSchema: {
             type: 'object',
             properties: {
                 name: {
                     type: 'string',
-                    description: 'Name of the checkpoint, e.g. "Pre-refactor baseline" or "Step 1 tests passing"'
+                    description: 'Name of the checkpoint, e.g. "Pre-refactor baseline" or "Step 1 tests passing".'
                 },
                 comment: {
                     type: 'string',
                     description: 'Optional comment describing what was done or verified.'
                 }
             },
-            required: ['name']
+            required: ['name'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Create Named Checkpoint',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_list_checkpoints',
-        description: 'List all checkpoints created across tracks in Chronex.',
+        description: 'List all named checkpoints created across tracks in Chronex. Read-only.',
         inputSchema: {
             type: 'object',
-            properties: {}
+            properties: {},
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'List Checkpoints',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_get_file_history',
-        description: 'Get historical commits/versions for a specific file or recent commits in the project.',
+        description: 'Get historical Chronex commits and versions for a specific file or recent commits across the workspace. Read-only.',
         inputSchema: {
             type: 'object',
             properties: {
                 filePath: {
                     type: 'string',
-                    description: 'Relative path of the file to inspect history for (optional).'
+                    description: 'Optional workspace-relative path of the file to inspect history for.'
                 }
-            }
+            },
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Get File Commit History',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_find_entity',
-        description: 'PREFERRED over reading whole files: fast token-saving AST search for code entities (functions, methods, classes, variables, imports) by name or signature across active, mainstream, a specific track, or all tracks without opening entire files. Returns entity metadata, line numbers, and code body.',
+        description: 'PREFERRED over reading whole files: fast token-saving AST search for code entities (functions, methods, classes, variables, imports) by name or signature across active, mainstream, a specific track, or all tracks without opening entire files. Returns entity metadata, line numbers, and code body. Read-only.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -123,7 +187,8 @@ const TOOLS: IMcpTool[] = [
                 },
                 type: {
                     type: 'string',
-                    description: 'Optional entity type filter: "function", "class", "variable", "import", "log".'
+                    enum: ['function', 'class', 'variable', 'import', 'log'],
+                    description: 'Optional entity type filter: "function", "class", "variable", "import", or "log".'
                 },
                 filePath: {
                     type: 'string',
@@ -132,6 +197,7 @@ const TOOLS: IMcpTool[] = [
                 scope: {
                     type: 'string',
                     enum: ['active', 'mainstream', 'track', 'all'],
+                    default: 'active',
                     description: 'Track scope to search in: "active" (default), "mainstream", "track", or "all".'
                 },
                 trackId: {
@@ -140,15 +206,24 @@ const TOOLS: IMcpTool[] = [
                 },
                 includeContent: {
                     type: 'boolean',
+                    default: true,
                     description: 'Whether to include the full code body of each matched entity (default: true).'
                 }
             },
-            required: ['query']
+            required: ['query'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Find Code Entity (AST)',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_find_callers',
-        description: 'PREFERRED over broad grep + reading whole files: find all functions, methods, or classes in which a target symbol or function is called or referenced, returning the enclosing caller functions and call lines to save tokens and keep context clean.',
+        description: 'PREFERRED over broad grep + reading whole files: find all functions, methods, or classes in which a target symbol or function is called or referenced, returning the enclosing caller functions and call lines to save tokens and keep context clean. Read-only.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -163,6 +238,7 @@ const TOOLS: IMcpTool[] = [
                 scope: {
                     type: 'string',
                     enum: ['active', 'mainstream', 'track', 'all'],
+                    default: 'active',
                     description: 'Track scope to search in: "active" (default), "mainstream", "track", or "all".'
                 },
                 trackId: {
@@ -171,15 +247,24 @@ const TOOLS: IMcpTool[] = [
                 },
                 includeCallerContent: {
                     type: 'boolean',
+                    default: true,
                     description: 'Whether to include the full code body of the calling function/entity (default: true).'
                 }
             },
-            required: ['symbol']
+            required: ['symbol'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Find Symbol Callers (AST)',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_compare_entity_across_tracks',
-        description: 'Compare versions of a specific function, class, or code entity across tracks (e.g., comparing an experimental branch against mainstream, or across all tracks where the entity exists), including version history via getElementHistory.',
+        description: 'Compare versions of a specific function, class, or code entity across tracks (e.g., comparing an experimental branch against mainstream, or across all tracks where the entity exists), including version history. Read-only.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -200,12 +285,20 @@ const TOOLS: IMcpTool[] = [
                     description: 'Optional target track ID to compare against baseTrackId (if omitted or "all", compares across all tracks).'
                 }
             },
-            required: ['entityName']
+            required: ['entityName'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Compare Entity Across Tracks',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_get_entity_history',
-        description: 'PREFERRED over reading multiple full file commits: get the full chronological version history of a specific code element (function, class, etc.) across episodes and tracks, using the same getElementHistory mechanism as "Collect Versions" in the Evolution Map.',
+        description: 'PREFERRED over reading multiple full file commits: get the full chronological version history of a specific code element (function, class, etc.) across episodes and tracks, using the same mechanism as "Collect Versions" in the Evolution Map. Read-only.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -219,24 +312,39 @@ const TOOLS: IMcpTool[] = [
                 },
                 occurrenceIndex: {
                     type: 'number',
+                    default: 0,
+                    minimum: 0,
                     description: 'Zero-based occurrence index if multiple entities share the same name in the file (default: 0).'
                 }
             },
-            required: ['filePath', 'entityName']
+            required: ['filePath', 'entityName'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Get Code Entity Version History',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_get_recent_episodes',
-        description: 'PREFERRED over reading whole recently edited files: get a structured delta summary of recent work episodes from the Evolution Map, showing which files and which specific functions/classes/entities were added, modified, deleted, or renamed. Supports pagination and path prefix filtering.',
+        description: 'PREFERRED over reading whole recently edited files: get a structured delta summary of recent work episodes from the Evolution Map, showing which files and which specific functions/classes/entities were added, modified, deleted, or renamed. Supports pagination and path prefix filtering. Read-only.',
         inputSchema: {
             type: 'object',
             properties: {
                 limit: {
                     type: 'number',
+                    default: 10,
+                    minimum: 1,
+                    maximum: 100,
                     description: 'Maximum number of recent episodes to return (default: 10, max: 100).'
                 },
                 offset: {
                     type: 'number',
+                    default: 0,
+                    minimum: 0,
                     description: 'Pagination offset (default: 0).'
                 },
                 pathPrefix: {
@@ -246,18 +354,27 @@ const TOOLS: IMcpTool[] = [
                 scope: {
                     type: 'string',
                     enum: ['active', 'mainstream', 'track', 'all'],
+                    default: 'all',
                     description: 'Filter episodes by scope: "all" (default), "mainstream" (along the mainstream lineage), "active", or "track".'
                 },
                 trackId: {
                     type: 'string',
                     description: 'Specific track ID when scope is "track".'
                 }
-            }
+            },
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Get Recent Work Episodes',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_read_track_file_or_entity',
-        description: 'Read a file or extract a specific code entity (function, class, etc.) from any track (mainstream, active, or experimental trackId) in memory without switching the workspace on disk.',
+        description: 'Read a file or extract a specific code entity (function, class, etc.) from any track (mainstream, active, or experimental trackId) in memory without switching workspace files on disk. Read-only.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -272,6 +389,7 @@ const TOOLS: IMcpTool[] = [
                 scope: {
                     type: 'string',
                     enum: ['active', 'mainstream', 'track'],
+                    default: 'mainstream',
                     description: 'Which track to read from: "mainstream" (default), "active", or "track".'
                 },
                 trackId: {
@@ -279,15 +397,31 @@ const TOOLS: IMcpTool[] = [
                     description: 'Specific track ID when scope is "track".'
                 }
             },
-            required: ['filePath']
+            required: ['filePath'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Read File or Entity From Track',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_workshop_list',
-        description: 'List all workbenches, attached files, and Markdown notes (with checklist progress) in the user\'s Chronex Workshop.',
+        description: 'List all workbenches, attached files, and Markdown notes (with checklist progress) in the user\'s Chronex Workshop. Read-only.',
         inputSchema: {
             type: 'object',
-            properties: {}
+            properties: {},
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'List Workshop Workbenches & Notes',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
@@ -322,12 +456,20 @@ const TOOLS: IMcpTool[] = [
                     description: 'Optional initial list of relative project file paths to attach to the workbench.'
                 }
             },
-            required: ['name']
+            required: ['name'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Create Workshop Workbench',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_workshop_manage_files',
-        description: 'Add, remove, replace, or clear project file links in a Workshop workbench while preserving its Markdown notes. Use action="clear_files" when task work is finished or before switching tracks.',
+        description: 'Add, remove, replace, or clear project file links in a Workshop workbench while preserving its Markdown notes. Does not delete files on disk. Use action="clear_files" when task work is finished or before switching tracks.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -350,7 +492,15 @@ const TOOLS: IMcpTool[] = [
                     description: 'Relative file paths to add, remove, or set (not needed for "clear_files").'
                 }
             },
-            required: ['action']
+            required: ['action'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Manage Workbench Files',
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
@@ -382,6 +532,7 @@ const TOOLS: IMcpTool[] = [
                 mode: {
                     type: 'string',
                     enum: ['replace', 'append', 'toggle_checklist'],
+                    default: 'replace',
                     description: 'Update mode: "replace" (overwrite content), "append" (append to end of note), or "toggle_checklist" (check/uncheck a checklist item).'
                 },
                 checklistItemText: {
@@ -392,12 +543,20 @@ const TOOLS: IMcpTool[] = [
                     type: 'boolean',
                     description: 'Explicit checked state (true for [x], false for [ ]) when mode is "toggle_checklist".'
                 }
-            }
+            },
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Create or Update Workshop Note',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_workshop_create_note',
-        description: 'Create a NEW Markdown note in the Chronex Workshop (always a new note, even if one with the same title exists). Returns its noteId. To edit an existing note use chronex_workshop_create_or_update_note.',
+        description: 'Create a NEW Markdown note in the Chronex Workshop (always creates a new note even if one with the same title exists) and returns its noteId. To edit an existing note, use chronex_workshop_create_or_update_note.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -418,7 +577,15 @@ const TOOLS: IMcpTool[] = [
                     description: 'Optional workbench name to put the note in, if workbenchId is not given.'
                 }
             },
-            required: ['title']
+            required: ['title'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Create New Workshop Note',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: false
         }
     },
     {
@@ -439,7 +606,15 @@ const TOOLS: IMcpTool[] = [
                     type: 'string',
                     description: 'Optional workbench ID or name to narrow the search by title.'
                 }
-            }
+            },
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Delete Workshop Note',
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
@@ -454,6 +629,7 @@ const TOOLS: IMcpTool[] = [
                 },
                 line: {
                     type: 'number',
+                    minimum: 1,
                     description: '1-based line number in the file to anchor the margin note to.'
                 },
                 body: {
@@ -465,12 +641,20 @@ const TOOLS: IMcpTool[] = [
                     description: 'Optional text of the target line used to preserve anchoring if the file changes externally.'
                 }
             },
-            required: ['filePath', 'line', 'body']
+            required: ['filePath', 'line', 'body'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Add Inline Margin Note',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_margin_note_list',
-        description: 'List Chronex Margin Notes attached to file lines in the workspace, optionally filtered by filePath.',
+        description: 'List Chronex Margin Notes attached to file lines in the workspace, optionally filtered by filePath. Read-only.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -478,12 +662,20 @@ const TOOLS: IMcpTool[] = [
                     type: 'string',
                     description: 'Optional workspace-relative file path to list notes only for that file.'
                 }
-            }
+            },
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'List Inline Margin Notes',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_margin_note_delete',
-        description: 'Delete a Chronex Margin Note by its noteId (see chronex_margin_note_list).',
+        description: 'Delete a Chronex Margin Note by its noteId (see chronex_margin_note_list). Does not modify source files.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -492,12 +684,20 @@ const TOOLS: IMcpTool[] = [
                     description: 'ID of the margin note to delete.'
                 }
             },
-            required: ['noteId']
+            required: ['noteId'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Delete Inline Margin Note',
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_workshop_read_note',
-        description: 'Read the Markdown content and parsed checklist status of a note in the Chronex Workshop.',
+        description: 'Read the Markdown content and parsed checklist status of a note in the Chronex Workshop. Read-only.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -513,7 +713,15 @@ const TOOLS: IMcpTool[] = [
                     type: 'string',
                     description: 'Optional workbench ID or name to disambiguate notes with the same title.'
                 }
-            }
+            },
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Read Workshop Note',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
@@ -528,25 +736,41 @@ const TOOLS: IMcpTool[] = [
                     description: 'Array of relative (or absolute) project file paths to take under tracking.'
                 }
             },
-            required: ['paths']
+            required: ['paths'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Track Existing Workspace Files',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_create_file',
-        description: 'Create a new file on disk with the provided content and immediately take it under Chronex tracking in the active track.',
+        description: 'Create a new file on disk inside the workspace with the provided content and immediately take it under Chronex tracking in the active track.',
         inputSchema: {
             type: 'object',
             properties: {
                 path: {
                     type: 'string',
-                    description: 'Relative project path of the file to create (e.g. "core/contracts/VectronIntake.sol").'
+                    description: 'Relative project path of the file to create (e.g. "src/utils/helper.ts").'
                 },
                 content: {
                     type: 'string',
-                    description: 'Text content to write to the file.'
+                    description: 'UTF-8 text content to write to the file.'
                 }
             },
-            required: ['path', 'content']
+            required: ['path', 'content'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Create & Track Workspace File',
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: false,
+            openWorldHint: false
         }
     },
     {
@@ -561,33 +785,54 @@ const TOOLS: IMcpTool[] = [
                     description: 'Array of relative project file paths to untrack from the active track.'
                 }
             },
-            required: ['paths']
+            required: ['paths'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Untrack Workspace Files',
+            readOnlyHint: false,
+            destructiveHint: true,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_list_untracked',
-        description: 'List workspace files that are not yet tracked by Chronex in the active track (skipping excluded paths like node_modules, .git, and binary files). Supports pagination and path prefix filtering.',
+        description: 'List workspace files that are not yet tracked by Chronex in the active track (skipping excluded paths like node_modules, .git, and binary files). Supports pagination and path prefix filtering. Read-only.',
         inputSchema: {
             type: 'object',
             properties: {
                 limit: {
                     type: 'number',
-                    description: 'Maximum number of files to return (default 50, max 200).'
+                    default: 50,
+                    minimum: 1,
+                    maximum: 200,
+                    description: 'Maximum number of files to return (default: 50, max: 200).'
                 },
                 offset: {
                     type: 'number',
-                    description: 'Pagination offset (default 0).'
+                    default: 0,
+                    minimum: 0,
+                    description: 'Pagination offset (default: 0).'
                 },
                 pathPrefix: {
                     type: 'string',
                     description: 'Optional folder path or prefix to filter untracked files.'
                 }
-            }
+            },
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'List Untracked Workspace Files',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_commit_changes',
-        description: 'Immediately reads modified tracked files from disk and creates an atomic Chronex commit in the active track without debounce delay or editor dialog prompts. Recommended after AI agents finish file edits.',
+        description: 'Immediately reads modified tracked files from disk and creates an atomic Chronex commit in the active track without debounce delay or editor dialog prompts. Recommended after AI agents finish file edits when AI Mode is off.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -603,9 +848,18 @@ const TOOLS: IMcpTool[] = [
                 source: {
                     type: 'string',
                     enum: ['ai', 'human'],
+                    default: 'ai',
                     description: 'Origin of change. Default is "ai".'
                 }
-            }
+            },
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Commit Modified Tracked Files',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: false,
+            openWorldHint: false
         }
     },
     {
@@ -619,15 +873,31 @@ const TOOLS: IMcpTool[] = [
                     items: { type: 'string' },
                     description: 'Optional file paths that will be edited. If omitted, dialogs are suppressed for all workspace files.'
                 }
-            }
+            },
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Begin External Edit Mode',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_end_external_edit',
-        description: 'Deactivates external edit mode and automatically creates a commit for all modified tracked files.',
+        description: 'Deactivates external edit mode and automatically creates an atomic Chronex commit for all modified tracked files.',
         inputSchema: {
             type: 'object',
-            properties: {}
+            properties: {},
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'End External Edit Mode & Commit',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
@@ -645,12 +915,20 @@ const TOOLS: IMcpTool[] = [
                     description: 'Optional custom display alias name for the shortcut.'
                 }
             },
-            required: ['trackId']
+            required: ['trackId'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Pin Track to Quick Access',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_unpin_track',
-        description: 'Remove a pinned track shortcut from Quick Access.',
+        description: 'Remove a pinned track shortcut from Quick Access without deleting the track itself.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -659,15 +937,31 @@ const TOOLS: IMcpTool[] = [
                     description: 'ID of the track to unpin from Quick Access.'
                 }
             },
-            required: ['trackId']
+            required: ['trackId'],
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Unpin Track from Quick Access',
+            readOnlyHint: false,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     },
     {
         name: 'chronex_list_pinned_tracks',
-        description: 'List all tracks currently pinned in Quick Access (root shortcuts).',
+        description: 'List all tracks currently pinned in Quick Access (root shortcuts). Read-only.',
         inputSchema: {
             type: 'object',
-            properties: {}
+            properties: {},
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'List Pinned Quick-Access Tracks',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
         }
     }
 ];
@@ -1408,11 +1702,16 @@ class ChronexMcpServer {
             const { id, method, params } = request;
 
             if (method === 'initialize') {
+                const supportedVersions = ['2025-03-26', '2024-11-05'];
+                const requestedVersion = typeof params?.protocolVersion === 'string' ? params.protocolVersion : '';
+                const protocolVersion = supportedVersions.includes(requestedVersion)
+                    ? requestedVersion
+                    : '2025-03-26';
                 const response = {
                     jsonrpc: '2.0',
                     id,
                     result: {
-                        protocolVersion: '2024-11-05',
+                        protocolVersion,
                         capabilities: {
                             tools: {},
                             prompts: {},

@@ -630,7 +630,16 @@ suite('Chronex Security & Reliability Suite', () => {
         assert.ok(typeof initRes.instructions === 'string' && initRes.instructions.includes('Chronex'), 'initialize must publish instructions');
         assert.ok(initRes.capabilities.tools && initRes.capabilities.prompts && initRes.capabilities.resources, 'initialize must declare tools, prompts, and resources capabilities');
 
-        assert.strictEqual(byId.get(2).result.tools.length, 34, 'MCP server must expose exactly 34 tools');
+        const tools = byId.get(2).result.tools;
+        assert.strictEqual(tools.length, 34, 'MCP server must expose exactly 34 tools');
+        for (const t of tools) {
+            assert.strictEqual(t.inputSchema.additionalProperties, false, `${t.name} must declare additionalProperties: false`);
+            assert.ok(t.annotations && typeof t.annotations.title === 'string' && t.annotations.title.length > 0, `${t.name} must declare annotations.title`);
+            assert.strictEqual(typeof t.annotations.readOnlyHint, 'boolean', `${t.name} must declare boolean readOnlyHint`);
+            assert.strictEqual(typeof t.annotations.destructiveHint, 'boolean', `${t.name} must declare boolean destructiveHint`);
+            assert.strictEqual(typeof t.annotations.idempotentHint, 'boolean', `${t.name} must declare boolean idempotentHint`);
+            assert.strictEqual(t.annotations.openWorldHint, false, `${t.name} must declare openWorldHint: false`);
+        }
         const statusText = byId.get(3).result.content[0].text;
         assert.ok(statusText.includes('track-main'), 'chronex_status should return active track-main');
 

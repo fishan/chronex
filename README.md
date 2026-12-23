@@ -404,19 +404,21 @@ If you are compiling Chronex from the source code, you need to manually configur
 
 ## ⚖️ License & Source Availability
 
-**Chronex is Source Available software.**
+**Chronex is Source Available (dual-licensed under `PolyForm-Noncommercial-1.0.0` and a Commercial License).**
 
-We believe in trust through transparency. You can inspect the full source code in this repository to ensure security and data privacy.
+Required Notice: Copyright (c) 2025-present Aleks Fishan (https://chronexplorer.dev)
 
-### ✅ Free for Personal Use
-* Personal projects, hobbies, and self-education.
+We believe in trust through transparency. You can inspect the full source code in this repository to verify security and data privacy.
+
+### ✅ Free for Noncommercial Use (`PolyForm-Noncommercial-1.0.0`)
+* Personal projects, hobbies, research, and self-education.
 * Non-commercial Open Source development.
-* **Students & Teachers:** Free for academic use.
+* **Students, Teachers & Nonprofits:** Free for educational institutions, charities, and noncommercial organizations.
 
 ### 💼 Commercial Use
-Use in a commercial environment (companies, paid freelance work, business products) requires a **Paid Subscription**.
+Use in a commercial environment (companies, agencies, paid freelance work, business products) requires a **Paid Commercial License** ([chronexplorer.dev](https://chronexplorer.dev)).
 
-> Please read the full [LICENSE.md](LICENSE.md) file for details.
+> See [LICENSE.md](LICENSE.md) for the full PolyForm Noncommercial License 1.0.0 terms and [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) for commercial licensing details.
 
 ---
 
