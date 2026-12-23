@@ -655,7 +655,7 @@ export class EvolutionMapManager {
         <html>
         <head>
             <meta charset="UTF-8">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${panel.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src ${panel.webview.cspSource} data:; font-src ${panel.webview.cspSource} data:;">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' ${panel.webview.cspSource}; script-src 'nonce-${nonce}' ${panel.webview.cspSource}; img-src ${panel.webview.cspSource} data:; font-src ${panel.webview.cspSource} data:;">
             <title>Evolution Map</title>
             <script nonce="${nonce}" src="${panZoomUri}"></script>
             <link nonce="${nonce}" id="highlight-theme-link" rel="stylesheet" href="${activeThemeUri}">
@@ -1063,7 +1063,8 @@ export class EvolutionMapManager {
                 .file-header .entity-filter-btn:hover { background-color: #30363d; }
                 #element-detail-popup { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background-color: rgba(0, 0, 0, 0.7); display: flex; justify-content: center; align-items: center; z-index: 2000; }
                 #element-detail-popup.hidden { display: none; }
-                .popup-content { background-color: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); border-radius: 8px; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5); max-width: 80%; max-height: 80%; display: flex; flex-direction: column; overflow: hidden; }
+                .popup-content { background-color: var(--vscode-editor-background); border: 1px solid var(--vscode-panel-border); border-radius: 8px; box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5); max-width: 85%; max-height: 85%; display: flex; flex-direction: column; overflow: hidden; }
+                .popup-content:has(.version-history-container) { width: min(960px, 85vw); height: 82vh; }
                 .popup-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; border-bottom: 1px solid var(--vscode-panel-border); flex-shrink: 0; }
                 .popup-title { font-size: 16px; font-weight: 600; padding-right: 20px; color: var(--vscode-editor-foreground); }
                 .close-popup-btn { background: none; border: none; color: var(--vscode-editor-foreground); font-size: 20px; cursor: pointer; padding: 0; line-height: 1; opacity: 0.7; }
@@ -1113,6 +1114,24 @@ export class EvolutionMapManager {
                 }
                 .version-content {
                     padding: 0 12px 12px 12px;
+                }
+                .version-content .original-content-container pre,
+                .version-content .diff-view {
+                    margin: 0;
+                    padding: 8px 8px 14px 8px;
+                    max-height: none;
+                    overflow-x: auto;
+                    overflow-y: visible;
+                    border-radius: 3px;
+                    font-family: var(--vscode-editor-font-family);
+                    font-size: var(--vscode-editor-font-size);
+                    line-height: 1.45;
+                }
+                .version-content .original-content-container pre code {
+                    padding: 0;
+                    font-family: inherit;
+                    font-size: inherit;
+                    line-height: inherit;
                 }
                 .version-diff-container {
                     margin-top: 10px;
@@ -1913,7 +1932,7 @@ export class EvolutionMapManager {
 
                 let globalElementsSortMode = savedSettings.elementsSortMode || 'position';
                 
-                const renderDiffContext = ${renderDiffContext.toString()};
+                ${renderDiffContext.toString()}
 
                 function requestDiff(contentBefore, contentAfter, callback) {
                     const requestId = diffRequestCounter++;
@@ -2871,7 +2890,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                                 </summary>
                                                 <div class="version-content">
                                                     <div class="original-content-container">
-                                                        <pre><code class="language-python">\${escapeHtml(version.content || '')}</code></pre>
+                                                        <pre><code class="language-\${getLanguageClass(filePath)}">\${escapeHtml(version.content || '')}</code></pre>
                                                     </div>
                                                     <div class="diff-view" style="display: none;"></div>
                                                 </div>
@@ -2907,6 +2926,8 @@ function renderFileGroup(file, position, episodeIndex) {
                                         const originalContainer = details.querySelector('.original-content-container');
 
                                         if (diffContainer.style.display === 'none') {
+                                            details.open = true;
+                                            btn.style.backgroundColor = 'var(--vscode-toolbar-activeBackground, rgba(90, 93, 94, 0.31))';
                                             diffContainer.innerHTML = '<span style="color: var(--vscode-descriptionForeground); font-size: 11px;">' + i18n.loadingDiff + '</span>';
                                             diffContainer.style.display = 'block';
                                             originalContainer.style.display = 'none';
@@ -2929,6 +2950,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                                 }
                                             });
                                         } else {
+                                            btn.style.backgroundColor = '';
                                             diffContainer.style.display = 'none';
                                             originalContainer.style.display = 'block';
                                         }

@@ -2080,10 +2080,11 @@ export class HistoryService {
     // секундами и на большой истории подвешивает весь хост. Поэтому карта строится в два шага:
     // манифест читает только дельты (пути и характер изменений), а эпизод считается по запросу.
 
-    private static readonly REPLAY_KEYFRAME_INTERVAL = 10;
+    private static readonly REPLAY_KEYFRAME_INTERVAL = 3;
     private static readonly ENTITY_CACHE_MAX_SIZE = 2000;
 
     private manifestCache: IEpisodeManifest[] | null = null;
+    private rawEpisodeMetaByKey = new Map<string, IEpisodeMetadata>();
     private deltaCache = new Map<string, IOperation[]>();
     private replayKeyframes = new Map<string, Array<{ ordinal: number; state: Map<string, string> }>>();
     private lastEpisodeCache = new Map<string, { ordinal: number; stateBefore: Map<string, string>; stateAfter: Map<string, string>; ops: IOperation[] }>();
@@ -2155,8 +2156,7 @@ export class HistoryService {
     /** Навигация карты: эпизоды, их файлы и узлы. Текста файлов и разбора сущностей здесь нет. */
     public getEvolutionManifest(progress?: (stage: string, done: number, total: number) => void): { episodes: IEpisodeManifest[]; mapNodes: IEvolutionMapNode[] } {
         this.loadEpisodesIndex();
-        const metas: IEpisodeMetadata[] = Object.values(this.episodesIndex).flatMap(trackMeta => trackMeta.episodes || []);
-        metas.sort((a, b) => a.startTime - b.startTime);
+        this.rawEpisodeMetaByKey.clear();
 
         // Время рождения трека — нижняя граница времени его эпизодов: первый эпизод дочернего трека
         // не должен вставать в навигации выше узла «начало трека», иначе ветка уходит не в ту точку.
@@ -2164,9 +2164,43 @@ export class HistoryService {
         const trackCreatedAt = new Map<string, number>();
         tracks.forEach(track => trackCreatedAt.set(track.id, track.createdAt));
 
+        // Внутри каждого трека эпизоды ДОЛЖНЫ сохранять строгий порядок создания (episodeId),
+        // даже если у старого сбойного эпизода startTime оказался раньше предыдущего endTime.
+        const orderedMetas: Array<{ meta: IEpisodeMetadata; displayStartTime: number; isOverlapping: boolean }> = [];
+        for (const trackMeta of Object.values(this.episodesIndex)) {
+            const trackEps = [...(trackMeta.episodes || [])].sort((a, b) => a.episodeId - b.episodeId);
+            const createdAt = trackCreatedAt.get(trackMeta.trackId);
+            let prevEndTime = createdAt ?? 0;
+
+            for (let i = 0; i < trackEps.length; i++) {
+                const meta = trackEps[i];
+                this.rawEpisodeMetaByKey.set(`${meta.trackId}::${meta.episodeId}`, meta);
+                const isOverlapping = i > 0 && meta.startTime < prevEndTime;
+                let displayStartTime = meta.startTime;
+                if (createdAt !== undefined && displayStartTime < createdAt) {
+                    displayStartTime = createdAt;
+                }
+                if (isOverlapping) {
+                    displayStartTime = Math.max(prevEndTime, meta.endTime);
+                }
+                orderedMetas.push({ meta, displayStartTime, isOverlapping });
+                prevEndTime = Math.max(prevEndTime, meta.endTime);
+            }
+        }
+
+        orderedMetas.sort((a, b) => {
+            if (a.displayStartTime !== b.displayStartTime) {
+                return a.displayStartTime - b.displayStartTime;
+            }
+            if (a.meta.trackId === b.meta.trackId) {
+                return a.meta.episodeId - b.meta.episodeId;
+            }
+            return a.meta.endTime - b.meta.endTime;
+        });
+
         const episodes: IEpisodeManifest[] = [];
-        metas.forEach((meta, index) => {
-            if (progress && index % 25 === 0) { progress('manifest', index, metas.length); }
+        orderedMetas.forEach(({ meta, displayStartTime }, index) => {
+            if (progress && index % 25 === 0) { progress('manifest', index, orderedMetas.length); }
             const files = new Map<string, IEpisodeManifestFile>();
             const ops = this._readDelta(meta.trackId, meta.episodeId);
             if (ops) {
@@ -2181,13 +2215,11 @@ export class HistoryService {
                     });
                 }
             }
-            const createdAt = trackCreatedAt.get(meta.trackId);
-            const startTime = createdAt !== undefined && meta.startTime < createdAt ? createdAt : meta.startTime;
             episodes.push({
                 index,
                 sourceEpisodeId: meta.episodeId,
                 trackId: meta.trackId,
-                startTime,
+                startTime: displayStartTime,
                 endTime: meta.endTime,
                 files: [...files.values()]
             });
@@ -2228,7 +2260,9 @@ export class HistoryService {
         const ep = manifest?.[index];
         if (!manifest || !ep) { return []; }
 
-        const trackEpisodes = manifest.filter(e => e.trackId === ep.trackId);
+        const trackEpisodes = manifest
+            .filter(e => e.trackId === ep.trackId)
+            .sort((a, b) => a.sourceEpisodeId - b.sourceEpisodeId);
         const ordinal = trackEpisodes.findIndex(e => e.index === ep.index);
         if (ordinal < 0) { return []; }
 
@@ -2281,17 +2315,38 @@ export class HistoryService {
 
         for (let k = startOrdinal + 1; k <= ordinal; k++) {
             const item = trackEpisodes[k];
-            const delta = this._readDelta(item.trackId, item.sourceEpisodeId) || [];
+            const prevItem = k > 0 ? trackEpisodes[k - 1] : null;
+            const rawMeta = this.rawEpisodeMetaByKey.get(`${item.trackId}::${item.sourceEpisodeId}`);
+            // Если это старый сбойный кумулятивный эпизод (startTime < endTime предыдущего эпизода),
+            // его дельта считалась от начала трека и не ложится поверх prevItem — реконструируем точное состояние по endTime.
+            const isOverlappingLegacy = Boolean(prevItem && rawMeta && rawMeta.startTime < prevItem.endTime);
+
             if (k === ordinal) {
+                if (k > 0) {
+                    saveKeyframeIfMissing(k - 1, workingState);
+                }
                 stateBefore = workingState;
-                ops = delta;
-                stateAfter = this._applyDeltaOperations(stateBefore, delta, false);
+                if (isOverlappingLegacy) {
+                    stateAfter = await this.reconstructTrackStateAtTime(item.trackId, item.endTime);
+                    ops = this._compareStatesToGenerateDelta(stateBefore, stateAfter);
+                } else {
+                    const delta = this._readDelta(item.trackId, item.sourceEpisodeId) || [];
+                    ops = delta;
+                    stateAfter = this._applyDeltaOperations(stateBefore, delta, false);
+                }
                 if (k % HistoryService.REPLAY_KEYFRAME_INTERVAL === 0) {
                     saveKeyframeIfMissing(k, stateAfter);
                 }
             } else {
-                this._applyDeltaOperations(workingState, delta, true);
-                if (k % HistoryService.REPLAY_KEYFRAME_INTERVAL === 0) {
+                if (isOverlappingLegacy) {
+                    const exactState = await this.reconstructTrackStateAtTime(item.trackId, item.endTime);
+                    workingState.clear();
+                    for (const [p, c] of exactState.entries()) { workingState.set(p, c); }
+                } else {
+                    const delta = this._readDelta(item.trackId, item.sourceEpisodeId) || [];
+                    this._applyDeltaOperations(workingState, delta, true);
+                }
+                if (k % HistoryService.REPLAY_KEYFRAME_INTERVAL === 0 || k === ordinal - 1) {
                     saveKeyframeIfMissing(k, workingState);
                 }
             }
@@ -2329,8 +2384,54 @@ export class HistoryService {
         let record: any = null;
 
         if (recordsInFile.length === 0) {
-            console.warn(`[HistoryService] No records found for this file.`);
-            return [];
+            console.warn(`[HistoryService] No index records found for "${identifier}" in "${normalizedTarget}". Falling back to direct file history scan.`);
+            const activeTrackId = this.trackService.getActiveTrackId() || this.trackService.getRootTrack()?.id;
+            if (!activeTrackId) {
+                return [];
+            }
+            const fullFileHistory = await this.getFileHistory(activeTrackId, normalizedTarget);
+            if (fullFileHistory.length === 0) {
+                return [];
+            }
+            const fallbackTrackName = this.trackService.findTrackById(this.trackService.getRootTrack(), activeTrackId)?.name || activeTrackId;
+            const fallbackHistory: IElementVersion[] = [];
+            let lastContent: string | null = null;
+            const flattenAll = (list: ICodeEntity[]): ICodeEntity[] => {
+                const out: ICodeEntity[] = [];
+                for (const ent of list) {
+                    out.push(ent);
+                    if (ent.children && ent.children.length > 0) {
+                        out.push(...flattenAll(ent.children));
+                    }
+                }
+                return out;
+            };
+
+            for (let idx = 0; idx < fullFileHistory.length; idx++) {
+                if (idx > 0 && idx % 5 === 0) {
+                    await new Promise<void>(resolve => setImmediate(resolve));
+                }
+                const fv = fullFileHistory[idx];
+                if (!fv.content) { continue; }
+                const allEnts = flattenAll(this.parserService.getEntities(fv.content, normalizedTarget));
+                const matches = allEnts.filter(e =>
+                    e.label === identifier ||
+                    e.signature === identifier
+                );
+                const chosen = matches[occurrenceIndex] || matches[0];
+                if (chosen && chosen.content !== lastContent) {
+                    fallbackHistory.push({
+                        timestamp: fv.timestamp,
+                        trackId: activeTrackId,
+                        trackName: fallbackTrackName,
+                        changeType: lastContent === null ? 'added' : 'modified',
+                        content: chosen.content,
+                        signature: chosen.signature
+                    });
+                    lastContent = chosen.content;
+                }
+            }
+            return fallbackHistory;
         } else if (recordsInFile.length === 1) {
             record = recordsInFile[0];
             console.log(`[HistoryService] Single match found. StableId: ${record.stableId}`);
@@ -2361,10 +2462,49 @@ export class HistoryService {
             console.log(`[HistoryService] Selected candidate #${occurrenceIndex} -> StableId: ${record.stableId}`);
         }
 
-        const history: IElementVersion[] = [];
+        // Собираем версии из выбранного record, а также добираем версии с тем же identifier,
+        // которые могли оказаться в другом record из-за старых шардов с ложным rename
+        const idEscapedPre = identifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const idWordRePre = new RegExp(`\\b${idEscapedPre}\\b`);
+        const matchesReqPre = (sig: string) => sig === identifier || idWordRePre.test(sig);
 
-        // 3. Собираем историю
-        for (const version of record.versions) {
+        const versionsToProcess: Array<{ version: any; filePath: string }> = [];
+        const seenVerKeys = new Set<string>();
+        const pushVer = (ver: any, fp: string) => {
+            const key = `${ver.timestamp}:${ver.trackId}:${ver.signature}`;
+            if (!seenVerKeys.has(key)) {
+                seenVerKeys.add(key);
+                versionsToProcess.push({ version: ver, filePath: fp });
+            }
+        };
+
+        for (const v of record.versions) {
+            pushVer(v, record.filePath);
+        }
+        if (recordsInFile.length > 1) {
+            for (const otherRec of recordsInFile) {
+                if (otherRec === record) { continue; }
+                for (const v of otherRec.versions) {
+                    if (matchesReqPre(v.signature)) {
+                        pushVer(v, otherRec.filePath);
+                    }
+                }
+            }
+        }
+        versionsToProcess.sort((a, b) => a.version.timestamp - b.version.timestamp);
+
+        const history: IElementVersion[] = [];
+        const fileHistoryByTrack = new Map<string, IHistoricalVersion[]>();
+        const trackNameCache = new Map<string, string>();
+        const rootTrack = this.trackService.getRootTrack();
+
+        // 3. Собираем историю (кешируем getFileHistory по trackId, чтобы не реконструировать весь файл заново на каждой версии)
+        for (let i = 0; i < versionsToProcess.length; i++) {
+            const version = versionsToProcess[i].version;
+            const versionFilePath = versionsToProcess[i].filePath;
+            if (i > 0) {
+                await new Promise<void>(resolve => setImmediate(resolve));
+            }
             let versionContent = "";
 
             if ((version as any).content) {
@@ -2373,9 +2513,23 @@ export class HistoryService {
                 // Пытаемся восстановить контент
                 const timestampToReconstruct = version.changeType === 'deleted' ? version.timestamp - 1 : version.timestamp;
                 try {
-                    const fileContent = await this.reconstructFileAtTime(version.trackId, record.filePath, timestampToReconstruct);
+                    const cacheKey = `${version.trackId}::${versionFilePath}`;
+                    let fullHistory = fileHistoryByTrack.get(cacheKey);
+                    if (!fullHistory) {
+                        fullHistory = await this.getFileHistory(version.trackId, versionFilePath);
+                        fileHistoryByTrack.set(cacheKey, fullHistory);
+                    }
+
+                    let fileContent: string | null = null;
+                    for (let h = fullHistory.length - 1; h >= 0; h--) {
+                        if (fullHistory[h].timestamp <= timestampToReconstruct) {
+                            fileContent = fullHistory[h].content;
+                            break;
+                        }
+                    }
+
                     if (fileContent) {
-                        const entities = this.parserService.getEntities(fileContent, record.filePath);
+                        const entities = this.parserService.getEntities(fileContent, versionFilePath);
                         
                         // Ищем сущность.
                         // Для точности проверяем сигнатуру И примерное положение, 
@@ -2396,7 +2550,11 @@ export class HistoryService {
                 }
             }
 
-            const trackName = this.trackService.findTrackById(this.trackService.getRootTrack(), version.trackId)?.name || version.trackId;
+            let trackName = trackNameCache.get(version.trackId);
+            if (!trackName) {
+                trackName = this.trackService.findTrackById(rootTrack, version.trackId)?.name || String(version.trackId);
+                trackNameCache.set(version.trackId, trackName);
+            }
 
             history.push({
                 timestamp: version.timestamp,
@@ -2408,9 +2566,55 @@ export class HistoryService {
             });
         }
 
+        fileHistoryByTrack.clear();
         history.sort((a, b) => a.timestamp - b.timestamp);
-        console.log(`[HistoryService] Returning ${history.length} history items.`);
-        return history;
+
+        // Sanitize legacy shard false-renames against the actual requested identifier:
+        // keep versions matching the requested identifier OR genuinely renamed versions with similar body (>= 0.35 Jaccard)
+        const idEscaped = identifier.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const idWordRe = new RegExp(`\\b${idEscaped}\\b`);
+        const matchesRequested = (sig: string) => sig === identifier || idWordRe.test(sig);
+        const anchor = [...history].reverse().find(h => matchesRequested(h.signature) && h.content && h.content !== '// Content not available')
+            || [...history].reverse().find(h => matchesRequested(h.signature));
+
+        const cleanedHistory: IElementVersion[] = [];
+        const extractTokens = (txt: string) => new Set((txt || '').match(/[a-zA-Z_$][a-zA-Z0-9_$]{2,}/g) || []);
+        const anchorTokens = anchor ? extractTokens(anchor.content) : null;
+
+        for (const item of history) {
+            if (anchor && !matchesRequested(item.signature)) {
+                if (anchorTokens && anchorTokens.size > 0 && item.content && item.content !== '// Content not available') {
+                    const itemTokens = extractTokens(item.content);
+                    let inter = 0;
+                    for (const t of anchorTokens) { if (itemTokens.has(t)) { inter++; } }
+                    const union = anchorTokens.size + itemTokens.size - inter;
+                    const sim = union > 0 ? inter / union : 0;
+                    if (sim < 0.35) {
+                        continue;
+                    }
+                } else {
+                    continue;
+                }
+            }
+            const prev = cleanedHistory.length > 0 ? cleanedHistory[cleanedHistory.length - 1] : null;
+            if (item.changeType === 'renamed' && (!prev || item.signature === prev.signature)) {
+                item.changeType = prev ? 'modified' : 'added';
+            }
+            // Пропускаем дубликаты без реальных изменений тела (например, когда функция просто сдвинулась по строкам)
+            if (
+                prev &&
+                item.changeType !== 'deleted' &&
+                prev.changeType !== 'deleted' &&
+                item.signature === prev.signature &&
+                this._normalizeEntityContent(item.content) === this._normalizeEntityContent(prev.content)
+            ) {
+                continue;
+            }
+            cleanedHistory.push(item);
+        }
+
+        console.log(`[HistoryService] Returning ${cleanedHistory.length} history items.`);
+        return cleanedHistory;
     }
 
     private async _createAndSaveEpisode(
@@ -3016,6 +3220,20 @@ export class HistoryService {
             // console.log(`[EPISODE_ENGINE] _createEpisodeFromCommits: No commits provided. Returning null.`);
             return null;
         }
+
+        // Гарантируем монотонность: не включаем уже сохранённые старые коммиты в новый эпизод
+        this.loadEpisodesIndex();
+        const existingEps = this.episodesIndex[trackId]?.episodes || [];
+        const lastSavedEndTime = existingEps.length > 0
+            ? Math.max(...existingEps.map(e => e.endTime || 0))
+            : 0;
+        const freshCommits = lastSavedEndTime > 0
+            ? commits.filter(c => c[0] > lastSavedEndTime)
+            : commits;
+        if (freshCommits.length === 0) {
+            return null;
+        }
+        commits = freshCommits;
 
         // console.log(`[EPISODE_ENGINE] Creating ${type} episode from ${commits.length} commits for track ${trackId}`);
 

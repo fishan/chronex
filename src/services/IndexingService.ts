@@ -23,6 +23,8 @@ export interface IEntityVersion {
     signature: string;
     contentHash: string;
     contentFingerprint?: string;
+    bodyHash?: string;
+    bodyTokens?: string[];
 }
 
 export interface IEntityRecord {
@@ -202,6 +204,55 @@ export class IndexingService {
         const contentPreview = entity.content.substring(0, Math.min(200, entity.content.length));
         return this._computeHash(entity.signature + contentPreview);
     }
+
+    private _extractNormalizedBody(entity: ICodeEntity): string {
+        const content = (entity.content || '').replace(/\r\n/g, '\n');
+        const sig = (entity.signature || '').replace(/\r\n/g, '\n').trim();
+        let body = content;
+        if (sig && body.trimStart().startsWith(sig)) {
+            const idx = body.indexOf(sig);
+            body = body.slice(idx + sig.length);
+        } else {
+            const firstNl = body.indexOf('\n');
+            body = firstNl !== -1 ? body.slice(firstNl + 1) : '';
+        }
+        return body.replace(/\s+/g, ' ').trim();
+    }
+
+    private _computeBodyHash(entity: ICodeEntity): string {
+        const body = this._extractNormalizedBody(entity);
+        return body ? this._computeHash(body) : '';
+    }
+
+    private _computeBodyTokens(entity: ICodeEntity): string[] {
+        const body = this._extractNormalizedBody(entity);
+        if (!body) { return []; }
+        const matches = body.match(/[a-zA-Z_$][a-zA-Z0-9_$]{2,}/g) || [];
+        return Array.from(new Set(matches)).slice(0, 80);
+    }
+
+    private _isSameFunctionBody(oldVer: IEntityVersion, newEntity: ICodeEntity): boolean {
+        const newBodyHash = this._computeBodyHash(newEntity);
+        if (oldVer.bodyHash && newBodyHash && oldVer.bodyHash === newBodyHash) {
+            return true;
+        }
+        if (oldVer.bodyTokens && oldVer.bodyTokens.length > 0) {
+            const newTokens = this._computeBodyTokens(newEntity);
+            if (newTokens.length === 0) { return false; }
+            const oldSet = new Set(oldVer.bodyTokens);
+            const newSet = new Set(newTokens);
+            let intersection = 0;
+            for (const tok of oldSet) {
+                if (newSet.has(tok)) { intersection++; }
+            }
+            const union = oldSet.size + newSet.size - intersection;
+            const jaccard = union > 0 ? intersection / union : 0;
+            return jaccard >= 0.45;
+        }
+        // Fallback for legacy shard versions without bodyHash/bodyTokens:
+        // only treat as rename if full content hash matches identically
+        return false;
+    }
     private async _processCommit(commit: TCommitTuple): Promise<void> {
         const [timestamp, trackId, changes] = commit;
         const commitId = this.historyService.getCommitId(commit);
@@ -284,22 +335,22 @@ export class IndexingService {
                 }
 
                 if (newItem.entity.signature === lastVer.signature) {
-                    const lineDistance = Math.abs(newItem.entity.startLine - lastVer.startLine);
-                    const fingerprintMatch = !lastVer.contentFingerprint ||
-                                            this._generateContentFingerprint(newItem.entity) === lastVer.contentFingerprint;
-
-                    if (fingerprintMatch || lineDistance <= 5) {
-                        console.log(`   [MODIFIED] ${lastVer.signature} (ID: ${oldId})`);
-                        this._recordVersion(shard, oldId, timestamp, trackId, 'modified', newItem.entity.startLine, newItem.entity.signature, newItem.hash, this._generateContentFingerprint(newItem.entity));
-                        newTopologyIds.push(oldId);
-                        oldIdx++;
-                        newIdx++;
-                        continue;
-                    }
+                    console.log(`   [MODIFIED] ${lastVer.signature} (ID: ${oldId})`);
+                    this._recordVersion(
+                        shard, oldId, timestamp, trackId, 'modified',
+                        newItem.entity.startLine, newItem.entity.signature, newItem.hash,
+                        this._generateContentFingerprint(newItem.entity),
+                        this._computeBodyHash(newItem.entity),
+                        this._computeBodyTokens(newItem.entity)
+                    );
+                    newTopologyIds.push(oldId);
+                    oldIdx++;
+                    newIdx++;
+                    continue;
                 }
 
                 let foundOldInNew = -1;
-                for (let k = newIdx + 1; k < Math.min(newIdx + 10, newEntitiesWithHash.length); k++) {
+                for (let k = newIdx + 1; k < newEntitiesWithHash.length; k++) {
                     const futureNew = newEntitiesWithHash[k];
                     if (futureNew.entity.signature === lastVer.signature) {
                         foundOldInNew = k; break;
@@ -315,7 +366,7 @@ export class IndexingService {
                     continue;
                 }
                 let foundNewInOld = -1;
-                for (let k = oldIdx + 1; k < Math.min(oldIdx + 10, oldTopologyIds.length); k++) {
+                for (let k = oldIdx + 1; k < oldTopologyIds.length; k++) {
                     const futureOldId = oldTopologyIds[k];
                     const futureRec = shard.entities[futureOldId];
                     const futureVer = futureRec?.versions.at(-1);
@@ -326,12 +377,12 @@ export class IndexingService {
 
                 if (foundNewInOld !== -1) {
                     console.log(`   [DELETED] ${lastVer.signature}`);
-                    this._recordVersion(shard, oldId, timestamp, trackId, 'deleted', 0, lastVer.signature, lastVer.contentHash, lastVer.contentFingerprint);
+                    this._recordVersion(shard, oldId, timestamp, trackId, 'deleted', 0, lastVer.signature, lastVer.contentHash, lastVer.contentFingerprint, lastVer.bodyHash, lastVer.bodyTokens);
                     oldIdx++;
                     continue;
                 }
 
-                if (oldRec.type === newItem.entity.type) {
+                if (oldRec.type === newItem.entity.type && this._isSameFunctionBody(lastVer, newItem.entity)) {
                     console.log(`   [RENAME] ${lastVer.signature} -> ${newItem.entity.signature} (ID: ${oldId})`);
                     
                     if (!this.globalIndex.keys[newItem.entity.label]) {
@@ -352,7 +403,13 @@ export class IndexingService {
 
                     oldRec.names.push({ name: newItem.entity.label, timestamp });
 
-                    this._recordVersion(shard, oldId, timestamp, trackId, 'renamed', newItem.entity.startLine, newItem.entity.signature, newItem.hash, this._generateContentFingerprint(newItem.entity));
+                    this._recordVersion(
+                        shard, oldId, timestamp, trackId, 'renamed',
+                        newItem.entity.startLine, newItem.entity.signature, newItem.hash,
+                        this._generateContentFingerprint(newItem.entity),
+                        this._computeBodyHash(newItem.entity),
+                        this._computeBodyTokens(newItem.entity)
+                    );
                     
                     newTopologyIds.push(oldId);
                     oldIdx++;
@@ -402,7 +459,9 @@ export class IndexingService {
                 timestamp, trackId, changeType: 'added',
                 startLine: entity.startLine, signature: entity.signature,
                 contentHash: hash,
-                contentFingerprint: this._generateContentFingerprint(entity)
+                contentFingerprint: this._generateContentFingerprint(entity),
+                bodyHash: this._computeBodyHash(entity),
+                bodyTokens: this._computeBodyTokens(entity)
             }]
         };
         const fileHash = this._computePathHash(filePath);
@@ -422,7 +481,7 @@ export class IndexingService {
         return stableId;
     }
 
-    private _recordVersion(shard: IFileShard, stableId: string, timestamp: number, trackId: string, type: 'modified'|'deleted'|'renamed', startLine: number, signature: string, hash: string, contentFingerprint?: string) {
+    private _recordVersion(shard: IFileShard, stableId: string, timestamp: number, trackId: string, type: 'modified'|'deleted'|'renamed', startLine: number, signature: string, hash: string, contentFingerprint?: string, bodyHash?: string, bodyTokens?: string[]) {
         const rec = shard.entities[stableId];
         const lastVer = rec.versions[rec.versions.length - 1];
         
@@ -436,7 +495,9 @@ export class IndexingService {
             timestamp, trackId, changeType: type,
             startLine, signature,
             contentHash: hash,
-            contentFingerprint
+            contentFingerprint,
+            bodyHash,
+            bodyTokens
         });
     }
 

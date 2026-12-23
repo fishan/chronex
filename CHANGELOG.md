@@ -2,6 +2,18 @@
 
 All notable changes to the "Chronex" extension will be documented in this file.
 
+## [0.0.13] - 2026-12-23
+
+### Fixed
+- **Evolution Map Episode Ordering & Overlapping Legacy Episode Replay (`HistoryService`)**: Preserved strict per-track `episodeId` ordering in `getEvolutionManifest()` and `getEpisodeFiles()` so overlapping legacy episodes (where a stored episode's `startTime` predated the previous episode's `endTime`) can never jump to the front of a track and corrupt subsequent diffs; overlapping episodes now reconstruct directly from chunks at `endTime`, and `_createEpisodeFromCommits()` filters strictly to `ts > lastSavedEndTime` to prevent creating out-of-order episodes in the future.
+- **Extension Host Hang in "Collect Element Versions" (`HistoryService.getElementHistory`)**: Cached `getFileHistory()` per `(trackId, filePath)` instead of reconstructing full file history from scratch on every element version, and yielded between iterations with `setImmediate()`—eliminating 100% CPU / high-RAM hangs of the VS Code Extension Host on large files.
+- **Accurate Function Rename Detection (`IndexingService` & `HistoryService`)**: Fixed false `renamed` entries when a function shifted lines without changing signature (always `modified`), removed the 10-entity lookahead cap, and added body-similarity verification (`bodyHash` + Jaccard token similarity on function bodies) so inserting a new function above an existing one is never misclassified as a rename. Also merges split legacy shard records, filters unrelated functions against the requested anchor identifier, deduplicates unchanged versions, and adds a direct file-history fallback when an element is missing from shards.
+- **Evolution Map Version History Popup UI (`EvolutionMapManager`)**: Fixed popup layout jumping when toggling between Code and Diff views, removed nested vertical scrollbars inside `.version-content .diff-view`, auto-expanded collapsed `<details>` blocks when clicking Diff, added bottom padding for horizontal scrollbars, and matched syntax highlighting language dynamically to the file extension.
+
+### Performance
+- **Faster Backward Episode Navigation**: Reduced `REPLAY_KEYFRAME_INTERVAL` from 10 to 3 and cached the `ordinal - 1` keyframe during replay so stepping backward through episodes in the Evolution Map loads near-instantly.
+- **Production `esbuild` Bundling**: Kept `minifyIdentifiers: false` without `keepNames` helpers so `renderDiffContext` and webview scripts run cleanly inside the 513-file bundled VSIX (`out/extension.js` + `out/mcp/server.js`).
+
 ## [0.0.12] - 2026-12-22
 
 ### Fixed
