@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2025-present Aleks Fishan. All rights reserved.
+ * This code is proprietary and is not licensed for reuse without explicit permission.
+ * Free for personal, educational, and non-commercial use.
+ * Commercial use requires a paid license. See LICENSE.md for details.
+ */
+
 // Cloudflare Pages Function: POST /api/feedback
 // Receives feedback from chronexplorer.dev and from the Chronex VS Code extension,
 // then forwards it to chronexplorer@gmail.com via Resend (free tier: 3,000 emails/mo).

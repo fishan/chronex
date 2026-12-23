@@ -1,4 +1,11 @@
 #!/usr/bin/env node
+// scripts/generate-license.js
+/*
+ * Copyright (c) 2025-present Aleks Fishan. All rights reserved.
+ * This code is proprietary and is not licensed for reuse without explicit permission.
+ * Free for personal, educational, and non-commercial use.
+ * Commercial use requires a paid license. See LICENSE.md for details.
+ */
 /**
  * Local Ed25519 license key generator for Chronex.
  * Requires scripts/license-private.pem (gitignored — NEVER commit your private key!).

@@ -1,4 +1,11 @@
 #!/usr/bin/env node
+// scripts/generate-youtube-subs.js
+/*
+ * Copyright (c) 2025-present Aleks Fishan. All rights reserved.
+ * This code is proprietary and is not licensed for reuse without explicit permission.
+ * Free for personal, educational, and non-commercial use.
+ * Commercial use requires a paid license. See LICENSE.md for details.
+ */
 /**
  * Generates 10-language SRT subtitle files and YOUTUBE_UPLOAD_GUIDE.md
  * (localized titles, descriptions, tags, pinned comments) in E:\chronex_youtube\.

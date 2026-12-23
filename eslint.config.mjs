@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2025-present Aleks Fishan. All rights reserved.
+ * This code is proprietary and is not licensed for reuse without explicit permission.
+ * Free for personal, educational, and non-commercial use.
+ * Commercial use requires a paid license. See LICENSE.md for details.
+ */
+
 import typescriptEslint from "@typescript-eslint/eslint-plugin";
 import tsParser from "@typescript-eslint/parser";
 

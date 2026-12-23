@@ -1,3 +1,11 @@
+// src/mcp/types.ts
+/*
+ * Copyright (c) 2025-present Aleks Fishan. All rights reserved.
+ * This code is proprietary and is not licensed for reuse without explicit permission.
+ * Free for personal, educational, and non-commercial use.
+ * Commercial use requires a paid license. See LICENSE.md for details.
+ */
+
 /**
  * MCP (Model Context Protocol) and Chronex Bridge Types
  */

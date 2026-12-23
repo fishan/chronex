@@ -1,4 +1,11 @@
 #!/usr/bin/env node
+// scripts/record-gifs.js
+/*
+ * Copyright (c) 2025-present Aleks Fishan. All rights reserved.
+ * This code is proprietary and is not licensed for reuse without explicit permission.
+ * Free for personal, educational, and non-commercial use.
+ * Commercial use requires a paid license. See LICENSE.md for details.
+ */
 /**
  * Automated VS Code GIF recorder for Chronex using native VS Code + Playwright CDP + ffmpeg-static.
  * Launches the local VS Code binary from .vscode-test with --remote-debugging-port,

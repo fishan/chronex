@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2025-present Aleks Fishan. All rights reserved.
+ * This code is proprietary and is not licensed for reuse without explicit permission.
+ * Free for personal, educational, and non-commercial use.
+ * Commercial use requires a paid license. See LICENSE.md for details.
+ */
+
 // Cloudflare Pages Function: POST /api/checkout
 // Creates a Stripe Checkout Session for Commercial (1 seat) or Team (5+ seats) subscriptions
 // with regional PPP pricing and automatic B2B tax ID collection.

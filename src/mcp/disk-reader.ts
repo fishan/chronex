@@ -1,3 +1,11 @@
+// src/mcp/disk-reader.ts
+/*
+ * Copyright (c) 2025-present Aleks Fishan. All rights reserved.
+ * This code is proprietary and is not licensed for reuse without explicit permission.
+ * Free for personal, educational, and non-commercial use.
+ * Commercial use requires a paid license. See LICENSE.md for details.
+ */
+
 import { CdiffService, CdiffOptions } from '@fishan/cdiff';
 
 const CdiffOptions: CdiffOptions = {

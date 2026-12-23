@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2025-present Aleks Fishan. All rights reserved.
+ * This code is proprietary and is not licensed for reuse without explicit permission.
+ * Free for personal, educational, and non-commercial use.
+ * Commercial use requires a paid license. See LICENSE.md for details.
+ */
+
 // Cloudflare Pages Function: GET /api/license-from-session?session_id=cs_...
 // Verifies a completed Stripe Checkout Session and immediately signs & returns
 // the offline Ed25519 license key for display on success.html.

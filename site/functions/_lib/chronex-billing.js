@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2025-present Aleks Fishan. All rights reserved.
+ * This code is proprietary and is not licensed for reuse without explicit permission.
+ * Free for personal, educational, and non-commercial use.
+ * Commercial use requires a paid license. See LICENSE.md for details.
+ */
+
 // Shared billing & Ed25519 license signing helpers for Cloudflare Pages Functions.
 // Note: Directory prefix "_" ensures Cloudflare Pages does not expose this as a public route.
 

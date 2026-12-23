@@ -1,3 +1,10 @@
+/*
+ * Copyright (c) 2025-present Aleks Fishan. All rights reserved.
+ * This code is proprietary and is not licensed for reuse without explicit permission.
+ * Free for personal, educational, and non-commercial use.
+ * Commercial use requires a paid license. See LICENSE.md for details.
+ */
+
 // Cloudflare Pages Function: GET /api/geo
 // Returns the visitor's ISO country code and PPP pricing tier derived from Cloudflare's edge IP geolocation.
 
