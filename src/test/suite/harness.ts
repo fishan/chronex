@@ -236,12 +236,13 @@ export class TestHarness {
             update: (key: string, value: any) => Promise.resolve(),
         };
 
-        const mockSecretStorage: vscode.SecretStorage = {
+        const mockSecretStorage = {
+            keys: async () => [] as string[],
             get: async (key: string) => undefined,
             store: async (key: string, value: string) => {},
             delete: async (key: string) => {},
             onDidChange: new vscode.EventEmitter<vscode.SecretStorageChangeEvent>().event,
-        };
+        } as unknown as vscode.SecretStorage;
 
         return {
             extensionUri: vscode.Uri.file(this.workspaceRoot),
