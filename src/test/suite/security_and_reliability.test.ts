@@ -600,18 +600,28 @@ suite('Chronex Security & Reliability Suite', () => {
             JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'test', version: '1.0' } } }),
             JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
             JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'chronex_status', arguments: {} } }),
-            JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'chronex_workshop_read_note', arguments: { noteId: 'note-evil' } } })
+            JSON.stringify({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'chronex_workshop_read_note', arguments: { noteId: 'note-evil' } } }),
+            JSON.stringify({ jsonrpc: '2.0', id: 5, method: 'prompts/list', params: {} }),
+            JSON.stringify({ jsonrpc: '2.0', id: 6, method: 'prompts/get', params: { name: 'safe_ab_experiment', arguments: { goal: 'cache layer' } } }),
+            JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'resources/list', params: {} }),
+            JSON.stringify({ jsonrpc: '2.0', id: 8, method: 'resources/read', params: { uri: 'chronex://status' } }),
+            JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'ping', params: {} })
         ].join('\n') + '\n';
 
-        const res = cp.spawnSync(process.execPath, [serverEntry, '--workspace', workspaceRoot], {
+        const res = cp.spawnSync(process.execPath, [serverEntry], {
             input: payload,
             encoding: 'utf8',
+            env: { ...process.env, CHRONEX_WORKSPACE: workspaceRoot },
             timeout: 10000
         });
 
         assert.strictEqual(res.status, 0, `MCP server exited with ${res.status}: ${res.stderr}`);
         const responses = res.stdout.split(/\r?\n/).filter(l => l.trim()).map(l => JSON.parse(l));
         const byId = new Map<number, any>(responses.map(r => [r.id, r]));
+
+        const initRes = byId.get(1).result;
+        assert.ok(typeof initRes.instructions === 'string' && initRes.instructions.includes('Chronex'), 'initialize must publish instructions');
+        assert.ok(initRes.capabilities.tools && initRes.capabilities.prompts && initRes.capabilities.resources, 'initialize must declare tools, prompts, and resources capabilities');
 
         assert.strictEqual(byId.get(2).result.tools.length, 34, 'MCP server must expose exactly 34 tools');
         const statusText = byId.get(3).result.content[0].text;
@@ -621,5 +631,11 @@ suite('Chronex Security & Reliability Suite', () => {
         const evilStr = JSON.stringify(evilResp);
         assert.strictEqual(evilStr.includes('ULTRA_SECRET_MCP_VALUE'), false, 'MCP must NEVER leak outside file content');
         assert.ok(evilResp.result?.isError === true || evilResp.error, 'Path traversal tool call must fail');
+
+        assert.strictEqual(byId.get(5).result.prompts.length, 4, 'MCP server must expose 4 prompts');
+        assert.ok(byId.get(6).result.messages[0].content.text.includes('cache layer'), 'prompts/get should render prompt text');
+        assert.strictEqual(byId.get(7).result.resources.length, 4, 'MCP server must expose 4 resources');
+        assert.ok(byId.get(8).result.contents[0].text.includes('track-main'), 'resources/read chronex://status should return status JSON');
+        assert.deepStrictEqual(byId.get(9).result, {}, 'ping should respond with empty object');
     });
 });

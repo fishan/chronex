@@ -2,19 +2,18 @@
 FROM node:22-alpine AS builder
 WORKDIR /app
 
-COPY package.json package-lock.json tsconfig.json ./
-RUN npm ci
+COPY package.json package-lock.json tsconfig.json esbuild.js ./
+RUN npm ci --legacy-peer-deps
 
 COPY src ./src
-RUN npm run compile
+RUN npm run bundle
 
 FROM node:22-alpine
 WORKDIR /app
 
-COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
-
-COPY --from=builder /app/out ./out
+COPY --from=builder /app/out/mcp/server.js ./out/mcp/server.js
 RUN mkdir -p /workspace
 
-ENTRYPOINT ["node", "/app/out/mcp/server.js", "--workspace", "/workspace"]
+ENV CHRONEX_WORKSPACE=/workspace
+
+ENTRYPOINT ["node", "/app/out/mcp/server.js"]

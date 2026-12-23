@@ -665,6 +665,74 @@ const TOOLS: IMcpTool[] = [
     }
 ];
 
+const SERVER_INSTRUCTIONS = [
+    'Chronex is a 100% local Code Time Machine, token-saving AST search engine, and experiment sandbox (Tracks & Checkpoints) for VS Code, Cursor, Windsurf, and headless AI agents.',
+    'Follow these guidelines to save tokens and prevent Context Rot:',
+    '1. Before reading large files whole, call chronex_find_entity, chronex_find_callers, or chronex_get_recent_episodes to fetch only the exact function/class bodies you need.',
+    '2. To inspect how a function evolved over time or across branches, call chronex_get_entity_history or chronex_compare_entity_across_tracks instead of loading multiple full file snapshots.',
+    '3. Before risky refactors or experiments, call chronex_create_checkpoint or chronex_create_track so work can be rolled back in one click without touching Git.',
+    '4. Check chronex_status first: if aiModeActive is false, wrap console/script edits with chronex_begin_external_edit / chronex_end_external_edit or call chronex_commit_changes after writing files.',
+    '5. Use Workshop notes (chronex_workshop_create_or_update_note) for persistent checklists and Margin Notes (chronex_margin_note_add) for private inline code reviews without polluting Git.'
+].join('\n');
+
+const PROMPTS = [
+    {
+        name: 'structured_feature_delivery',
+        description: 'Full Chronex workflow: isolate work on a Track, maintain a Workshop TODO checklist, save milestone Checkpoints, leave private Margin Notes, and promote to Mainstream.',
+        arguments: [
+            { name: 'task', description: 'Short description of the feature or bugfix to deliver', required: true }
+        ]
+    },
+    {
+        name: 'safe_ab_experiment',
+        description: 'Test two alternative implementations on isolated Chronex Tracks without touching Git, then compare changed functions across both tracks.',
+        arguments: [
+            { name: 'goal', description: 'What two approaches you want to compare', required: true }
+        ]
+    },
+    {
+        name: 'anti_context_rot',
+        description: 'Keep context clean and minimize token burn by querying Chronex AST entity search, callers, and entity history instead of reading full files.',
+        arguments: [
+            { name: 'symbol', description: 'Target function, class, or area to investigate', required: false }
+        ]
+    },
+    {
+        name: 'ai_margin_code_review',
+        description: 'Review recent Chronex episodes and attach private inline Margin Notes directly to source lines without modifying source code or Git.',
+        arguments: [
+            { name: 'scope', description: 'Episode scope: active, mainstream, or all (default: active)', required: false }
+        ]
+    }
+];
+
+const RESOURCES = [
+    {
+        uri: 'chronex://status',
+        name: 'Chronex Workspace Status',
+        description: 'Active track, Mainstream lineage path, workspace root, tracking summary, and AI Mode state.',
+        mimeType: 'application/json'
+    },
+    {
+        uri: 'chronex://tracks',
+        name: 'Chronex Tracks Tree',
+        description: 'All isolated experiment tracks with hierarchy, status, and Mainstream lineage markers.',
+        mimeType: 'application/json'
+    },
+    {
+        uri: 'chronex://recent-episodes',
+        name: 'Recent Editing Episodes',
+        description: 'Latest grouped editing episodes with added, modified, and deleted files and code entities.',
+        mimeType: 'application/json'
+    },
+    {
+        uri: 'chronex://workshop',
+        name: 'Workshop Workbenches & Notes',
+        description: 'All Workbenches, attached project files, and Markdown TODO notes with checklist progress.',
+        mimeType: 'application/json'
+    }
+];
+
 class ChronexMcpServer {
     private workspaceRoot: string = process.cwd();
     private chroniclesDir: string | null = null;
@@ -672,11 +740,17 @@ class ChronexMcpServer {
 
     constructor() {
         const args = process.argv.slice(2);
+        let explicitWorkspace: string | null = null;
         for (let i = 0; i < args.length; i++) {
             if (args[i] === '--workspace' && args[i + 1]) {
-                this.workspaceRoot = path.resolve(args[i + 1]);
+                explicitWorkspace = path.resolve(args[i + 1]);
                 i++;
             }
+        }
+        if (explicitWorkspace) {
+            this.workspaceRoot = explicitWorkspace;
+        } else if (process.env.CHRONEX_WORKSPACE && process.env.CHRONEX_WORKSPACE.trim()) {
+            this.workspaceRoot = path.resolve(process.env.CHRONEX_WORKSPACE.trim());
         }
 
         const found = ChronexDiskReader.findChroniclesDir(this.workspaceRoot);
@@ -1333,19 +1407,101 @@ class ChronexMcpServer {
                     result: {
                         protocolVersion: '2024-11-05',
                         capabilities: {
-                            tools: {}
+                            tools: {},
+                            prompts: {},
+                            resources: {}
                         },
                         serverInfo: {
                             name: 'chronex-mcp',
-                            version: '0.2.0'
-                        }
+                            version: '0.0.13'
+                        },
+                        instructions: SERVER_INSTRUCTIONS
                     }
                 };
                 this.send(response);
                 return;
             }
 
+            if (method === 'ping') {
+                this.send({ jsonrpc: '2.0', id, result: {} });
+                return;
+            }
+
             if (method === 'notifications/initialized') {
+                return;
+            }
+
+            if (method === 'prompts/list') {
+                this.send({
+                    jsonrpc: '2.0',
+                    id,
+                    result: { prompts: PROMPTS }
+                });
+                return;
+            }
+
+            if (method === 'prompts/get') {
+                const promptName = params?.name;
+                const promptArgs = params?.arguments || {};
+                const promptText = this.buildPromptText(promptName, promptArgs);
+                if (!promptText) {
+                    this.send({
+                        jsonrpc: '2.0',
+                        id,
+                        error: { code: -32602, message: `Unknown prompt: ${promptName}` }
+                    });
+                    return;
+                }
+                const meta = PROMPTS.find(p => p.name === promptName);
+                this.send({
+                    jsonrpc: '2.0',
+                    id,
+                    result: {
+                        description: meta?.description || '',
+                        messages: [
+                            {
+                                role: 'user',
+                                content: { type: 'text', text: promptText }
+                            }
+                        ]
+                    }
+                });
+                return;
+            }
+
+            if (method === 'resources/list') {
+                this.send({
+                    jsonrpc: '2.0',
+                    id,
+                    result: { resources: RESOURCES }
+                });
+                return;
+            }
+
+            if (method === 'resources/read') {
+                const uri = params?.uri;
+                try {
+                    const data = await this.readResource(uri);
+                    this.send({
+                        jsonrpc: '2.0',
+                        id,
+                        result: {
+                            contents: [
+                                {
+                                    uri,
+                                    mimeType: 'application/json',
+                                    text: JSON.stringify(data, null, 2)
+                                }
+                            ]
+                        }
+                    });
+                } catch (error: any) {
+                    this.send({
+                        jsonrpc: '2.0',
+                        id,
+                        error: { code: -32602, message: error.message || `Failed to read resource: ${uri}` }
+                    });
+                }
                 return;
             }
 
@@ -1407,6 +1563,68 @@ class ChronexMcpServer {
                 });
             }
         });
+    }
+
+    private buildPromptText(name: string, args: Record<string, any>): string | null {
+        switch (name) {
+            case 'structured_feature_delivery': {
+                const task = args.task || '<describe task>';
+                return [
+                    `Work on "${task}" using Chronex MCP with full traceability:`,
+                    '1. Call chronex_status and create a dedicated Track (chronex_create_track) for this task.',
+                    '2. Create or update a Workshop Workbench and Markdown TODO checklist (chronex_workshop_create_workbench, chronex_workshop_create_or_update_note).',
+                    '3. Use chronex_find_entity and chronex_find_callers to locate target code instead of reading entire large files.',
+                    '4. Wrap disk edits with chronex_begin_external_edit / chronex_end_external_edit (or chronex_commit_changes if AI mode is off).',
+                    '5. Check off completed items (- [x]) in the Workshop note and save a named Checkpoint (chronex_create_checkpoint) at each milestone.',
+                    '6. Leave review notes on tricky lines using chronex_margin_note_add (never pollute source code with temporary AI comments).',
+                    '7. Once verified, mark the Track as Mainstream (chronex_set_mainstream).'
+                ].join('\n');
+            }
+            case 'safe_ab_experiment': {
+                const goal = args.goal || '<two approaches>';
+                return [
+                    `Run a safe A/B experiment for "${goal}" without touching Git:`,
+                    '1. Pin a safety Checkpoint on the current track (chronex_create_checkpoint: "Before A/B experiment").',
+                    '2. Create Track A (exp/approach-a), implement the first approach, and commit via Chronex.',
+                    '3. Switch back to the baseline track (chronex_switch_track), create Track B (exp/approach-b), and implement the second approach.',
+                    '4. Compare changed functions across both tracks using chronex_compare_entity_across_tracks and summarize pros/cons so I can choose the Mainstream winner.'
+                ].join('\n');
+            }
+            case 'anti_context_rot': {
+                const target = args.symbol ? ` focusing on "${args.symbol}"` : '';
+                return [
+                    `Keep our context window clean and minimize token usage using Chronex MCP${target}:`,
+                    '- Never read entire large files when you only need one function or its callers—call chronex_find_entity, chronex_find_callers, and chronex_get_recent_episodes first.',
+                    '- To understand why a function changed previously, call chronex_get_entity_history instead of loading multiple full file versions.',
+                    '- Summarize our progress into a Workshop note so a fresh session can resume immediately.'
+                ].join('\n');
+            }
+            case 'ai_margin_code_review': {
+                const scope = args.scope || 'active';
+                return [
+                    `Review recent Chronex episodes (chronex_get_recent_episodes with scope="${scope}").`,
+                    'For every potential bug, edge case, or architectural trade-off, attach a private inline Margin Note directly on that line using chronex_margin_note_add—do NOT modify source files or pollute Git.',
+                    'Then create a concise summary checklist in a Workshop note.'
+                ].join('\n');
+            }
+            default:
+                return null;
+        }
+    }
+
+    private async readResource(uri: string): Promise<any> {
+        switch (uri) {
+            case 'chronex://status':
+                return this.handleToolCall('chronex_status', {});
+            case 'chronex://tracks':
+                return this.handleToolCall('chronex_list_tracks', {});
+            case 'chronex://recent-episodes':
+                return this.handleToolCall('chronex_get_recent_episodes', { limit: 15, scope: 'all' });
+            case 'chronex://workshop':
+                return this.handleToolCall('chronex_workshop_list', {});
+            default:
+                throw new Error(`Unknown resource URI: ${uri}`);
+        }
     }
 
     private send(obj: any): void {
