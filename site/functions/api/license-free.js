@@ -14,6 +14,8 @@
 // Optional KV namespace binding:
 //   CHRONEX_STATS             (stores total count and counts by language/country)
 
+import { checkRateLimit } from '../_lib/chronex-billing.js';
+
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -45,10 +47,21 @@ export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
+const FREE_LICENSE_RATE_LIMIT = 10; // max 10 requests per 10-minute window per IP
+const RATE_WINDOW_SECONDS = 600;
+
 export async function onRequestPost(context) {
   const { request, env } = context;
 
   try {
+    const allowed = await checkRateLimit(env.CHRONEX_STATS, request, 'free', FREE_LICENSE_RATE_LIMIT, RATE_WINDOW_SECONDS);
+    if (!allowed) {
+      return new Response(JSON.stringify({ ok: false, error: 'Too many requests. Please try again later.' }), {
+        status: 429,
+        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json', 'Retry-After': String(RATE_WINDOW_SECONDS) },
+      });
+    }
+
     const body = await request.json().catch(() => ({}));
     const privatePem = env.LICENSE_PRIVATE_KEY_PEM;
     if (!privatePem) {
@@ -58,9 +71,12 @@ export async function onRequestPost(context) {
       });
     }
 
-    const email = typeof body?.email === 'string' ? body.email.trim().slice(0, 200) : '';
-    const lang = typeof body?.language === 'string' ? body.language.trim().toLowerCase().slice(0, 16) : 'en';
-    const country = request.cf?.country || 'XX';
+    const email = typeof body?.email === 'string' ? body.email.trim().replace(/[\r\n]/g, '').slice(0, 200) : '';
+    const ALLOWED_LANGS = new Set(['en', 'ru', 'zh', 'ja', 'hi', 'fr', 'de', 'es', 'pt', 'it']);
+    const rawLang = typeof body?.language === 'string' ? body.language.trim().toLowerCase().split(/[-_]/)[0] : 'en';
+    const lang = ALLOWED_LANGS.has(rawLang) ? rawLang : 'other';
+    const rawCountry = typeof request.cf?.country === 'string' ? request.cf.country.trim().toUpperCase() : 'XX';
+    const country = /^[A-Z]{2}$/.test(rawCountry) ? rawCountry : 'XX';
 
     const payload = {
       licensee: email || 'Personal User',

@@ -20,6 +20,9 @@ import {
   issueLicenseFromMetadata,
   verifyStripeWebhookSignature,
   sendLicenseEmail,
+  sanitizeLang,
+  computeLicenseJti,
+  recordRevocationInKv,
 } from '../_lib/chronex-billing.js';
 
 async function bumpCounter(kv, key) {
@@ -73,6 +76,19 @@ export async function onRequestPost(context) {
 
   const kv = env.CHRONEX_STATS;
 
+  // Idempotency / replay guard for Stripe webhook retries (7-day TTL)
+  const eventKey = typeof event?.id === 'string' && event.id ? `evt:${event.id}` : null;
+  if (kv && eventKey) {
+    try {
+      const seen = await kv.get(eventKey);
+      if (seen) {
+        return jsonResponse({ ok: true, duplicate: true, event: event.type });
+      }
+    } catch {
+      // Proceed if KV check transiently fails
+    }
+  }
+
   try {
     if (event.type === 'checkout.session.completed') {
       const session = event.data && event.data.object;
@@ -85,14 +101,25 @@ export async function onRequestPost(context) {
       const customer = session.customer_details || {};
       const email = (customer.email || session.customer_email || '').trim();
       const licensee = (customer.name || email || 'Chronex Customer').trim();
+      const baseMs =
+        typeof session.created === 'number' && session.created > 0
+          ? session.created * 1000
+          : Date.now();
+      const safeLang = sanitizeLang(meta.lang);
+      const piId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
+      const jti = await computeLicenseJti(piId ? 'pi' : 'cs', piId || session.id);
 
-      const { licenseKey, payload } = await issueLicenseFromMetadata(privatePem, {
-        plan: meta.plan || 'commercial',
-        billing: meta.billing || 'yearly',
-        seats: meta.seats || '1',
-        email,
-        licensee,
-      });
+      const { licenseKey, payload } = await issueLicenseFromMetadata(
+        privatePem,
+        {
+          plan: meta.plan || 'commercial',
+          billing: meta.billing || 'yearly',
+          seats: meta.seats || '1',
+          email,
+          licensee,
+        },
+        { baseMs, jti }
+      );
 
       const emailed = await sendLicenseEmail(env, {
         to: email,
@@ -101,13 +128,14 @@ export async function onRequestPost(context) {
         seats: payload.seats,
         expiresAt: payload.expiresAt,
         licenseKey,
-        lang: meta.lang || 'en',
+        lang: safeLang,
       });
 
       await Promise.all([
         bumpCounter(kv, 'paid_licenses:total'),
         bumpCounter(kv, `paid_licenses:plan:${payload.plan}`),
-        bumpCounter(kv, `paid_licenses:lang:${(meta.lang || 'en').toLowerCase()}`),
+        bumpCounter(kv, `paid_licenses:lang:${safeLang}`),
+        kv && eventKey ? kv.put(eventKey, '1', { expirationTtl: 604800 }).catch(() => {}) : Promise.resolve(),
       ]);
 
       return jsonResponse({ ok: true, event: event.type, emailed });
@@ -136,14 +164,25 @@ export async function onRequestPost(context) {
 
       const email = (invoice.customer_email || '').trim();
       const licensee = (invoice.customer_name || email || 'Chronex Customer').trim();
+      const baseMs =
+        typeof invoice.created === 'number' && invoice.created > 0
+          ? invoice.created * 1000
+          : Date.now();
+      const safeLang = sanitizeLang(meta.lang);
+      const piId = typeof invoice.payment_intent === 'string' ? invoice.payment_intent : invoice.payment_intent?.id;
+      const jti = await computeLicenseJti(piId ? 'pi' : 'inv', piId || invoice.id);
 
-      const { licenseKey, payload } = await issueLicenseFromMetadata(privatePem, {
-        plan: meta.plan || 'commercial',
-        billing: meta.billing || 'yearly',
-        seats: meta.seats || '1',
-        email,
-        licensee,
-      });
+      const { licenseKey, payload } = await issueLicenseFromMetadata(
+        privatePem,
+        {
+          plan: meta.plan || 'commercial',
+          billing: meta.billing || 'yearly',
+          seats: meta.seats || '1',
+          email,
+          licensee,
+        },
+        { baseMs, jti }
+      );
 
       const emailed = await sendLicenseEmail(env, {
         to: email,
@@ -152,12 +191,37 @@ export async function onRequestPost(context) {
         seats: payload.seats,
         expiresAt: payload.expiresAt,
         licenseKey,
-        lang: meta.lang || 'en',
+        lang: safeLang,
       });
 
-      await bumpCounter(kv, 'paid_licenses:renewals');
+      await Promise.all([
+        bumpCounter(kv, 'paid_licenses:renewals'),
+        kv && eventKey ? kv.put(eventKey, '1', { expirationTtl: 604800 }).catch(() => {}) : Promise.resolve(),
+      ]);
 
       return jsonResponse({ ok: true, event: event.type, emailed });
+    }
+
+    if (
+      event.type === 'charge.refunded' ||
+      event.type === 'charge.dispute.created' ||
+      event.type === 'charge.dispute.funds_withdrawn'
+    ) {
+      const obj = event.data && event.data.object;
+      if (!obj) return jsonResponse({ ok: true, ignored: true });
+      if (event.type === 'charge.refunded' && !obj.refunded && !(Number(obj.amount_refunded) > 0)) {
+        return jsonResponse({ ok: true, skipped: 'not_refunded' });
+      }
+      const piId = typeof obj.payment_intent === 'string' ? obj.payment_intent : obj.payment_intent?.id;
+      const jti = await computeLicenseJti('pi', piId);
+      const revoked = jti ? await recordRevocationInKv(kv, jti) : false;
+
+      await Promise.all([
+        revoked ? bumpCounter(kv, 'paid_licenses:revoked') : Promise.resolve(),
+        kv && eventKey ? kv.put(eventKey, '1', { expirationTtl: 604800 }).catch(() => {}) : Promise.resolve(),
+      ]);
+
+      return jsonResponse({ ok: true, event: event.type, revoked, revokedJti: jti });
     }
 
     return jsonResponse({ ok: true, ignored: event.type });

@@ -17,7 +17,7 @@ import { TrackService } from './TrackService';
 import { HistoryService } from './HistoryService';
 import { ParserService } from './ParserService';
 import { IndexingService } from './IndexingService';
-import { normalizePath, matchesExclude, resolveSafeWorkspacePath, writeFileAtomic } from '../utils';
+import { normalizePath, matchesExclude, resolveSafeWorkspacePath, resolveSafeSubpath, writeFileAtomic, withChroniclesLock, getProtectedControlPathReason, isSensitiveSecretPath, isUncOrNetworkPath, isTrustedExternalStorage, trustExternalStorage, MAX_TRACKED_FILE_BYTES } from '../utils';
 
 type FileForCompare =
     | { type: 'explorer'; uri: vscode.Uri }
@@ -72,6 +72,8 @@ export class ChronicleService {
     private externalEditTimer: NodeJS.Timeout | null = null;
     private lastKnownFileStates: Map<string, string | null> = new Map();
     private commitLock: Promise<void> = Promise.resolve();
+    private pendingExternalStoragePath: string | null = null;
+    private static readonly TRUSTED_STORAGE_STATE_KEY = 'chronex.trustedExternalStorage';
 
     // --- AI mode: commit changes made on disk (by agents, scripts, console) without dialogs ---
     private aiWatcher?: vscode.FileSystemWatcher;
@@ -150,8 +152,102 @@ export class ChronicleService {
         );
     }
 
+    private isExternalStorageTrusted(resolvedStorage: string): boolean {
+        if (!resolvedStorage || isUncOrNetworkPath(resolvedStorage)) {
+            return false;
+        }
+        if (isTrustedExternalStorage(this.workspaceRoot, resolvedStorage)) {
+            return true;
+        }
+        try {
+            const wsKey = path.resolve(this.workspaceRoot).replace(/\\/g, '/').toLowerCase();
+            const targetKey = path.resolve(resolvedStorage).replace(/\\/g, '/').toLowerCase();
+            const map = this.context.globalState.get<Record<string, string[]>>(ChronicleService.TRUSTED_STORAGE_STATE_KEY, {});
+            const list = map[wsKey];
+            if (Array.isArray(list) && list.includes(targetKey)) {
+                // Keep user-level registry in sync so headless MCP can also access this trusted storage
+                trustExternalStorage(this.workspaceRoot, resolvedStorage);
+                return true;
+            }
+        } catch {
+            // ignore globalState read errors
+        }
+        return false;
+    }
+
+    public async trustExternalStoragePath(resolvedStorage: string): Promise<void> {
+        if (!resolvedStorage || isUncOrNetworkPath(resolvedStorage)) {
+            throw new Error('Cannot trust UNC/network storage path.');
+        }
+        trustExternalStorage(this.workspaceRoot, resolvedStorage);
+        try {
+            const wsKey = path.resolve(this.workspaceRoot).replace(/\\/g, '/').toLowerCase();
+            const targetKey = path.resolve(resolvedStorage).replace(/\\/g, '/').toLowerCase();
+            const map = { ...this.context.globalState.get<Record<string, string[]>>(ChronicleService.TRUSTED_STORAGE_STATE_KEY, {}) };
+            const existing = Array.isArray(map[wsKey]) ? [...map[wsKey]] : [];
+            if (!existing.includes(targetKey)) {
+                existing.push(targetKey);
+            }
+            map[wsKey] = existing;
+            await this.context.globalState.update(ChronicleService.TRUSTED_STORAGE_STATE_KEY, map);
+        } catch {
+            // ignore globalState write errors; user-level file already persisted
+        }
+    }
+
+    public async promptTrustExternalStorageIfNeeded(): Promise<boolean> {
+        if (!this.pendingExternalStoragePath || this.context.extensionMode === vscode.ExtensionMode.Test) {
+            return false;
+        }
+        const candidate = this.pendingExternalStoragePath;
+        this.pendingExternalStoragePath = null;
+        if (isUncOrNetworkPath(candidate)) {
+            return false;
+        }
+        const choice = await vscode.window.showWarningMessage(
+            `This workspace configures an external Chronex storage folder outside the project: ${candidate}`,
+            {
+                modal: true,
+                detail: 'To prevent untrusted repositories from redirecting your code history outside the project, confirm only if you configured and trust this folder. Your choice is saved outside the repository for both VS Code and MCP.'
+            },
+            'Trust & Use Storage',
+            'Ignore'
+        );
+        if (choice === 'Trust & Use Storage') {
+            await this.trustExternalStoragePath(candidate);
+            this.initializePaths(candidate);
+            this.tryResumeTracking();
+            this._onDidCommit.fire();
+            return true;
+        }
+        return false;
+    }
+
     private getStoragePathConfig(): string | null | undefined {
-        return vscode.workspace.getConfiguration('chronex').get('storagePath');
+        const cfg = vscode.workspace.getConfiguration('chronex');
+        const inspected = cfg.inspect<string>('storagePath');
+        const rawValue = cfg.get<string>('storagePath');
+        if (!rawValue || typeof rawValue !== 'string' || !rawValue.trim()) {
+            return undefined;
+        }
+        const trimmed = rawValue.trim();
+        // Always block UNC/SMB network paths to prevent NTLM hash leaks or remote code history exfiltration
+        if (isUncOrNetworkPath(trimmed)) {
+            console.warn(`[Chronex] Blocked UNC/network storagePath: "${trimmed}"`);
+            return undefined;
+        }
+        const resolved = path.isAbsolute(trimmed) ? path.resolve(trimmed) : path.resolve(this.workspaceRoot, trimmed);
+        // If storagePath came from workspace/folder settings (.vscode/settings.json inside a potentially untrusted repo),
+        // require it to be strictly inside workspaceRoot OR explicitly trusted by the user outside the repo.
+        const fromWorkspace = Boolean(inspected?.workspaceValue || inspected?.workspaceFolderValue);
+        if (fromWorkspace && !resolveSafeWorkspacePath(this.workspaceRoot, trimmed)) {
+            if (!this.isExternalStorageTrusted(resolved)) {
+                this.pendingExternalStoragePath = resolved;
+                console.warn(`[Chronex] External chronex.storagePath requires explicit user confirmation: "${resolved}"`);
+                return undefined;
+            }
+        }
+        return resolved;
     }
 
     private tryInitializeFromConfig(): boolean {
@@ -162,8 +258,21 @@ export class ChronicleService {
         }
         const defaultPath = path.join(this.workspaceRoot, '.chronicles');
         if (fs.existsSync(path.join(defaultPath, '.chronexed'))) {
-            this.initializePaths(defaultPath);
-            return true;
+            const safeDefault = resolveSafeWorkspacePath(this.workspaceRoot, '.chronicles');
+            if (safeDefault) {
+                this.initializePaths(safeDefault.absPath);
+                return true;
+            }
+            try {
+                const realDefault = fs.realpathSync(defaultPath);
+                if (!isUncOrNetworkPath(realDefault) && this.isExternalStorageTrusted(realDefault)) {
+                    this.initializePaths(realDefault);
+                    return true;
+                }
+            } catch {
+                // ignore broken symlink
+            }
+            console.warn('[Chronex] Ignored untrusted .chronicles symlink pointing outside workspace root.');
         }
         return false;
     }
@@ -234,6 +343,9 @@ export class ChronicleService {
 
     private isExcluded(relativePath: string): boolean {
         if (relativePath.startsWith('.chronicles') || relativePath.startsWith('.workshop')) {
+            return true;
+        }
+        if (isSensitiveSecretPath(relativePath)) {
             return true;
         }
 
@@ -364,6 +476,11 @@ export class ChronicleService {
             });
             if (!uris || uris.length === 0) { return false; }
             selectedPath = uris[0].fsPath;
+            if (isUncOrNetworkPath(selectedPath)) {
+                vscode.window.showErrorMessage('UNC/network paths are not allowed for Chronicle storage.');
+                return false;
+            }
+            await this.trustExternalStoragePath(selectedPath);
         }
 
         await vscode.workspace.getConfiguration('chronex').update('storagePath', selectedPath, vscode.ConfigurationTarget.Workspace);
@@ -1249,8 +1366,21 @@ export class ChronicleService {
             return;
         }
 
-        const relativePath = normalizePath(item.relativePath);
-        const fullPath = path.join(this.trackService.getWorkspaceRoot(), relativePath);
+        const wsRoot = this.trackService.getWorkspaceRoot();
+        const safe = resolveSafeWorkspacePath(wsRoot, item.relativePath);
+        if (
+            !safe || !safe.relPath
+            || getProtectedControlPathReason(safe.relPath, { blockIdeConfig: false })
+            || getProtectedControlPathReason(safe.realRelPath, { blockIdeConfig: false })
+            || isSensitiveSecretPath(safe.relPath)
+            || isSensitiveSecretPath(safe.realRelPath)
+        ) {
+            vscode.window.showErrorMessage(`Refused to restore unsafe, protected, or excluded secret path: "${item.relativePath}".`);
+            console.warn(`[ChronicleService.restoreFile] Blocked unsafe or protected restore path: ${item.relativePath}`);
+            return;
+        }
+        const relativePath = safe.relPath;
+        const fullPath = safe.absPath;
         // console.log(`[ChronicleService.restoreFile] Path determined:`, { relativePath, fullPath });
 
         if (fs.existsSync(fullPath)) {
@@ -1454,17 +1584,19 @@ export class ChronicleService {
     private appendCommitToLog(commit: TCommitTuple): void {
         const today = new Date(commit[0]).toISOString().split('T')[0];
         const logFilePath = path.join(this.logsDir, `${today}.json`);
-        let dailyLog: TCommitTuple[] = [];
-        if (fs.existsSync(logFilePath)) {
-            try {
-                const content = fs.readFileSync(logFilePath, 'utf-8');
-                if (content) {
-                    dailyLog = JSON.parse(content);
-                }
-            } catch (e) { }
-        }
-        dailyLog.push(commit);
-        writeFileAtomic(logFilePath, JSON.stringify(dailyLog), 'utf8');
+        withChroniclesLock(this.chroniclesDir, () => {
+            let dailyLog: TCommitTuple[] = [];
+            if (fs.existsSync(logFilePath)) {
+                try {
+                    const content = fs.readFileSync(logFilePath, 'utf-8');
+                    if (content) {
+                        dailyLog = JSON.parse(content);
+                    }
+                } catch (e) { }
+            }
+            dailyLog.push(commit);
+            writeFileAtomic(logFilePath, JSON.stringify(dailyLog), 'utf8');
+        });
         // console.log(`[CHRONEX DEBUG | appendCommitToLog] ==> Appended commit with timestamp ${commit[0]} to log file: ${path.basename(logFilePath)}. Write successful.`);
 
         this.indexingService.updateIndexForCommit(commit).catch(err => {
@@ -1475,15 +1607,32 @@ export class ChronicleService {
     }
 
     private writeChunk(relativePath: string, content: string | string[], isDelta: boolean): [number, number, number] {
-        const fileDeltaDir = path.join(this.deltasDir, relativePath);
+        const safeDeltasDir = resolveSafeSubpath(this.chroniclesDir, 'deltas');
+        if (!safeDeltasDir) {
+            throw new Error(`Unsafe deltas directory escapes chronicles root: "${this.chroniclesDir}"`);
+        }
+        const fileDeltaDir = resolveSafeSubpath(safeDeltasDir, relativePath);
+        if (!fileDeltaDir) {
+            throw new Error(`Unsafe chunk path escapes .chronicles/deltas: "${relativePath}"`);
+        }
         fs.mkdirSync(fileDeltaDir, { recursive: true });
 
         const chunkNumber = 1; // TODO: Implement chunk rotation
-        const chunkFilePath = path.join(fileDeltaDir, `${String(chunkNumber).padStart(4, '0')}.chunk`);
+        const chunkFileName = `${String(chunkNumber).padStart(4, '0')}.chunk`;
+        const chunkFilePath = resolveSafeSubpath(fileDeltaDir, chunkFileName);
+        if (!chunkFilePath) {
+            throw new Error(`Unsafe chunk file escapes .chronicles/deltas: "${relativePath}/${chunkFileName}"`);
+        }
         const offset = fs.existsSync(chunkFilePath) ? fs.statSync(chunkFilePath).size : 0;
         const contentAsString = Array.isArray(content) ? content.join('\n') : content;
         const dataToWrite = contentAsString + '\n---\n';
-        fs.appendFileSync(chunkFilePath, dataToWrite);
+        const fd = fs.openSync(chunkFilePath, 'a');
+        try {
+            fs.writeFileSync(fd, dataToWrite, 'utf8');
+            fs.fsyncSync(fd);
+        } finally {
+            fs.closeSync(fd);
+        }
         const length = Buffer.byteLength(dataToWrite, 'utf8');
 
         return [chunkNumber, offset, length];
@@ -1635,16 +1784,18 @@ export class ChronicleService {
 
             const today = new Date(timestamp).toISOString().split('T')[0];
             const logFilePath = path.join(this.logsDir, `${today}.json`);
-            let dailyLog: TCommitTuple[] = [];
+            withChroniclesLock(this.chroniclesDir, () => {
+                let dailyLog: TCommitTuple[] = [];
 
-            if (fs.existsSync(logFilePath)) {
-                try {
-                    const content = fs.readFileSync(logFilePath, 'utf-8');
-                    if (content) { dailyLog = JSON.parse(content); }
-                } catch (e) { /* ignore */ }
-            }
-            dailyLog.push(commit);
-            writeFileAtomic(logFilePath, JSON.stringify(dailyLog), 'utf8');
+                if (fs.existsSync(logFilePath)) {
+                    try {
+                        const content = fs.readFileSync(logFilePath, 'utf-8');
+                        if (content) { dailyLog = JSON.parse(content); }
+                    } catch (e) { /* ignore */ }
+                }
+                dailyLog.push(commit);
+                writeFileAtomic(logFilePath, JSON.stringify(dailyLog), 'utf8');
+            });
 
             this.indexingService.updateIndexForCommit(commit).catch(err => console.error(err));
 
@@ -1726,7 +1877,11 @@ export class ChronicleService {
                 continue;
             }
 
-            const { absPath, relPath: relativePath } = safe;
+            const { absPath, relPath: relativePath, realRelPath } = safe;
+            if (isSensitiveSecretPath(relativePath) || isSensitiveSecretPath(realRelPath)) {
+                skipped.push({ path: relativePath, reason: 'Sensitive secret/credential file is excluded by default.' });
+                continue;
+            }
 
             if (!fs.existsSync(absPath)) {
                 skipped.push({ path: relativePath, reason: 'File does not exist on disk.' });
@@ -2306,20 +2461,38 @@ export class ChronicleService {
 
     public async createFile(relPath: string, content: string): Promise<{ success: boolean; path: string; bytesWritten: number; trackingResult: any }> {
         const safe = resolveSafeWorkspacePath(this.workspaceRoot, relPath);
-        if (!safe) {
+        if (!safe || !safe.relPath) {
             throw new Error('Path is outside of workspace root or escapes via symlink.');
         }
 
-        const { absPath, relPath: relativePath } = safe;
-        fs.mkdirSync(path.dirname(absPath), { recursive: true });
-        fs.writeFileSync(absPath, content, 'utf8');
+        const { absPath, relPath: relativePath, realRelPath } = safe;
+        const protectedReason = getProtectedControlPathReason(relativePath, { blockIdeConfig: true })
+            || getProtectedControlPathReason(realRelPath, { blockIdeConfig: true });
+        if (protectedReason) {
+            throw new Error(`Refused to create protected control file "${relativePath}": ${protectedReason}`);
+        }
+        if (isSensitiveSecretPath(relativePath) || isSensitiveSecretPath(realRelPath)) {
+            throw new Error(`Refused to create sensitive secret/credential file via chronex_create_file: "${relativePath}".`);
+        }
+        if (fs.existsSync(absPath)) {
+            throw new Error(`File "${relativePath}" already exists. chronex_create_file does not overwrite existing files.`);
+        }
+        if (typeof content !== 'string' || content.includes('\0')) {
+            throw new Error('Invalid or binary file content.');
+        }
+        const bytesWritten = Buffer.byteLength(content, 'utf8');
+        if (bytesWritten > MAX_TRACKED_FILE_BYTES) {
+            throw new Error('File content exceeds 5MB limit.');
+        }
+
+        writeFileAtomic(absPath, content, 'utf8');
 
         const trackingResult = await this.trackFiles([relativePath]);
 
         return {
             success: true,
             path: relativePath,
-            bytesWritten: Buffer.byteLength(content, 'utf8'),
+            bytesWritten,
             trackingResult
         };
     }

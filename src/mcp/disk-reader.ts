@@ -17,7 +17,7 @@ const CdiffOptions: CdiffOptions = {
 };
 import * as fs from 'fs';
 import * as path from 'path';
-import { resolveSafeWorkspacePath, resolveSafeSubpath, writeFileAtomic, readTrackableFile, isSafeRegexPattern, withChroniclesLock } from '../utils';
+import { resolveSafeWorkspacePath, resolveSafeWorkshopNotePath, resolveSafeSubpath, writeFileAtomic, readTrackableFile, isBuiltinParserRegex, matchBuiltinParserRegex, precomputeCustomRuleMatches, withChroniclesLock, getProtectedControlPathReason, isSensitiveSecretPath, isUncOrNetworkPath, isTrustedExternalStorage, MAX_TRACKED_FILE_BYTES } from '../utils';
 
 const MAX_CHUNK_SIZE_BYTES = 1 * 1024 * 1024; // 1 MB chunk rotation threshold
 
@@ -64,7 +64,10 @@ export class ChronexDiskReader {
         const chunkFile = typeof chunkNum === 'number'
             ? `${String(chunkNum).padStart(4, '0')}.chunk`
             : String(chunkNum);
-        const deltasRoot = path.join(chroniclesDir, 'deltas');
+        const deltasRoot = resolveSafeSubpath(chroniclesDir, 'deltas');
+        if (!deltasRoot) {
+            return null;
+        }
         const chunkPath = resolveSafeSubpath(deltasRoot, norm, chunkFile);
         if (!chunkPath || !fs.existsSync(chunkPath)) {
             return null;
@@ -72,8 +75,11 @@ export class ChronexDiskReader {
         try {
             const chunkBuffer = Buffer.alloc(length);
             const fd = fs.openSync(chunkPath, 'r');
-            fs.readSync(fd, chunkBuffer, 0, length, offset);
-            fs.closeSync(fd);
+            try {
+                fs.readSync(fd, chunkBuffer, 0, length, offset);
+            } finally {
+                fs.closeSync(fd);
+            }
             return chunkBuffer.toString('utf8').replace(/\n---\n$/, '');
         } catch {
             return null;
@@ -82,7 +88,10 @@ export class ChronexDiskReader {
 
     public static writeChunkOnDisk(chroniclesDir: string, relativePath: string, content: string | string[], isDelta: boolean = false): [number, number, number] {
         const norm = relativePath.replace(/\\/g, '/');
-        const deltasRoot = path.join(chroniclesDir, 'deltas');
+        const deltasRoot = resolveSafeSubpath(chroniclesDir, 'deltas');
+        if (!deltasRoot) {
+            throw new Error(`Unsafe deltas directory escapes chronicles root: "${chroniclesDir}"`);
+        }
         const fileDeltaDir = resolveSafeSubpath(deltasRoot, norm);
         if (!fileDeltaDir) {
             throw new Error(`Unsafe chunk path escapes .chronicles/deltas: "${relativePath}"`);
@@ -97,18 +106,28 @@ export class ChronexDiskReader {
                 .sort((a, b) => a - b);
             if (existingChunks.length > 0) {
                 const latestNum = existingChunks[existingChunks.length - 1];
-                const latestPath = path.join(fileDeltaDir, `${String(latestNum).padStart(4, '0')}.chunk`);
-                const latestSize = fs.existsSync(latestPath) ? fs.statSync(latestPath).size : 0;
+                const latestPath = resolveSafeSubpath(fileDeltaDir, `${String(latestNum).padStart(4, '0')}.chunk`);
+                const latestSize = latestPath && fs.existsSync(latestPath) ? fs.statSync(latestPath).size : 0;
                 chunkNumber = latestSize >= MAX_CHUNK_SIZE_BYTES ? latestNum + 1 : latestNum;
             }
         } catch {
             chunkNumber = 1;
         }
-        const chunkFilePath = path.join(fileDeltaDir, `${String(chunkNumber).padStart(4, '0')}.chunk`);
+        const chunkFileName = `${String(chunkNumber).padStart(4, '0')}.chunk`;
+        const chunkFilePath = resolveSafeSubpath(fileDeltaDir, chunkFileName);
+        if (!chunkFilePath) {
+            throw new Error(`Unsafe chunk file escapes .chronicles/deltas: "${relativePath}/${chunkFileName}"`);
+        }
         const offset = fs.existsSync(chunkFilePath) ? fs.statSync(chunkFilePath).size : 0;
         const contentAsString = Array.isArray(content) ? content.join('\n') : content;
         const dataToWrite = contentAsString + '\n---\n';
-        fs.appendFileSync(chunkFilePath, dataToWrite, 'utf8');
+        const fd = fs.openSync(chunkFilePath, 'a');
+        try {
+            fs.writeFileSync(fd, dataToWrite, 'utf8');
+            fs.fsyncSync(fd);
+        } finally {
+            fs.closeSync(fd);
+        }
         const length = Buffer.byteLength(dataToWrite, 'utf8');
         return [chunkNumber, offset, length];
     }
@@ -238,18 +257,39 @@ export class ChronexDiskReader {
                         .replace(/,\s*([}\]])/g, '$1');
                     const parsed = JSON.parse(rawSettings);
                     if (parsed && typeof parsed['chronex.storagePath'] === 'string') {
-                        const configured = path.resolve(current, parsed['chronex.storagePath']);
-                        if (fs.existsSync(path.join(configured, '.chronexed'))) {
-                            return { workspaceRoot: current, chroniclesDir: configured };
+                        const rawStorage = parsed['chronex.storagePath'].trim();
+                        // Security: never follow UNC network paths; external paths require user trust outside the repo
+                        if (rawStorage && !isUncOrNetworkPath(rawStorage)) {
+                            const safeStorage = resolveSafeWorkspacePath(current, rawStorage);
+                            if (safeStorage && fs.existsSync(path.join(safeStorage.absPath, '.chronexed'))) {
+                                return { workspaceRoot: current, chroniclesDir: safeStorage.absPath };
+                            }
+                            if (!safeStorage) {
+                                const absStorage = path.isAbsolute(rawStorage) ? path.resolve(rawStorage) : path.resolve(current, rawStorage);
+                                if (isTrustedExternalStorage(current, absStorage) && fs.existsSync(path.join(absStorage, '.chronexed'))) {
+                                    return { workspaceRoot: current, chroniclesDir: absStorage };
+                                }
+                            }
                         }
                     }
                 } catch {}
             }
 
-            // 2. Check standard .chronicles folder
+            // 2. Check standard .chronicles folder (block untrusted symlink escaping workspace root)
             const candidate = path.join(current, '.chronicles');
             if (fs.existsSync(candidate) && fs.existsSync(path.join(candidate, '.chronexed'))) {
-                return { workspaceRoot: current, chroniclesDir: candidate };
+                const safeDefault = resolveSafeWorkspacePath(current, '.chronicles');
+                if (safeDefault) {
+                    return { workspaceRoot: current, chroniclesDir: safeDefault.absPath };
+                }
+                try {
+                    const realCandidate = fs.realpathSync(candidate);
+                    if (!isUncOrNetworkPath(realCandidate) && isTrustedExternalStorage(current, realCandidate)) {
+                        return { workspaceRoot: current, chroniclesDir: realCandidate };
+                    }
+                } catch {
+                    // ignore unreadable symlink
+                }
             }
 
             // 3. Check if .chronexed is in current directory directly
@@ -441,6 +481,20 @@ export class ChronexDiskReader {
             'void', 'this', 'super', 'null', 'undefined', 'true', 'false'
         ]);
 
+        const entityTypes = Object.keys(config);
+        const allPatterns: string[] = [];
+        for (const et of entityTypes) {
+            const group = config[et];
+            if (!group || !Array.isArray(group.rules)) { continue; }
+            for (const rule of group.rules) {
+                if (rule && typeof rule.regex === 'string') {
+                    allPatterns.push(rule.regex);
+                }
+            }
+        }
+        const effectiveDeadline = Date.now() + 500;
+        const customMatches = precomputeCustomRuleMatches(allPatterns, content.split('\n'));
+
         const parseRange = (text: string, startLineNumber: number): IParsedEntity[] => {
             const lines = text.split('\n');
             const isIndentBased = filePath.endsWith('.py');
@@ -499,75 +553,77 @@ export class ChronexDiskReader {
 
             let i = 0;
             while (i < lines.length) {
+                if (Date.now() > effectiveDeadline) {
+                    break;
+                }
                 const line = lines[i].trimEnd();
+                if (line.length > 4096) {
+                    i++;
+                    continue;
+                }
                 const currentLineNumber = startLineNumber + i;
+                const globalLineIdx = currentLineNumber - 1;
                 let entityFound = false;
 
-                for (const currentEntityType of Object.keys(config)) {
+                for (const currentEntityType of entityTypes) {
                     const group = config[currentEntityType];
                     if (!group || !Array.isArray(group.rules)) { continue; }
 
                     for (const rule of group.rules) {
-                        if (!isSafeRegexPattern(rule.regex)) {
-                            continue;
-                        }
-                        try {
-                            const regex = new RegExp(rule.regex);
-                            const match = line.match(regex);
-                            if (match) {
-                                const label = (match[rule.labelCaptureGroup] || match[0]).trim();
-                                if (currentEntityType === 'functions' && EXCLUDED_FUNCTION_NAMES.has(label)) {
+                        const match = isBuiltinParserRegex(rule.regex)
+                            ? matchBuiltinParserRegex(rule.regex, line)
+                            : (customMatches.get(rule.regex)?.get(globalLineIdx) ?? null);
+                        if (match) {
+                            const label = (match[rule.labelCaptureGroup] || match[0] || '').trim();
+                            if (currentEntityType === 'functions' && EXCLUDED_FUNCTION_NAMES.has(label)) {
+                                continue;
+                            }
+                            let closingIndex = i;
+                            let signatureEndIndex = i;
+                            let openingBraceIndex = -1;
+
+                            if (['classes', 'functions'].includes(currentEntityType)) {
+                                if (!isIndentBased) {
+                                    for (let k = i; k < lines.length; k++) {
+                                        if (lines[k].includes('{')) {
+                                            openingBraceIndex = k;
+                                            signatureEndIndex = k;
+                                            closingIndex = findEntityEnd(k, 0);
+                                            break;
+                                        }
+                                    }
+                                } else {
+                                    openingBraceIndex = i;
+                                    signatureEndIndex = i;
+                                    closingIndex = findEntityEnd(i, getIndent(lines[i]));
+                                }
+                                if (closingIndex === -1 || closingIndex < openingBraceIndex) {
                                     continue;
                                 }
-                                let closingIndex = i;
-                                let signatureEndIndex = i;
-                                let openingBraceIndex = -1;
-
-                                if (['classes', 'functions'].includes(currentEntityType)) {
-                                    if (!isIndentBased) {
-                                        for (let k = i; k < lines.length; k++) {
-                                            if (lines[k].includes('{')) {
-                                                openingBraceIndex = k;
-                                                signatureEndIndex = k;
-                                                closingIndex = findEntityEnd(k, 0);
-                                                break;
-                                            }
-                                        }
-                                    } else {
-                                        openingBraceIndex = i;
-                                        signatureEndIndex = i;
-                                        closingIndex = findEntityEnd(i, getIndent(lines[i]));
-                                    }
-                                    if (closingIndex === -1 || closingIndex < openingBraceIndex) {
-                                        continue;
-                                    }
-                                }
-
-                                const entityContent = lines.slice(i, closingIndex + 1).join('\n');
-                                const newEntity: IParsedEntity = {
-                                    id: `${filePrefix}${currentEntityType}_${label}_${currentLineNumber}`,
-                                    label,
-                                    type: currentEntityType.endsWith('s') ? currentEntityType.slice(0, -1) : currentEntityType,
-                                    signature: lines.slice(i, signatureEndIndex + 1).join('\n').trim(),
-                                    content: entityContent,
-                                    startLine: currentLineNumber,
-                                    endLine: startLineNumber + closingIndex,
-                                    children: []
-                                };
-
-                                if (currentEntityType === 'classes' && openingBraceIndex !== -1 && closingIndex > openingBraceIndex) {
-                                    const bodyContent = lines.slice(openingBraceIndex + 1, closingIndex).join('\n');
-                                    const bodyStartLine = startLineNumber + (openingBraceIndex + 1);
-                                    newEntity.children = parseRange(bodyContent, bodyStartLine);
-                                }
-
-                                entities.push(newEntity);
-                                i = closingIndex + 1;
-                                entityFound = true;
-                                break;
                             }
-                        } catch {
-                            // ignore invalid regex
+
+                            const entityContent = lines.slice(i, closingIndex + 1).join('\n');
+                            const newEntity: IParsedEntity = {
+                                id: `${filePrefix}${currentEntityType}_${label}_${currentLineNumber}`,
+                                label,
+                                type: currentEntityType.endsWith('s') ? currentEntityType.slice(0, -1) : currentEntityType,
+                                signature: lines.slice(i, signatureEndIndex + 1).join('\n').trim(),
+                                content: entityContent,
+                                startLine: currentLineNumber,
+                                endLine: startLineNumber + closingIndex,
+                                children: []
+                            };
+
+                            if (currentEntityType === 'classes' && openingBraceIndex !== -1 && closingIndex > openingBraceIndex) {
+                                const bodyContent = lines.slice(openingBraceIndex + 1, closingIndex).join('\n');
+                                const bodyStartLine = startLineNumber + (openingBraceIndex + 1);
+                                newEntity.children = parseRange(bodyContent, bodyStartLine);
+                            }
+
+                            entities.push(newEntity);
+                            i = closingIndex + 1;
+                            entityFound = true;
+                            break;
                         }
                     }
                     if (entityFound) { break; }
@@ -668,7 +724,7 @@ export class ChronexDiskReader {
                 const notes = (node.content || [])
                     .filter((c: any) => c.type === 'note')
                     .map((n: any) => {
-                        const safe = resolveSafeWorkspacePath(workspaceRoot, n.filePath);
+                        const safe = resolveSafeWorkshopNotePath(workspaceRoot, n.filePath);
                         const cl = safe && fs.existsSync(safe.absPath)
                             ? parseChecklist(fs.readFileSync(safe.absPath, 'utf8'))
                             : { total: 0, checked: 0, unchecked: 0 };
@@ -726,9 +782,9 @@ export class ChronexDiskReader {
         if (!found) {
             throw new Error(`Note "${params.noteId || params.title || ''}" not found.`);
         }
-        const safe = resolveSafeWorkspacePath(workspaceRoot, found.note.filePath);
+        const safe = resolveSafeWorkshopNotePath(workspaceRoot, found.note.filePath);
         if (!safe) {
-            throw new Error(`Note path "${found.note.filePath}" escapes workspace root.`);
+            throw new Error(`Note path "${found.note.filePath}" must be a .md file inside .workshop/notes/.`);
         }
         const content = fs.existsSync(safe.absPath) ? fs.readFileSync(safe.absPath, 'utf8') : '';
         return {
@@ -780,7 +836,8 @@ export class ChronexDiskReader {
                         rel.startsWith('.chronicles') ||
                         rel.startsWith('.workshop') ||
                         rel.startsWith('.git') ||
-                        rel.startsWith('.vscode')
+                        rel.startsWith('.vscode') ||
+                        isSensitiveSecretPath(rel)
                     ) {
                         continue;
                     }
@@ -863,7 +920,11 @@ export class ChronexDiskReader {
                 skipped.push({ path: inputPath, reason: 'Path is outside workspace root or escapes via symlink.' });
                 continue;
             }
-            const { absPath, relPath: rel } = safe;
+            const { absPath, relPath: rel, realRelPath } = safe;
+            if (isSensitiveSecretPath(rel) || isSensitiveSecretPath(realRelPath)) {
+                skipped.push({ path: rel, reason: 'Sensitive secret/credential file is excluded by default.' });
+                continue;
+            }
 
             const readRes = readTrackableFile(absPath);
             if (!readRes.ok) {
@@ -993,7 +1054,11 @@ export class ChronexDiskReader {
                 skipped.push({ path: inputPath, reason: 'Path is outside workspace root or escapes via symlink.' });
                 continue;
             }
-            const { absPath, relPath: rel } = safe;
+            const { absPath, relPath: rel, realRelPath } = safe;
+            if (isSensitiveSecretPath(rel) || isSensitiveSecretPath(realRelPath)) {
+                skipped.push({ path: rel, reason: 'Sensitive secret/credential file is excluded by default.' });
+                continue;
+            }
 
             const trackedEntry = activeTrack.files.find((f: any) => f.path === rel);
             if (!trackedEntry || trackedEntry.status === 'deleted') {
@@ -1089,115 +1154,142 @@ export class ChronexDiskReader {
 
     public static createFileOnDisk(workspaceRoot: string, chroniclesDir: string, relPath: string, content: string): any {
         const safe = resolveSafeWorkspacePath(workspaceRoot, relPath);
-        if (!safe) {
+        if (!safe || !safe.relPath) {
             throw new Error('Path is outside workspace root or escapes via symlink.');
         }
-        const { absPath, relPath: rel } = safe;
+        const { absPath, relPath: rel, realRelPath } = safe;
 
-        fs.mkdirSync(path.dirname(absPath), { recursive: true });
-        fs.writeFileSync(absPath, content, 'utf8');
+        const protectedReason = getProtectedControlPathReason(rel, { blockIdeConfig: true })
+            || getProtectedControlPathReason(realRelPath, { blockIdeConfig: true });
+        if (protectedReason) {
+            throw new Error(`Refused to create protected control file "${rel}": ${protectedReason}`);
+        }
+        if (isSensitiveSecretPath(rel) || isSensitiveSecretPath(realRelPath)) {
+            throw new Error(`Refused to create sensitive secret/credential file via chronex_create_file: "${rel}".`);
+        }
+        if (fs.existsSync(absPath)) {
+            throw new Error(`File "${rel}" already exists. chronex_create_file does not overwrite existing files.`);
+        }
+        if (typeof content !== 'string') {
+            throw new Error('File content must be a string.');
+        }
+        if (content.includes('\0')) {
+            throw new Error('Refused to write binary NUL bytes via chronex_create_file.');
+        }
+        const byteLen = Buffer.byteLength(content, 'utf8');
+        if (byteLen > MAX_TRACKED_FILE_BYTES) {
+            throw new Error('File content exceeds 5MB limit.');
+        }
+
+        writeFileAtomic(absPath, content, 'utf8');
 
         const trackRes = this.trackFilesOnDisk(workspaceRoot, chroniclesDir, [rel]);
         return {
             success: true,
             path: rel,
-            bytesWritten: Buffer.byteLength(content, 'utf8'),
+            bytesWritten: byteLen,
             trackingResult: trackRes
         };
     }
 
     public static untrackFilesOnDisk(workspaceRoot: string, chroniclesDir: string, paths: string[]): any {
-        const indexPath = path.join(chroniclesDir, '.chronexed');
-        if (!fs.existsSync(indexPath)) {
-            throw new Error('Chronex database (.chronexed) not found.');
-        }
-
-        const rootTrack = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
-        const activeTrack = this.findActiveTrack(rootTrack) || rootTrack;
-
-        if (!activeTrack.files) {
-            return { untracked: [], notFound: paths };
-        }
-
-        const untracked: string[] = [];
-        const notFound: string[] = [];
-
-        for (const inputPath of paths) {
-            const absPath = path.isAbsolute(inputPath)
-                ? path.resolve(inputPath)
-                : path.resolve(workspaceRoot, inputPath);
-            const rel = path.relative(workspaceRoot, absPath).replace(/\\/g, '/');
-
-            const idx = activeTrack.files.findIndex((f: any) => String(f.path).replace(/\\/g, '/') === rel);
-            if (idx !== -1) {
-                activeTrack.files.splice(idx, 1);
-                untracked.push(rel);
-            } else {
-                notFound.push(rel);
+        return withChroniclesLock(chroniclesDir, () => {
+            const indexPath = path.join(chroniclesDir, '.chronexed');
+            if (!fs.existsSync(indexPath)) {
+                throw new Error('Chronex database (.chronexed) not found.');
             }
-        }
 
-        if (untracked.length > 0) {
-            writeFileAtomic(indexPath, JSON.stringify(rootTrack, null, 4), 'utf8');
-        }
+            const rootTrack = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+            const activeTrack = this.findActiveTrack(rootTrack) || rootTrack;
 
-        return { untracked, notFound };
+            if (!activeTrack.files) {
+                return { untracked: [], notFound: paths };
+            }
+
+            const untracked: string[] = [];
+            const notFound: string[] = [];
+
+            for (const inputPath of paths) {
+                const safe = resolveSafeWorkspacePath(workspaceRoot, inputPath);
+                if (!safe) {
+                    notFound.push(String(inputPath));
+                    continue;
+                }
+                const rel = safe.relPath;
+
+                const idx = activeTrack.files.findIndex((f: any) => String(f.path).replace(/\\/g, '/') === rel);
+                if (idx !== -1) {
+                    activeTrack.files.splice(idx, 1);
+                    untracked.push(rel);
+                } else {
+                    notFound.push(rel);
+                }
+            }
+
+            if (untracked.length > 0) {
+                writeFileAtomic(indexPath, JSON.stringify(rootTrack, null, 4), 'utf8');
+            }
+
+            return { untracked, notFound };
+        });
     }
 
     public static setMainstreamTrackOnDisk(chroniclesDir: string, trackQuery: string): { success: boolean; mainstreamTrackId?: string; mainstreamTrackName?: string; mainstreamPath?: Array<{ id: string; name: string }>; error?: string } {
-        const indexPath = path.join(chroniclesDir, '.chronexed');
-        if (!fs.existsSync(indexPath)) {
-            return { success: false, error: 'No .chronexed index file found.' };
-        }
-        try {
-            const raw = fs.readFileSync(indexPath, 'utf8');
-            const rootTrack = JSON.parse(raw);
-            const allTracks: any[] = [];
-            const collect = (t: any) => {
-                if (!t) return;
-                allTracks.push(t);
-                if (Array.isArray(t.tracks)) {
-                    for (const c of t.tracks) collect(c);
+        return withChroniclesLock(chroniclesDir, () => {
+            const indexPath = path.join(chroniclesDir, '.chronexed');
+            if (!fs.existsSync(indexPath)) {
+                return { success: false, error: 'No .chronexed index file found.' };
+            }
+            try {
+                const raw = fs.readFileSync(indexPath, 'utf8');
+                const rootTrack = JSON.parse(raw);
+                const allTracks: any[] = [];
+                const collect = (t: any) => {
+                    if (!t) { return; }
+                    allTracks.push(t);
+                    if (Array.isArray(t.tracks)) {
+                        for (const c of t.tracks) { collect(c); }
+                    }
+                };
+                collect(rootTrack);
+
+                const target = allTracks.find(t => t.id === trackQuery || (typeof t.name === 'string' && t.name.toLowerCase() === trackQuery.toLowerCase()));
+                if (!target) {
+                    return { success: false, error: `Track "${trackQuery}" not found.` };
                 }
-            };
-            collect(rootTrack);
+                if (target.status === 'archived') {
+                    return { success: false, error: `Track "${target.name}" (${target.id}) is archived and cannot be marked as Mainstream.` };
+                }
 
-            const target = allTracks.find(t => t.id === trackQuery || (typeof t.name === 'string' && t.name.toLowerCase() === trackQuery.toLowerCase()));
-            if (!target) {
-                return { success: false, error: `Track "${trackQuery}" not found.` };
+                for (const t of allTracks) {
+                    t.isMainstream = false;
+                }
+                target.isMainstream = true;
+
+                writeFileAtomic(indexPath, JSON.stringify(rootTrack, null, 4), 'utf8');
+
+                const mainstreamPath: Array<{ id: string; name: string }> = [];
+                let curr: any = target;
+                while (curr) {
+                    mainstreamPath.unshift({ id: curr.id, name: curr.name });
+                    curr = curr.parentId ? allTracks.find(x => x.id === curr.parentId) : null;
+                }
+
+                return {
+                    success: true,
+                    mainstreamTrackId: target.id,
+                    mainstreamTrackName: target.name,
+                    mainstreamPath
+                };
+            } catch (e: any) {
+                return { success: false, error: e.message };
             }
-            if (target.status === 'archived') {
-                return { success: false, error: `Track "${target.name}" (${target.id}) is archived and cannot be marked as Mainstream.` };
-            }
-
-            for (const t of allTracks) {
-                t.isMainstream = false;
-            }
-            target.isMainstream = true;
-
-            writeFileAtomic(indexPath, JSON.stringify(rootTrack, null, 4), 'utf8');
-
-            const mainstreamPath: Array<{ id: string; name: string }> = [];
-            let curr: any = target;
-            while (curr) {
-                mainstreamPath.unshift({ id: curr.id, name: curr.name });
-                curr = curr.parentId ? allTracks.find(x => x.id === curr.parentId) : null;
-            }
-
-            return {
-                success: true,
-                mainstreamTrackId: target.id,
-                mainstreamTrackName: target.name,
-                mainstreamPath
-            };
-        } catch (e: any) {
-            return { success: false, error: e.message };
-        }
+        });
     }
 
     public static getQuickAccessTracksOnDisk(chroniclesDir: string): any[] {
         const indexPath = path.join(chroniclesDir, '.chronexed');
-        if (!fs.existsSync(indexPath)) return [];
+        if (!fs.existsSync(indexPath)) { return []; }
         try {
             const root = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
             return Array.isArray(root.quickAccess) ? root.quickAccess : [];
@@ -1207,34 +1299,38 @@ export class ChronexDiskReader {
     }
 
     public static pinTrackOnDisk(chroniclesDir: string, trackId: string, aliasName?: string): any {
-        const indexPath = path.join(chroniclesDir, '.chronexed');
-        if (!fs.existsSync(indexPath)) throw new Error('.chronexed not found.');
-        const root = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
-        const track = this.findTrackById(root, trackId);
-        if (!track) throw new Error(`Track "${trackId}" not found.`);
-        if (!Array.isArray(root.quickAccess)) root.quickAccess = [];
-        const existing = root.quickAccess.find((p: any) => p.trackId === trackId);
-        if (existing) {
-            if (aliasName) existing.aliasName = aliasName.trim();
-        } else {
-            root.quickAccess.push({
-                trackId,
-                aliasName: aliasName ? aliasName.trim() : undefined,
-                createdAt: Date.now()
-            });
-        }
-        writeFileAtomic(indexPath, JSON.stringify(root, null, 4), 'utf8');
-        return { success: true, trackId, aliasName, pinnedTracks: root.quickAccess };
+        return withChroniclesLock(chroniclesDir, () => {
+            const indexPath = path.join(chroniclesDir, '.chronexed');
+            if (!fs.existsSync(indexPath)) { throw new Error('.chronexed not found.'); }
+            const root = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+            const track = this.findTrackById(root, trackId);
+            if (!track) { throw new Error(`Track "${trackId}" not found.`); }
+            if (!Array.isArray(root.quickAccess)) { root.quickAccess = []; }
+            const existing = root.quickAccess.find((p: any) => p.trackId === trackId);
+            if (existing) {
+                if (aliasName) { existing.aliasName = aliasName.trim(); }
+            } else {
+                root.quickAccess.push({
+                    trackId,
+                    aliasName: aliasName ? aliasName.trim() : undefined,
+                    createdAt: Date.now()
+                });
+            }
+            writeFileAtomic(indexPath, JSON.stringify(root, null, 4), 'utf8');
+            return { success: true, trackId, aliasName, pinnedTracks: root.quickAccess };
+        });
     }
 
     public static unpinTrackOnDisk(chroniclesDir: string, trackId: string): any {
-        const indexPath = path.join(chroniclesDir, '.chronexed');
-        if (!fs.existsSync(indexPath)) throw new Error('.chronexed not found.');
-        const root = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
-        if (!Array.isArray(root.quickAccess)) root.quickAccess = [];
-        root.quickAccess = root.quickAccess.filter((p: any) => p.trackId !== trackId);
-        writeFileAtomic(indexPath, JSON.stringify(root, null, 4), 'utf8');
-        return { success: true, trackId, pinnedTracks: root.quickAccess };
+        return withChroniclesLock(chroniclesDir, () => {
+            const indexPath = path.join(chroniclesDir, '.chronexed');
+            if (!fs.existsSync(indexPath)) { throw new Error('.chronexed not found.'); }
+            const root = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+            if (!Array.isArray(root.quickAccess)) { root.quickAccess = []; }
+            root.quickAccess = root.quickAccess.filter((p: any) => p.trackId !== trackId);
+            writeFileAtomic(indexPath, JSON.stringify(root, null, 4), 'utf8');
+            return { success: true, trackId, pinnedTracks: root.quickAccess };
+        });
     }
 
     /**
@@ -1279,15 +1375,25 @@ export class ChronexDiskReader {
         }
 
         // 2. Verify daily logs and all chunk references
-        const logsDir = path.join(chroniclesDir, 'logs');
-        const deltasRoot = path.join(chroniclesDir, 'deltas');
+        const logsDir = resolveSafeSubpath(chroniclesDir, 'logs');
+        const deltasRoot = resolveSafeSubpath(chroniclesDir, 'deltas');
+        if (!logsDir) {
+            issues.push({ severity: 'error', file: 'logs', message: 'logs directory escapes chronicles root via symlink.' });
+        }
+        if (!deltasRoot) {
+            issues.push({ severity: 'error', file: 'deltas', message: 'deltas directory escapes chronicles root via symlink.' });
+        }
         const chunkSizeCache = new Map<string, number | null>();
 
-        if (fs.existsSync(logsDir)) {
+        if (logsDir && fs.existsSync(logsDir)) {
             const logFiles = fs.readdirSync(logsDir).filter(f => f.endsWith('.json')).sort();
             for (const lf of logFiles) {
                 logFilesChecked++;
-                const fullLog = path.join(logsDir, lf);
+                const fullLog = resolveSafeSubpath(logsDir, lf);
+                if (!fullLog) {
+                    issues.push({ severity: 'error', file: `logs/${lf}`, message: 'Log file escapes logs directory via symlink.' });
+                    continue;
+                }
                 let commits: any[];
                 try {
                     const raw = fs.readFileSync(fullLog, 'utf8');
@@ -1319,7 +1425,7 @@ export class ChronexDiskReader {
                         const chunkFile = typeof chunkNum === 'number'
                             ? `${String(chunkNum).padStart(4, '0')}.chunk`
                             : String(chunkNum);
-                        const chunkPath = resolveSafeSubpath(deltasRoot, relPath, chunkFile);
+                        const chunkPath = deltasRoot ? resolveSafeSubpath(deltasRoot, relPath, chunkFile) : null;
                         if (!chunkPath) {
                             issues.push({ severity: 'error', file: `logs/${lf}`, message: `Unsafe chunk path reference: ${relPath}/${chunkFile}` });
                             continue;

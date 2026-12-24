@@ -11,6 +11,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ICodeEntity } from '../models/chronicle.models';
 import { IParserConfiguration } from '../models/parsing.models';
+import { isBuiltinParserRegex, matchBuiltinParserRegex, precomputeCustomRuleMatches } from '../utils';
 
 export class ParserService {
     private config: IParserConfiguration = {};
@@ -127,7 +128,13 @@ export class ParserService {
         }
     }
 
-    public getEntities(content: string, filePath: string = '', startLineNumber: number = 1): ICodeEntity[] {
+    public getEntities(
+        content: string,
+        filePath: string = '',
+        startLineNumber: number = 1,
+        precomputedCustom?: Map<string, Map<number, Array<string | undefined>>>,
+        deadlineMs?: number
+    ): ICodeEntity[] {
         const EXCLUDED_FUNCTION_NAMES = new Set([
             'if', 'else', 'for', 'while', 'do', 'switch', 'case', 'try', 'catch',
             'finally', 'throw', 'return', 'break', 'continue', 'import', 'from',
@@ -246,81 +253,103 @@ export class ParserService {
             }
         };
 
+        const effectiveDeadline = deadlineMs ?? (Date.now() + 500);
+        const entityTypes = Object.keys(this.config);
+        let customMatches = precomputedCustom;
+        if (!customMatches) {
+            const allPatterns: string[] = [];
+            for (const et of entityTypes) {
+                const group = this.config[et];
+                if (!group || !Array.isArray(group.rules)) { continue; }
+                for (const rule of group.rules) {
+                    if (rule && typeof rule.regex === 'string') {
+                        allPatterns.push(rule.regex);
+                    }
+                }
+            }
+            customMatches = precomputeCustomRuleMatches(allPatterns, lines);
+        }
+
         let i = 0;
         while (i < lines.length) {
+            if (Date.now() > effectiveDeadline) {
+                break;
+            }
             const line = lines[i].trimEnd();
+            if (line.length > 4096) {
+                i++;
+                continue;
+            }
             const currentLineNumber = startLineNumber + i;
+            const globalLineIdx = currentLineNumber - 1;
             let entityFound = false;
 
-            for (const currentEntityType of Object.keys(this.config)) {
+            for (const currentEntityType of entityTypes) {
                 const group = this.config[currentEntityType];
                 if (!group) { continue; }
 
                 for (const rule of group.rules) {
-                    try {
-                        const regex = new RegExp(rule.regex);
-                        const match = line.match(regex);
-                        if (match) {
-                            let label = match[rule.labelCaptureGroup] || match[0];
-                            let trimmedLabel = label.trim();
+                    const match = isBuiltinParserRegex(rule.regex)
+                        ? matchBuiltinParserRegex(rule.regex, line)
+                        : (customMatches.get(rule.regex)?.get(globalLineIdx) ?? null);
+                    if (match) {
+                        let label = match[rule.labelCaptureGroup] || match[0] || '';
+                        let trimmedLabel = label.trim();
 
-                            if (currentEntityType === 'functions' && EXCLUDED_FUNCTION_NAMES.has(trimmedLabel)) {
-                                continue;
-                            }
+                        if (currentEntityType === 'functions' && EXCLUDED_FUNCTION_NAMES.has(trimmedLabel)) {
+                            continue;
+                        }
 
-                            let closingIndex = i;
-                            let signatureEndIndex = i;
-                            let openingBraceIndex = -1;
+                        let closingIndex = i;
+                        let signatureEndIndex = i;
+                        let openingBraceIndex = -1;
 
-                            if (['classes', 'functions'].includes(currentEntityType)) {
-                                if (!isIndentBased) {
-                                    for (let k = i; k < lines.length; k++) {
-                                        if (lines[k].includes('{')) {
-                                            openingBraceIndex = k;
-                                            signatureEndIndex = k;
-                                            closingIndex = findEntityEnd(k, 0);
-                                            break;
-                                        }
+                        if (['classes', 'functions'].includes(currentEntityType)) {
+                            if (!isIndentBased) {
+                                for (let k = i; k < lines.length; k++) {
+                                    if (lines[k].includes('{')) {
+                                        openingBraceIndex = k;
+                                        signatureEndIndex = k;
+                                        closingIndex = findEntityEnd(k, 0);
+                                        break;
                                     }
-                                } else {
-                                    openingBraceIndex = i;
-                                    signatureEndIndex = i;
-                                    closingIndex = findEntityEnd(i, getIndent(lines[i]));
-                                }
-
-                                if (closingIndex === -1 || closingIndex < openingBraceIndex) {
-                                    continue;
                                 }
                             } else {
-                                closingIndex = i;
+                                openingBraceIndex = i;
+                                signatureEndIndex = i;
+                                closingIndex = findEntityEnd(i, getIndent(lines[i]));
                             }
 
-                            const entityContent = lines.slice(i, closingIndex + 1).join('\n');
-
-                            const newEntity: ICodeEntity = {
-                                id: `${filePrefix}${currentEntityType}_${trimmedLabel}_${currentLineNumber}`,
-                                label: trimmedLabel,
-                                type: currentEntityType.slice(0, -1),
-                                signature: lines.slice(i, signatureEndIndex + 1).join('\n').trim(),
-                                content: entityContent,
-                                startLine: currentLineNumber,
-                                endLine: startLineNumber + closingIndex,
-                                children: []
-                            };
-
-                            if (currentEntityType === 'classes' && openingBraceIndex !== -1 && closingIndex > openingBraceIndex) {
-                                const bodyContent = lines.slice(openingBraceIndex + 1, closingIndex).join('\n');
-                                const bodyStartLine = startLineNumber + (openingBraceIndex + 1);
-                                newEntity.children = this.getEntities(bodyContent, filePath, bodyStartLine);
+                            if (closingIndex === -1 || closingIndex < openingBraceIndex) {
+                                continue;
                             }
-
-                            rootEntities.push(newEntity);
-                            i = closingIndex + 1;
-                            entityFound = true;
-                            break;
+                        } else {
+                            closingIndex = i;
                         }
-                    } catch (e) {
-                        console.warn(`[Chronex] Invalid regex in rule '${rule.id}':`, e);
+
+                        const entityContent = lines.slice(i, closingIndex + 1).join('\n');
+
+                        const newEntity: ICodeEntity = {
+                            id: `${filePrefix}${currentEntityType}_${trimmedLabel}_${currentLineNumber}`,
+                            label: trimmedLabel,
+                            type: currentEntityType.slice(0, -1),
+                            signature: lines.slice(i, signatureEndIndex + 1).join('\n').trim(),
+                            content: entityContent,
+                            startLine: currentLineNumber,
+                            endLine: startLineNumber + closingIndex,
+                            children: []
+                        };
+
+                        if (currentEntityType === 'classes' && openingBraceIndex !== -1 && closingIndex > openingBraceIndex) {
+                            const bodyContent = lines.slice(openingBraceIndex + 1, closingIndex).join('\n');
+                            const bodyStartLine = startLineNumber + (openingBraceIndex + 1);
+                            newEntity.children = this.getEntities(bodyContent, filePath, bodyStartLine, customMatches, effectiveDeadline);
+                        }
+
+                        rootEntities.push(newEntity);
+                        i = closingIndex + 1;
+                        entityFound = true;
+                        break;
                     }
                 }
                 if (entityFound) { break; }

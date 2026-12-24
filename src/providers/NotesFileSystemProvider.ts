@@ -8,6 +8,7 @@
 
 import * as vscode from 'vscode';
 import * as path from 'path';
+import { resolveSafeSubpath } from '../utils';
 
 export class NotesFileSystemProvider implements vscode.FileSystemProvider {
     
@@ -25,8 +26,10 @@ export class NotesFileSystemProvider implements vscode.FileSystemProvider {
         const workspaceRoot = this.getWorkspaceRoot();
         if (!workspaceRoot) { return null; }
         const noteId = uri.authority;
-        if (!noteId) { return null; }
-        const noteFilePath = path.join(workspaceRoot, '.workshop', 'notes', `${noteId}.md`);
+        if (!noteId || /[\/\\]|\.\./.test(noteId)) { return null; }
+        const notesDir = resolveSafeSubpath(workspaceRoot, '.workshop', 'notes');
+        const noteFilePath = notesDir ? resolveSafeSubpath(notesDir, `${noteId}.md`) : null;
+        if (!noteFilePath) { return null; }
         return vscode.Uri.file(noteFilePath);
     }
     

@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/website-chronexplorer.dev-007ACC.svg" alt="Website" />
   </a>
   <a href="https://marketplace.visualstudio.com/items?itemName=fishan.chronex" target="_blank">
-    <img src="https://img.shields.io/badge/VS_Code_Marketplace-0.0.13-007ACC.svg" alt="VS Code Marketplace" />
+    <img src="https://img.shields.io/badge/VS_Code_Marketplace-0.0.14-007ACC.svg" alt="VS Code Marketplace" />
   </a>
   <a href="https://open-vsx.org/extension/fishan/chronex" target="_blank">
     <img src="https://img.shields.io/badge/Open_VSX-Cursor_%2F_Windsurf-6f42c1.svg" alt="Open VSX" />
@@ -320,7 +320,7 @@ Add Chronex to your `mcp.json` or `claude_desktop_config.json`:
 }
 ```
 
-#### Available MCP Tools for Agents (34 Tools)
+#### Available MCP Tools for Agents (35 Tools)
 
 ##### 1. Tracks, Mainstream & History
 | Tool | Parameters | Description |
@@ -365,13 +365,14 @@ Add Chronex to your `mcp.json` or `claude_desktop_config.json`:
 | `chronex_margin_note_list` | `filePath` | List all Margin Notes in the workspace, optionally filtered by file path. |
 | `chronex_margin_note_delete` | `noteId` (required) | Delete a Margin Note by ID (closes its inline thread in VS Code immediately). |
 
-##### 5. File Tracking & Workspace Discovery
+##### 5. File Tracking, Workspace Discovery & Storage Integrity
 | Tool | Parameters | Description |
 |---|---|---|
 | `chronex_list_untracked` | `limit`, `offset`, `pathPrefix` | Find modified or newly created files in the workspace that are currently untracked by Chronex, with pagination and path prefix filtering. |
 | `chronex_create_file` | `path` (required), `content` (required) | Create a new file in the workspace and immediately place it under Chronex tracking and versioning. |
 | `chronex_track_files` | `paths` (required) | Explicitly bring existing untracked workspace files under Chronex tracking. Automatically reconstructs baseline from parent lineage or main if present. |
 | `chronex_untrack` | `paths` (required) | Remove files from Chronex active track monitoring without deleting them from the filesystem. |
+| `chronex_verify_storage` | *(none)* | Verify integrity of local Chronex storage (`.chronexed` index, daily `logs/*.json`, and all delta chunk offsets/lengths) and report any corruption or missing references. |
 
 ##### 6. AI Agent Editing & Atomic Commits
 | Tool | Parameters | Description |

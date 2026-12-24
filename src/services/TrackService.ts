@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
-import { normalizePath, writeFileAtomic, resolveSafeWorkspacePath, withChroniclesLock } from '../utils';
+import { normalizePath, writeFileAtomic, resolveSafeWorkspacePath, getProtectedControlPathReason, isSensitiveSecretPath, withChroniclesLock } from '../utils';
 import { CdiffService } from '@fishan/cdiff';
 import { ChronicleService } from './ChronicleService';
 import { HistoryService } from './HistoryService';
@@ -80,9 +80,32 @@ export class TrackService {
                 this.rootTrack = null;
                 this.activeTrackId = null;
             }
-        } catch (error) {
-            console.error("[Chronex] Error loading .chronexed index. Re-initializing.", error);
-            // console.log('[TrackService] .chronexed is empty. Initializing new index...');
+        } catch (error: any) {
+            const code = error && typeof error.code === 'string' ? error.code : '';
+            // Never overwrite .chronexed on transient OS/antivirus lock or permission errors
+            if (code === 'EBUSY' || code === 'EACCES' || code === 'EPERM' || code === 'EMFILE') {
+                console.error(`[Chronex] Transient I/O error (${code}) reading .chronexed — refusing to overwrite existing history.`, error);
+                this.rootTrack = null;
+                this.activeTrackId = null;
+                return;
+            }
+            console.error("[Chronex] Error loading .chronexed index. Backing up corrupted file before re-initializing.", error);
+            try {
+                if (fs.existsSync(this.indexPath)) {
+                    const backupPath = `${this.indexPath}.corrupt.${Date.now()}.bak`;
+                    fs.copyFileSync(this.indexPath, backupPath);
+                    console.warn(`[Chronex] Backed up unreadable .chronexed to ${backupPath}`);
+                    vscode.window.showWarningMessage(
+                        `Chronex detected a corrupted .chronexed index and backed it up to "${path.basename(backupPath)}" before creating a fresh index.`
+                    );
+                }
+            } catch (bakErr) {
+                console.error("[Chronex] Failed to back up corrupted .chronexed:", bakErr);
+                // Refuse to destroy unreadable file if backup failed
+                this.rootTrack = null;
+                this.activeTrackId = null;
+                return;
+            }
             this.initializeNewIndex();
         }
     }
@@ -365,43 +388,6 @@ export class TrackService {
         vscode.window.showInformationMessage(`Sort order changed to: ${this.rootTrack.chroniclesSortOrder}`);
     }
 
-
-    private async restoreWorkspaceToCommit(targetCommitId: string, trackForContext: ITrack): Promise<void> {
-        const allFiles = this.getAllTrackedFiles();
-        const targetState = new Map<string, string>();
-
-        await vscode.window.withProgress({
-            location: vscode.ProgressLocation.Notification,
-            title: `Restoring workspace to commit ${targetCommitId.substring(0, 7)}...`,
-            cancellable: false
-        }, async (progress) => {
-            for (const filePath of allFiles) {
-                progress.report({ message: `Reconstructing ${filePath}` });
-                const content = await this.historyService.reconstructFileAtCommit_Smart(
-                    trackForContext.id,
-                    filePath,
-                    targetCommitId
-                );
-
-                if (content !== null) {
-                    targetState.set(filePath, content);
-                }
-            }
-
-            for (const [filePath, content] of targetState.entries()) {
-                const safe = resolveSafeWorkspacePath(this.workspaceRoot, filePath);
-                if (!safe) {
-                    console.warn(`[TrackService] Skipping unsafe revert path: ${filePath}`);
-                    continue;
-                }
-                progress.report({ message: `Writing ${filePath}` });
-                const fullPath = vscode.Uri.file(safe.absPath);
-                await vscode.workspace.fs.createDirectory(vscode.Uri.file(path.dirname(fullPath.fsPath)));
-                await vscode.workspace.fs.writeFile(fullPath, Buffer.from(content, 'utf8'));
-            }
-        });
-    }
-
     public getIsSwitchingTrack(): boolean {
         return this.isSwitchingTrack;
     }
@@ -562,8 +548,14 @@ export class TrackService {
                     const targetStatus = finalStateMap.get(relativePath);
                     const isPhysicallyOnDisk = currentFilePathsOnDisk.has(relativePath);
                     const safeTarget = resolveSafeWorkspacePath(this.workspaceRoot, relativePath);
-                    if (!safeTarget) {
-                        console.warn(`[TrackService] Skipping unsafe path during switchTrack: ${relativePath}`);
+                    if (
+                        !safeTarget || !safeTarget.relPath
+                        || getProtectedControlPathReason(safeTarget.relPath, { blockIdeConfig: false })
+                        || getProtectedControlPathReason(safeTarget.realRelPath, { blockIdeConfig: false })
+                        || isSensitiveSecretPath(safeTarget.relPath)
+                        || isSensitiveSecretPath(safeTarget.realRelPath)
+                    ) {
+                        console.warn(`[TrackService] Skipping unsafe, protected, or excluded secret path during switchTrack: ${relativePath}`);
                         continue;
                     }
                     const fileUri = vscode.Uri.file(safeTarget.absPath);
@@ -659,8 +651,14 @@ export class TrackService {
     private async applyOperations(operations: IOperation[], progress: vscode.Progress<{ message?: string; increment?: number }>): Promise<void> {
         for (const op of operations) {
             const safeOp = resolveSafeWorkspacePath(this.workspaceRoot, op.path);
-            if (!safeOp) {
-                console.warn(`[Chronex] Blocked unsafe operation path: ${op.path}`);
+            if (
+                !safeOp || !safeOp.relPath
+                || getProtectedControlPathReason(safeOp.relPath, { blockIdeConfig: false })
+                || getProtectedControlPathReason(safeOp.realRelPath, { blockIdeConfig: false })
+                || isSensitiveSecretPath(safeOp.relPath)
+                || isSensitiveSecretPath(safeOp.realRelPath)
+            ) {
+                console.warn(`[Chronex] Blocked unsafe, protected, or excluded secret operation path: ${op.path}`);
                 continue;
             }
             const fullPathUri = vscode.Uri.file(safeOp.absPath);
@@ -676,8 +674,12 @@ export class TrackService {
 
                     case 'delete':
                         try {
-                            await vscode.workspace.fs.stat(fullPathUri);
-                            await vscode.workspace.fs.delete(fullPathUri, { recursive: true });
+                            const st = await vscode.workspace.fs.stat(fullPathUri);
+                            if (st.type === vscode.FileType.Directory) {
+                                console.warn(`[Chronex] Refused to recursively delete directory in track operation: ${safeOp.relPath}`);
+                                break;
+                            }
+                            await vscode.workspace.fs.delete(fullPathUri, { recursive: false });
                         } catch (e) {
                             // ignore if file doesn't exist
                         }
@@ -706,8 +708,14 @@ export class TrackService {
                     case 'rename':
                         if (op.content) {
                             const safeRenameTarget = resolveSafeWorkspacePath(this.workspaceRoot, op.content);
-                            if (!safeRenameTarget) {
-                                console.warn(`[Chronex] Blocked unsafe RENAME target path: ${op.content}`);
+                            if (
+                                !safeRenameTarget || !safeRenameTarget.relPath
+                                || getProtectedControlPathReason(safeRenameTarget.relPath, { blockIdeConfig: false })
+                                || getProtectedControlPathReason(safeRenameTarget.realRelPath, { blockIdeConfig: false })
+                                || isSensitiveSecretPath(safeRenameTarget.relPath)
+                                || isSensitiveSecretPath(safeRenameTarget.realRelPath)
+                            ) {
+                                console.warn(`[Chronex] Blocked unsafe, protected, or excluded secret RENAME target path: ${op.content}`);
                                 break;
                             }
                             const newFullPathUri = vscode.Uri.file(safeRenameTarget.absPath);
@@ -1467,8 +1475,14 @@ export class TrackService {
                 if (deleteConfirm === "Yes, Delete") {
                     for (const delPath of filesToDelete) {
                         const safeDel = resolveSafeWorkspacePath(this.workspaceRoot, delPath);
-                        if (!safeDel) {
-                            console.warn(`[TrackService] Skipping unsafe checkpoint delete path: ${delPath}`);
+                        if (
+                            !safeDel || !safeDel.relPath
+                            || getProtectedControlPathReason(safeDel.relPath, { blockIdeConfig: false })
+                            || getProtectedControlPathReason(safeDel.realRelPath, { blockIdeConfig: false })
+                            || isSensitiveSecretPath(safeDel.relPath)
+                            || isSensitiveSecretPath(safeDel.realRelPath)
+                        ) {
+                            console.warn(`[TrackService] Skipping unsafe, protected, or excluded secret checkpoint delete path: ${delPath}`);
                             continue;
                         }
                         const fullPath = safeDel.absPath;
@@ -1482,8 +1496,14 @@ export class TrackService {
 
             for (const [relativePath, content] of contentCache.entries()) {
                 const safeRestore = resolveSafeWorkspacePath(this.workspaceRoot, relativePath);
-                if (!safeRestore) {
-                    console.warn(`[TrackService] Skipping unsafe checkpoint restore path: ${relativePath}`);
+                if (
+                    !safeRestore || !safeRestore.relPath
+                    || getProtectedControlPathReason(safeRestore.relPath, { blockIdeConfig: false })
+                    || getProtectedControlPathReason(safeRestore.realRelPath, { blockIdeConfig: false })
+                    || isSensitiveSecretPath(safeRestore.relPath)
+                    || isSensitiveSecretPath(safeRestore.realRelPath)
+                ) {
+                    console.warn(`[TrackService] Skipping unsafe, protected, or excluded secret checkpoint restore path: ${relativePath}`);
                     continue;
                 }
                 progress.report({ message: `Restoring ${relativePath}...` });

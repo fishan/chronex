@@ -10,6 +10,7 @@ import * as vscode from 'vscode';
 import * as crypto from 'crypto';
 
 export interface LicensePayload {
+    jti?: string;
     licensee: string;
     email?: string;
     plan: 'personal' | 'commercial' | 'team';
@@ -18,7 +19,14 @@ export interface LicensePayload {
     expiresAt?: string;
 }
 
-export type LicenseStatus = 'personal' | 'valid' | 'expired' | 'invalid';
+export type LicenseStatus = 'personal' | 'valid' | 'expired' | 'revoked' | 'invalid';
+
+export interface SignedRevocationList {
+    version: number;
+    updatedAt: string;
+    revoked: string[];
+    signature: string;
+}
 
 export interface LicenseValidationResult {
     status: LicenseStatus;
@@ -27,8 +35,13 @@ export interface LicenseValidationResult {
 }
 
 const LICENSE_STORAGE_KEY = 'chronex.licenseKey';
+const REVOKED_JTIS_STORAGE_KEY = 'chronex.revokedJtis';
+const REVOKED_UPDATED_AT_KEY = 'chronex.revokedUpdatedAt';
 const LICENSE_PREFIX = 'CHX1';
 const FREE_LICENSE_ENDPOINT = 'https://chronexplorer.dev/api/license-free';
+const REVOCATIONS_ENDPOINT = 'https://chronexplorer.dev/api/revocations';
+// Optional static offline revocation list (JTI hex IDs) bundled with releases — zero network calls.
+const BUILTIN_REVOKED_JTIS: ReadonlySet<string> = new Set<string>([]);
 
 // Ed25519 public key used for 100% offline license verification (zero telemetry, no network calls).
 const CHRONEX_PUBLIC_KEY_PEM = [
@@ -47,7 +60,54 @@ export class LicenseService {
         this.updateStatusBar();
     }
 
-    public static verifyLicenseKey(rawKey: string): LicenseValidationResult {
+    public static verifyRevocationList(
+        raw: unknown,
+        publicKeyPem: string = CHRONEX_PUBLIC_KEY_PEM
+    ): string[] | null {
+        if (!raw || typeof raw !== 'object') {
+            return null;
+        }
+        const candidate = raw as Partial<SignedRevocationList>;
+        if (
+            candidate.version !== 1
+            || typeof candidate.updatedAt !== 'string'
+            || !Array.isArray(candidate.revoked)
+            || typeof candidate.signature !== 'string'
+        ) {
+            return null;
+        }
+        const cleaned = candidate.revoked.filter(
+            (v): v is string => typeof v === 'string' && /^[a-f0-9]{16}$/i.test(v)
+        );
+        if (cleaned.length !== candidate.revoked.length) {
+            return null;
+        }
+        try {
+            const canonical = JSON.stringify({
+                version: candidate.version,
+                updatedAt: candidate.updatedAt,
+                revoked: candidate.revoked
+            });
+            const verified = crypto.verify(
+                null,
+                Buffer.from(canonical, 'utf8'),
+                publicKeyPem,
+                Buffer.from(candidate.signature, 'base64url')
+            );
+            if (!verified) {
+                return null;
+            }
+            return cleaned.map(v => v.toLowerCase());
+        } catch {
+            return null;
+        }
+    }
+
+    public static verifyLicenseKey(
+        rawKey: string,
+        revokedJtis?: ReadonlySet<string>,
+        publicKeyPem: string = CHRONEX_PUBLIC_KEY_PEM
+    ): LicenseValidationResult {
         const trimmed = (rawKey || '').trim().replace(/\s+/g, '');
         if (!trimmed) {
             return { status: 'personal' };
@@ -66,7 +126,7 @@ export class LicenseService {
         try {
             const payloadBytes = Buffer.from(payloadB64, 'utf8');
             const signatureBytes = Buffer.from(sigB64, 'base64url');
-            const verified = crypto.verify(null, payloadBytes, CHRONEX_PUBLIC_KEY_PEM, signatureBytes);
+            const verified = crypto.verify(null, payloadBytes, publicKeyPem, signatureBytes);
             if (!verified) {
                 return { status: 'invalid', error: 'Invalid license signature.' };
             }
@@ -74,6 +134,14 @@ export class LicenseService {
             const decoded = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as LicensePayload;
             if (!decoded || typeof decoded.licensee !== 'string' || !decoded.licensee.trim()) {
                 return { status: 'invalid', error: 'Malformed license payload.' };
+            }
+
+            if (revokedJtis && revokedJtis.size > 0) {
+                const keyFingerprint = crypto.createHash('sha256').update(trimmed).digest('hex').slice(0, 16);
+                const jtiLower = typeof decoded.jti === 'string' ? decoded.jti.toLowerCase() : '';
+                if ((jtiLower && revokedJtis.has(jtiLower)) || revokedJtis.has(keyFingerprint)) {
+                    return { status: 'revoked', payload: decoded, error: 'License has been revoked (refunded).' };
+                }
             }
 
             if (decoded.expiresAt) {
@@ -89,18 +157,85 @@ export class LicenseService {
         }
     }
 
+    private getCachedRevokedSet(): Set<string> {
+        const list = this.context.globalState.get<string[]>(REVOKED_JTIS_STORAGE_KEY, []);
+        const combined = new Set<string>(BUILTIN_REVOKED_JTIS);
+        if (Array.isArray(list)) {
+            for (const jti of list) {
+                combined.add(jti);
+            }
+        }
+        return combined;
+    }
+
+    /**
+     * Explicitly triggered by the user via "Check License Status Online" button.
+     * Fetches the anonymous Ed25519-signed revocation list (sends no key, email, or user ID).
+     * Never called automatically in the background.
+     */
+    public async checkLicenseStatusOnline(): Promise<void> {
+        await vscode.window.withProgress(
+            {
+                location: vscode.ProgressLocation.Notification,
+                title: vscode.l10n.t('Checking Chronex license status...'),
+                cancellable: false
+            },
+            async () => {
+                try {
+                    const resp = await fetch(REVOCATIONS_ENDPOINT, { method: 'GET' });
+                    if (!resp.ok) {
+                        throw new Error(`HTTP ${resp.status}`);
+                    }
+                    const data = await resp.json();
+                    const verifiedList = LicenseService.verifyRevocationList(data);
+                    if (!verifiedList) {
+                        throw new Error('Invalid revocation list signature');
+                    }
+                    await this.context.globalState.update(REVOKED_JTIS_STORAGE_KEY, verifiedList);
+                    await this.context.globalState.update(REVOKED_UPDATED_AT_KEY, Date.now());
+                    this.updateStatusBar();
+
+                    const current = this.getCurrentLicense();
+                    if (current.status === 'revoked') {
+                        await this.clearLicenseKey();
+                        vscode.window.showErrorMessage(
+                            `${vscode.l10n.t('This license has been revoked following a refund.')} ${vscode.l10n.t('License key removed. Switched to Personal (Free) mode.')}`
+                        );
+                    } else if (current.status === 'expired') {
+                        vscode.window.showWarningMessage(
+                            vscode.l10n.t('This license has expired ({0}).', current.payload?.expiresAt?.slice(0, 10) || '')
+                        );
+                    } else if (current.status === 'valid') {
+                        vscode.window.showInformationMessage(
+                            vscode.l10n.t('Your license is valid and up to date.')
+                        );
+                    } else {
+                        vscode.window.showInformationMessage(
+                            vscode.l10n.t('Revocation list updated. Personal (Free) mode is active.')
+                        );
+                    }
+                } catch {
+                    vscode.window.showWarningMessage(
+                        vscode.l10n.t('Could not reach chronexplorer.dev. Offline license verification continues working normally.')
+                    );
+                }
+            }
+        );
+    }
+
     public getCurrentLicense(): LicenseValidationResult {
         const saved = this.context.globalState.get<string>(LICENSE_STORAGE_KEY);
         if (!saved) {
             return { status: 'personal' };
         }
-        return LicenseService.verifyLicenseKey(saved);
+        return LicenseService.verifyLicenseKey(saved, this.getCachedRevokedSet());
     }
 
     public async setLicenseKey(rawKey: string): Promise<LicenseValidationResult> {
-        const result = LicenseService.verifyLicenseKey(rawKey);
+        const normalized = rawKey.trim().replace(/\s+/g, '');
+        const result = LicenseService.verifyLicenseKey(normalized, this.getCachedRevokedSet());
         if (result.status === 'valid' || result.status === 'expired') {
-            await this.context.globalState.update(LICENSE_STORAGE_KEY, rawKey.trim().replace(/\s+/g, ''));
+            await this.context.globalState.update(LICENSE_STORAGE_KEY, normalized);
             this.updateStatusBar();
         }
         return result;
@@ -112,27 +247,40 @@ export class LicenseService {
     }
 
     public updateStatusBar(): void {
-        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const lic = this.getCurrentLicense();
         if (lic.status === 'valid' && lic.payload) {
             const planLabel = lic.payload.plan === 'team'
                 ? 'Team'
                 : lic.payload.plan === 'commercial'
                     ? 'Pro'
-                    : (isRu ? 'Personal' : 'Personal');
+                    : 'Personal';
             const titleLabel = lic.payload.plan === 'personal'
-                ? (isRu ? 'Бесплатная персональная лицензия Chronex' : 'Chronex Free Personal License')
-                : (isRu ? 'Коммерческая лицензия Chronex' : 'Chronex Commercial License');
+                ? vscode.l10n.t('Chronex Free Personal License')
+                : vscode.l10n.t('Chronex Commercial License');
             this.statusBarItem.text = `$(verified) Chronex ${planLabel}`;
-            this.statusBarItem.tooltip = isRu
-                ? `${titleLabel}\nВладелец: ${lic.payload.licensee}\nМест: ${lic.payload.seats || 1}${lic.payload.expiresAt ? `\nДействительна до: ${lic.payload.expiresAt.slice(0, 10)}` : ''}`
-                : `${titleLabel}\nLicensed to: ${lic.payload.licensee}\nSeats: ${lic.payload.seats || 1}${lic.payload.expiresAt ? `\nValid until: ${lic.payload.expiresAt.slice(0, 10)}` : ''}`;
+            const baseTooltip = vscode.l10n.t(
+                '{0}\nLicensed to: {1}\nSeats: {2}',
+                titleLabel,
+                lic.payload.licensee,
+                String(lic.payload.seats || 1)
+            );
+            this.statusBarItem.tooltip = lic.payload.expiresAt
+                ? `${baseTooltip}\n${vscode.l10n.t('Valid until: {0}', lic.payload.expiresAt.slice(0, 10))}`
+                : baseTooltip;
+            this.statusBarItem.show();
+        } else if (lic.status === 'revoked' && lic.payload) {
+            this.statusBarItem.text = `$(error) Chronex (${vscode.l10n.t('License Revoked')})`;
+            this.statusBarItem.tooltip = vscode.l10n.t(
+                'Commercial license for {0} was revoked following a refund. Click to manage.',
+                lic.payload.licensee
+            );
             this.statusBarItem.show();
         } else if (lic.status === 'expired' && lic.payload) {
-            this.statusBarItem.text = `$(warning) Chronex (${isRu ? 'Лицензия истекла' : 'License Expired'})`;
-            this.statusBarItem.tooltip = isRu
-                ? `Срок действия коммерческой лицензии (${lic.payload.licensee}) истёк. Нажмите для управления.`
-                : `Commercial license for ${lic.payload.licensee} has expired. Click to manage.`;
+            this.statusBarItem.text = `$(warning) Chronex (${vscode.l10n.t('License Expired')})`;
+            this.statusBarItem.tooltip = vscode.l10n.t(
+                'Commercial license for {0} has expired. Click to manage.',
+                lic.payload.licensee
+            );
             this.statusBarItem.show();
         } else {
             // Keep status bar clean in Personal (Free) mode; accessible via Command Palette anytime.
@@ -141,65 +289,77 @@ export class LicenseService {
     }
 
     public async showManageDialog(): Promise<void> {
-        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const current = this.getCurrentLicense();
 
         let statusDetail: string;
         if (current.status === 'valid' && current.payload) {
             const p = current.payload;
-            const exp = p.expiresAt ? p.expiresAt.slice(0, 10) : (isRu ? 'бессрочно' : 'perpetual');
+            const exp = p.expiresAt ? p.expiresAt.slice(0, 10) : vscode.l10n.t('perpetual');
             const planText = p.plan === 'team'
-                ? (isRu ? 'Командная' : 'Team')
+                ? vscode.l10n.t('Team')
                 : p.plan === 'commercial'
-                    ? (isRu ? 'Коммерческая' : 'Commercial')
-                    : (isRu ? 'Личная (бесплатная)' : 'Personal (Free)');
-            statusDetail = isRu
-                ? `Активна (${planText}): ${p.licensee} · Мест: ${p.seats || 1} · До: ${exp}`
-                : `Active (${planText}): ${p.licensee} · Seats: ${p.seats || 1} · Until: ${exp}`;
+                    ? vscode.l10n.t('Commercial')
+                    : vscode.l10n.t('Personal (Free)');
+            statusDetail = vscode.l10n.t(
+                'Active ({0}): {1} · Seats: {2} · Until: {3}',
+                planText,
+                p.licensee,
+                String(p.seats || 1),
+                exp
+            );
+        } else if (current.status === 'revoked' && current.payload) {
+            statusDetail = vscode.l10n.t('Revoked ({0} · refunded)', current.payload.licensee);
         } else if (current.status === 'expired' && current.payload) {
             const exp = current.payload.expiresAt ? current.payload.expiresAt.slice(0, 10) : '';
-            statusDetail = isRu
-                ? `Истекла (${current.payload.licensee}, до ${exp})`
-                : `Expired (${current.payload.licensee}, ended ${exp})`;
+            statusDetail = vscode.l10n.t('Expired ({0}, ended {1})', current.payload.licensee, exp);
         } else {
-            statusDetail = isRu
-                ? 'Личная (Бесплатно · без ключа · для некоммерческого и учебного использования)'
-                : 'Personal (Free · unregistered · for non-commercial & educational use)';
+            statusDetail = vscode.l10n.t('Personal (Free · unregistered · for non-commercial & educational use)');
         }
 
-        const items: Array<vscode.QuickPickItem & { action: 'free' | 'enter' | 'remove' | 'buy' }> = [];
+        const items: Array<vscode.QuickPickItem & { action: 'free' | 'enter' | 'check' | 'remove' | 'buy' }> = [];
 
         if (current.status === 'personal') {
             items.push({
-                label: `$(sparkle) ${isRu ? 'Получить бесплатную лицензию Personal (1 клик)' : 'Get Free Personal License (1-Click)'}`,
-                description: isRu ? 'Мгновенная регистрация для личного/учебного использования' : 'Instant key for personal, OSS & educational use',
+                label: `$(sparkle) ${vscode.l10n.t('Get Free Personal License (1-Click)')}`,
+                description: vscode.l10n.t('Instant key for personal, OSS & educational use'),
                 action: 'free'
             });
         }
 
         items.push(
             {
-                label: `$(key) ${isRu ? 'Ввести лицензионный ключ' : 'Enter Commercial License Key'}`,
-                description: isRu ? 'Офлайн-проверка Ed25519 (без отправки данных)' : '100% offline Ed25519 verification',
+                label: `$(key) ${vscode.l10n.t('Enter Commercial License Key')}`,
+                description: vscode.l10n.t('100% offline Ed25519 verification'),
                 action: 'enter'
-            },
+            }
+        );
+
+        if (current.payload && current.payload.plan !== 'personal') {
+            items.push({
+                label: `$(sync) ${vscode.l10n.t('Check License Status Online')}`,
+                description: vscode.l10n.t('Fetch signed revocation list (no key or email sent)'),
+                action: 'check'
+            });
+        }
+
+        items.push(
             {
-                label: `$(globe) ${isRu ? 'Приобрести коммерческую лицензию (€5/мес или €49/год)' : 'Get a Commercial License (€5/mo or €49/yr)'}`,
+                label: `$(globe) ${vscode.l10n.t('Get a Commercial License (€5/mo or €49/yr)')}`,
                 description: 'https://chronexplorer.dev/#pricing',
                 action: 'buy'
             }
         );
 
-        if (current.status === 'valid' || current.status === 'expired' || current.status === 'invalid') {
+        if (current.status === 'valid' || current.status === 'expired' || current.status === 'revoked' || current.status === 'invalid') {
             items.push({
-                label: `$(trash) ${isRu ? 'Удалить сохранённый ключ' : 'Remove Saved License Key'}`,
-                description: isRu ? 'Вернуться в бесплатный режим Personal' : 'Switch back to Personal (Free) mode',
+                label: `$(trash) ${vscode.l10n.t('Remove Saved License Key')}`,
+                description: vscode.l10n.t('Switch back to Personal (Free) mode'),
                 action: 'remove'
             });
         }
 
         const picked = await vscode.window.showQuickPick(items, {
-            title: isRu ? 'Лицензия Chronex' : 'Chronex License',
+            title: vscode.l10n.t('Chronex License'),
             placeHolder: statusDetail
         });
 
@@ -207,6 +367,11 @@ export class LicenseService {
 
         if (picked.action === 'free') {
             await this.requestOneClickPersonalLicense();
+            return;
+        }
+
+        if (picked.action === 'check') {
+            await this.checkLicenseStatusOnline();
             return;
         }
 
@@ -218,15 +383,15 @@ export class LicenseService {
         if (picked.action === 'remove') {
             await this.clearLicenseKey();
             vscode.window.showInformationMessage(
-                isRu ? 'Лицензионный ключ удалён. Активен режим Personal (бесплатный).' : 'License key removed. Switched to Personal (Free) mode.'
+                vscode.l10n.t('License key removed. Switched to Personal (Free) mode.')
             );
             return;
         }
 
         if (picked.action === 'enter') {
             const rawKey = await vscode.window.showInputBox({
-                title: isRu ? 'Активация лицензии Chronex' : 'Activate Chronex License',
-                prompt: isRu ? 'Вставьте лицензионный ключ формата CHX1....' : 'Paste your CHX1.... license key',
+                title: vscode.l10n.t('Activate Chronex License'),
+                prompt: vscode.l10n.t('Paste your CHX1.... license key'),
                 placeHolder: 'CHX1.eyJsaWNlbnNlZSI6...',
                 ignoreFocusOut: true
             });
@@ -235,32 +400,37 @@ export class LicenseService {
             const res = await this.setLicenseKey(rawKey);
             if (res.status === 'valid' && res.payload) {
                 vscode.window.showInformationMessage(
-                    isRu
-                        ? `Лицензия активирована для: ${res.payload.licensee} (${res.payload.seats || 1} мест). Спасибо за поддержку Chronex!`
-                        : `License activated for ${res.payload.licensee} (${res.payload.seats || 1} seat(s)). Thank you for supporting Chronex!`
+                    vscode.l10n.t(
+                        'License activated for {0} ({1} seat(s)). Thank you for supporting Chronex!',
+                        res.payload.licensee,
+                        String(res.payload.seats || 1)
+                    )
+                );
+            } else if (res.status === 'revoked' && res.payload) {
+                vscode.window.showErrorMessage(
+                    vscode.l10n.t('License for {0} was revoked following a refund.', res.payload.licensee)
                 );
             } else if (res.status === 'expired' && res.payload) {
                 vscode.window.showWarningMessage(
-                    isRu
-                        ? `Ключ для ${res.payload.licensee} принят, но срок его действия истёк (${res.payload.expiresAt?.slice(0, 10)}).`
-                        : `Key for ${res.payload.licensee} was recognized, but has expired (${res.payload.expiresAt?.slice(0, 10)}).`
+                    vscode.l10n.t(
+                        'Key for {0} was recognized, but has expired ({1}).',
+                        res.payload.licensee,
+                        res.payload.expiresAt?.slice(0, 10) || ''
+                    )
                 );
             } else {
                 vscode.window.showErrorMessage(
-                    isRu
-                        ? 'Некорректный лицензионный ключ. Проверьте, что ключ скопирован полностью.'
-                        : 'Invalid license key. Please verify that the entire key was copied correctly.'
+                    vscode.l10n.t('Invalid license key. Please verify that the entire key was copied correctly.')
                 );
             }
         }
     }
 
     private async requestOneClickPersonalLicense(): Promise<void> {
-        const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         await vscode.window.withProgress(
             {
                 location: vscode.ProgressLocation.Notification,
-                title: isRu ? 'Получение бесплатной лицензии Chronex...' : 'Issuing free Chronex Personal license...',
+                title: vscode.l10n.t('Issuing free Chronex Personal license...'),
                 cancellable: false
             },
             async () => {
@@ -283,18 +453,14 @@ export class LicenseService {
                     const res = await this.setLicenseKey(data.licenseKey);
                     if (res.status === 'valid') {
                         vscode.window.showInformationMessage(
-                            isRu
-                                ? 'Бесплатная персональная лицензия Chronex активирована! Спасибо, что пользуетесь Chronex.'
-                                : 'Chronex Free Personal License activated! Thank you for using Chronex.'
+                            vscode.l10n.t('Chronex Free Personal License activated! Thank you for using Chronex.')
                         );
                     } else {
                         throw new Error('Signature verification failed');
                     }
                 } catch {
                     vscode.window.showWarningMessage(
-                        isRu
-                            ? 'Не удалось получить ключ с chronexplorer.dev. Расширение продолжает работать бесплатно в личном режиме.'
-                            : 'Could not reach chronexplorer.dev to issue a key. Chronex continues working normally in free personal mode.'
+                        vscode.l10n.t('Could not reach chronexplorer.dev to issue a key. Chronex continues working normally in free personal mode.')
                     );
                 }
             }

@@ -15,7 +15,7 @@ import { ITrack, TCommitTuple, TChangeTuple, IHistoricalVersion, IHistoryTimelin
 import { ParserService } from './ParserService';
 import { IndexingService } from './IndexingService';
 import { ChronicleService } from './ChronicleService';
-import { normalizePath, writeFileAtomic } from '../utils';
+import { normalizePath, resolveSafeSubpath, resolveSafeWorkspacePath, writeFileAtomic } from '../utils';
 
 const CACHE_EPISODE_THRESHOLD = 10;
 
@@ -106,8 +106,12 @@ export class HistoryService {
             return;
         }
 
-        const tracksDir = this.tracksDir;
-        const trackContentDir = path.join(tracksDir, trackId, 'content');
+        const safeTracksDir = this.chroniclesDir ? resolveSafeSubpath(this.chroniclesDir, 'tracks') : this.tracksDir;
+        const trackContentDir = safeTracksDir ? resolveSafeSubpath(safeTracksDir, trackId, 'content') : null;
+        if (!trackContentDir) {
+            console.warn(`[HistoryService] Refused unsafe track snapshot path for trackId="${trackId}".`);
+            return;
+        }
 
         if (fs.existsSync(trackContentDir)) {
             fs.rmSync(trackContentDir, { recursive: true, force: true });
@@ -117,12 +121,16 @@ export class HistoryService {
         const filesToSnapshot = await this.getTrackModifiedFiles(trackId);
 
         for (const relativePath of filesToSnapshot) {
-            const sourcePath = path.join(this.workspaceRoot, relativePath);
-            const destPath = path.join(trackContentDir, relativePath);
+            const safeSource = resolveSafeWorkspacePath(this.workspaceRoot, relativePath);
+            const destPath = safeSource ? resolveSafeSubpath(trackContentDir, safeSource.relPath) : null;
+            if (!safeSource || !destPath) {
+                console.warn(`[HistoryService] Skipping unsafe snapshot file path: "${relativePath}".`);
+                continue;
+            }
 
-            if (fs.existsSync(sourcePath)) {
+            if (fs.existsSync(safeSource.absPath)) {
                 fs.mkdirSync(path.dirname(destPath), { recursive: true });
-                fs.copyFileSync(sourcePath, destPath);
+                fs.copyFileSync(safeSource.absPath, destPath);
             }
         }
     }
@@ -1166,17 +1174,25 @@ export class HistoryService {
             console.error(`[READ_CHUNK_DEBUG] Deltas directory is not set.`);
             return null;
         }
-        const chunkPath = path.join(this.deltasDir, relativePath, `${String(chunkNum).padStart(4, '0')}.chunk`);
-        if (!fs.existsSync(chunkPath)) {
-            console.error(`Chunk file not found: ${chunkPath}`);
+        const safeDeltasDir = this.chroniclesDir ? resolveSafeSubpath(this.chroniclesDir, 'deltas') : this.deltasDir;
+        if (!safeDeltasDir) {
+            console.error(`[Chronex] Unsafe deltas directory escapes chronicles root.`);
+            return null;
+        }
+        const chunkFileName = `${String(chunkNum).padStart(4, '0')}.chunk`;
+        const chunkPath = resolveSafeSubpath(safeDeltasDir, relativePath, chunkFileName);
+        if (!chunkPath || !fs.existsSync(chunkPath)) {
+            console.error(`Chunk file not found or outside deltas root: ${relativePath}/${chunkFileName}`);
             return null;
         }
         const chunkBuffer = Buffer.alloc(length);
         const fd = fs.openSync(chunkPath, 'r');
-        fs.readSync(fd, chunkBuffer, 0, length, offset);
-        fs.closeSync(fd);
+        try {
+            fs.readSync(fd, chunkBuffer, 0, length, offset);
+        } finally {
+            fs.closeSync(fd);
+        }
         const content = chunkBuffer.toString('utf-8').replace(/\n---\n$/, '');
-        // console.log(`[READ_CHUNK_DEBUG] Read chunk for ${relativePath} (num: ${chunkNum}, off: ${offset}, len: ${length}). Content length: ${content.length}. Starts with: '${content.substring(0, 50)}...'`);
         return content;
     }
 
@@ -1304,8 +1320,8 @@ export class HistoryService {
 
             for (const episodeMeta of sortedEpisodesMeta) {
                 const stateBefore = new Map(currentState);
-                const trackEpisodesDir = path.join(this.episodesDir, trackId);
-                const episodeFilePath = path.join(trackEpisodesDir, `${episodeMeta.episodeId}.json`);
+                const episodeFilePath = resolveSafeSubpath(this.episodesDir, trackId, `${episodeMeta.episodeId}.json`);
+                if (!episodeFilePath) { continue; }
                 let episodeDelta: IOperation[] = [];
                 try {
                     if (fs.existsSync(episodeFilePath)) {
@@ -1386,10 +1402,14 @@ export class HistoryService {
 
     private async _calculateAndSaveAllEpisodes(progress?: vscode.Progress<{ message?: string; increment?: number }>): Promise<void> {
         progress?.report({ message: "Cleaning up old episode data..." });
-        if (fs.existsSync(this.episodesDir)) {
-            fs.rmSync(this.episodesDir, { recursive: true, force: true });
+        const safeEpisodesDir = this.chroniclesDir ? resolveSafeSubpath(this.chroniclesDir, 'episodes') : this.episodesDir;
+        if (!safeEpisodesDir) {
+            throw new Error('Unsafe episodes directory escapes chronicles root.');
         }
-        fs.mkdirSync(this.episodesDir, { recursive: true });
+        if (fs.existsSync(safeEpisodesDir)) {
+            fs.rmSync(safeEpisodesDir, { recursive: true, force: true });
+        }
+        fs.mkdirSync(safeEpisodesDir, { recursive: true });
         fs.mkdirSync(this.episodesCacheDir, { recursive: true });
 
         progress?.report({ message: "Loading all commits..." });
@@ -1425,9 +1445,9 @@ export class HistoryService {
                     this.episodesIndex[trackId] = { trackId: trackId, episodes: [], lastCachedEpisodeId: -1 };
                 }
                 const newEpisodeId = this.episodesIndex[trackId].episodes.length;
-                const trackEpisodesDir = path.join(this.episodesDir, trackId);
-                fs.mkdirSync(trackEpisodesDir, { recursive: true });
-                const episodeFilePath = path.join(trackEpisodesDir, `${newEpisodeId}.json`);
+                const episodeFilePath = resolveSafeSubpath(this.episodesDir, trackId, `${newEpisodeId}.json`);
+                if (!episodeFilePath) { continue; }
+                fs.mkdirSync(path.dirname(episodeFilePath), { recursive: true });
                 writeFileAtomic(episodeFilePath, JSON.stringify(episodeDelta), 'utf8');
 
                 this.episodesIndex[trackId].episodes.push({
@@ -1931,8 +1951,8 @@ export class HistoryService {
                 }
             }
 
-            const trackEpisodesDir = path.join(this.episodesDir, trackId);
-            const episodeFilePath = path.join(trackEpisodesDir, `${episodeMeta.episodeId}.json`);
+            const episodeFilePath = resolveSafeSubpath(this.episodesDir, trackId, `${episodeMeta.episodeId}.json`);
+            if (!episodeFilePath) { continue; }
             let episodeDelta: IOperation[] = [];
             try {
                 if (fs.existsSync(episodeFilePath)) {
@@ -2119,8 +2139,8 @@ export class HistoryService {
         return parsed;
     }
 
-    private _deltaPath(trackId: string, episodeId: number): string {
-        return path.join(this.episodesDir, trackId, `${episodeId}.json`);
+    private _deltaPath(trackId: string, episodeId: number): string | null {
+        return resolveSafeSubpath(this.episodesDir, trackId, `${episodeId}.json`);
     }
 
     private _readDelta(trackId: string, episodeId: number): IOperation[] | null {
@@ -2130,6 +2150,7 @@ export class HistoryService {
             return cached;
         }
         const deltaPath = this._deltaPath(trackId, episodeId);
+        if (!deltaPath) { return null; }
         try {
             if (!fs.existsSync(deltaPath)) { return null; }
             const parsed = JSON.parse(fs.readFileSync(deltaPath, 'utf-8')) as IOperation[];
@@ -2849,7 +2870,12 @@ export class HistoryService {
         // console.log(`[EPISODE_DEBUG] Track modified files: ${modifiedFiles.length}`, modifiedFiles);
 
         for (const relativePath of modifiedFiles) {
-            const fullPath = path.join(this.workspaceRoot, relativePath);
+            const safe = resolveSafeWorkspacePath(this.workspaceRoot, relativePath);
+            if (!safe) {
+                console.warn(`[HistoryService] Skipping unsafe workspace path: ${relativePath}`);
+                continue;
+            }
+            const fullPath = safe.absPath;
 
             // console.log(`[EPISODE_DEBUG] Checking file: ${relativePath}`);
 
@@ -3051,10 +3077,9 @@ export class HistoryService {
                 type: episodeType
             };
 
-            const trackEpisodesDir = path.join(this.episodesDir, trackId);
-            fs.mkdirSync(trackEpisodesDir, { recursive: true });
-
-            const episodeFilePath = path.join(trackEpisodesDir, `${newEpisodeId}.json`);
+            const episodeFilePath = resolveSafeSubpath(this.episodesDir, trackId, `${newEpisodeId}.json`);
+            if (!episodeFilePath) { return null; }
+            fs.mkdirSync(path.dirname(episodeFilePath), { recursive: true });
             writeFileAtomic(episodeFilePath, JSON.stringify(operations), 'utf8');
 
             trackMetadata.episodes.push(episodeMetadata);
@@ -3294,10 +3319,9 @@ export class HistoryService {
             type: 'delta'
         };
 
-        const trackEpisodesDir = path.join(this.episodesDir, trackId);
-        fs.mkdirSync(trackEpisodesDir, { recursive: true });
-
-        const episodeFilePath = path.join(trackEpisodesDir, `${newEpisodeId}.json`);
+        const episodeFilePath = resolveSafeSubpath(this.episodesDir, trackId, `${newEpisodeId}.json`);
+        if (!episodeFilePath) { return null; }
+        fs.mkdirSync(path.dirname(episodeFilePath), { recursive: true });
         writeFileAtomic(episodeFilePath, JSON.stringify(episodeDelta), 'utf8');
 
         trackMetadata.episodes.push(episodeMetadata);
@@ -3364,11 +3388,10 @@ export class HistoryService {
         try {
             const delta = await this._createStateDeltaForPeriod(trackId, startTime, endTime);
 
-            const cacheDir = path.join(this.episodesCacheDir, trackId);
-            fs.mkdirSync(cacheDir, { recursive: true });
-
             const cacheFileName = `cache_episodes_${fromEpisodeId}-${toEpisodeId}.json`;
-            const cacheFilePath = path.join(cacheDir, cacheFileName);
+            const cacheFilePath = resolveSafeSubpath(this.episodesCacheDir, trackId, cacheFileName);
+            if (!cacheFilePath) { return; }
+            fs.mkdirSync(path.dirname(cacheFilePath), { recursive: true });
             writeFileAtomic(cacheFilePath, JSON.stringify(delta), 'utf8');
 
             trackMetadata.lastCachedEpisodeId = toEpisodeId;
@@ -3398,8 +3421,8 @@ export class HistoryService {
         const originalEpisodeMeta = parentTrackMetadata.episodes[originalEpisodeIndex];
         const commitsInOriginalEpisode = this._getCommitsInTimeRange(parentTrack.id, originalEpisodeMeta.startTime, originalEpisodeMeta.endTime);
 
-        const originalEpisodeFilePath = path.join(this.episodesDir, parentTrack.id, `${originalEpisodeMeta.episodeId}.json`);
-        if (fs.existsSync(originalEpisodeFilePath)) {
+        const originalEpisodeFilePath = resolveSafeSubpath(this.episodesDir, parentTrack.id, `${originalEpisodeMeta.episodeId}.json`);
+        if (originalEpisodeFilePath && fs.existsSync(originalEpisodeFilePath)) {
             fs.unlinkSync(originalEpisodeFilePath);
         }
 
@@ -3614,9 +3637,9 @@ export class HistoryService {
         }
 
         const newEpisodeId = trackMetadata.episodes.length;
-        const trackEpisodesDir = path.join(this.episodesDir, trackId);
-        fs.mkdirSync(trackEpisodesDir, { recursive: true });
-        const episodeFilePath = path.join(trackEpisodesDir, `${newEpisodeId}.json`);
+        const episodeFilePath = resolveSafeSubpath(this.episodesDir, trackId, `${newEpisodeId}.json`);
+        if (!episodeFilePath) { return null; }
+        fs.mkdirSync(path.dirname(episodeFilePath), { recursive: true });
 
         writeFileAtomic(episodeFilePath, JSON.stringify(episodeDelta), 'utf8');
 
@@ -3744,11 +3767,9 @@ export class HistoryService {
         const trackMetadata = this.episodesIndex[trackId];
         const newEpisodeId = trackMetadata.episodes.length;
 
-        const trackEpisodesDir = path.join(this.episodesDir, trackId);
-        if (!fs.existsSync(trackEpisodesDir)) {
-            fs.mkdirSync(trackEpisodesDir, { recursive: true });
-        }
-        const episodeFilePath = path.join(trackEpisodesDir, `${newEpisodeId}.json`);
+        const episodeFilePath = resolveSafeSubpath(this.episodesDir, trackId, `${newEpisodeId}.json`);
+        if (!episodeFilePath) { return; }
+        fs.mkdirSync(path.dirname(episodeFilePath), { recursive: true });
         writeFileAtomic(episodeFilePath, JSON.stringify(delta), 'utf8');
 
         trackMetadata.episodes.push({

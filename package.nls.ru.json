@@ -130,7 +130,7 @@
   "chronex.walkthrough.step1.desc": "Локальная Машина Времени на базе cdiff — непрерывные микро-дельты без потери данных",
   "chronex.walkthrough.step2.desc": "Изолированные треки, чекпоинты, Мастерская с заметками на полях и Pro Explorer",
   "chronex.walkthrough.step3.desc": "Наглядная Карта Эволюции и История файла с полноэкранным Monaco Diff",
-  "chronex.walkthrough.step4.desc": "Автоматический AI Mode и 34 MCP-инструмента для ИИ-агентов\n[Скопировать конфиг MCP для ИИ-агентов](command:chronex.copyMcpConfig)",
+  "chronex.walkthrough.step4.desc": "Автоматический AI Mode и 35 MCP-инструмента для ИИ-агентов\n[Скопировать конфиг MCP для ИИ-агентов](command:chronex.copyMcpConfig)",
   "chronex.walkthrough.step1.markdown": "media/walkthrough/step1_tracking.ru.md",
   "chronex.walkthrough.step2.markdown": "media/walkthrough/step2_tracks.ru.md",
   "chronex.walkthrough.step3.markdown": "media/walkthrough/step3_evolution.ru.md",
@@ -141,5 +141,7 @@
   "command.chronex.quickAccess.unpin": "Убрать из быстрого доступа",
   "command.chronex.quickAccess.renameAlias": "Переименовать ярлык...",
   "command.chronex.quickAccess.revealInTree": "Показать в дереве",
-  "command.chronex.workshop.attachTrackLink": "Прикрепить ссылку на трек в Мастерскую..."
+  "command.chronex.workshop.attachTrackLink": "Прикрепить ссылку на трек в Мастерскую...",
+  "chronex.command.chronex.verifyStorage.title": "Проверить целостность хранилища Хроники",
+  "chronex.command.chronex.license.checkStatus.title": "Проверить актуальность лицензии"
 }

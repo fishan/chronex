@@ -9,7 +9,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { normalizePath, resolveSafeWorkspacePath, writeFileAtomic } from '../utils';
+import { normalizePath, resolveSafeWorkspacePath, writeFileAtomic, withChroniclesLock } from '../utils';
 
 export interface StoredMarginNote {
     id: string;
@@ -580,12 +580,16 @@ export class MarginNotesService implements vscode.Disposable {
 
     private saveToDiskNow(): void {
         try {
-            const dir = path.dirname(this.storePath);
-            if (!fs.existsSync(dir)) {
-                fs.mkdirSync(dir, { recursive: true });
+            const safeStore = resolveSafeWorkspacePath(this.workspaceRoot, '.workshop/margin-notes.json');
+            if (!safeStore) {
+                console.error('[Chronex MarginNotes] Store path escapes workspace root.');
+                return;
             }
-            const store: MarginNotesStore = { version: 1, notes: this.notes };
-            writeFileAtomic(this.storePath, JSON.stringify(store, null, 2), 'utf8');
+            const dir = path.dirname(safeStore.absPath);
+            withChroniclesLock(dir, () => {
+                const store: MarginNotesStore = { version: 1, notes: this.notes };
+                writeFileAtomic(safeStore.absPath, JSON.stringify(store, null, 2), 'utf8');
+            });
         } catch (err) {
             console.error('[Chronex MarginNotes] Failed to save margin-notes.json:', err);
         }

@@ -21,7 +21,8 @@ import { NotesEditorViewProvider } from '../providers/NotesEditorViewProvider';
 import { MarginNotesService } from '../services/MarginNotesService';
 import { ICodeEntity, ITrack } from '../models/chronicle.models';
 import { IBridgeConnectionInfo, IBridgeMessage, IBridgeResponse } from './types';
-import { normalizePath } from '../utils';
+import { ChronexDiskReader } from './disk-reader';
+import { normalizePath, resolveSafeWorkspacePath } from '../utils';
 
 const MAX_BRIDGE_BUFFER_BYTES = 16 * 1024 * 1024; // 16 MB guard against unbounded socket buffer
 
@@ -50,10 +51,21 @@ export class McpBridgeService {
         this.server = net.createServer(socket => {
             let buffer = '';
 
+            socket.on('error', err => {
+                console.warn('[Chronex MCP Bridge] Client socket error:', err.message);
+                socket.destroy();
+            });
+
+            const safeWrite = (payload: string) => {
+                if (!socket.destroyed && socket.writable) {
+                    socket.write(payload);
+                }
+            };
+
             socket.on('data', async chunk => {
                 buffer += chunk.toString('utf8');
                 if (Buffer.byteLength(buffer, 'utf8') > MAX_BRIDGE_BUFFER_BYTES) {
-                    socket.write(JSON.stringify({ id: null, error: 'Bridge message exceeds maximum allowed size (16 MB).' }) + '\n');
+                    safeWrite(JSON.stringify({ id: null, error: 'Bridge message exceeds maximum allowed size (16 MB).' }) + '\n');
                     socket.destroy();
                     return;
                 }
@@ -65,9 +77,9 @@ export class McpBridgeService {
                         try {
                             const msg: IBridgeMessage = JSON.parse(line);
                             const res = await this.handleMessage(msg);
-                            socket.write(JSON.stringify(res) + '\n');
+                            safeWrite(JSON.stringify(res) + '\n');
                         } catch (err: any) {
-                            socket.write(JSON.stringify({ id: null, error: err.message || 'Invalid JSON' }) + '\n');
+                            safeWrite(JSON.stringify({ id: null, error: err.message || 'Invalid JSON' }) + '\n');
                         }
                     }
                 }
@@ -129,10 +141,10 @@ export class McpBridgeService {
         if (track.id === this.trackService.getActiveTrackId() && Array.isArray(track.files)) {
             for (const f of track.files) {
                 if (f.status === 'present') {
-                    const fullPath = path.join(this.workspaceRoot, f.path);
-                    if (fs.existsSync(fullPath)) {
+                    const safe = resolveSafeWorkspacePath(this.workspaceRoot, f.path);
+                    if (safe && fs.existsSync(safe.absPath)) {
                         try {
-                            state.set(normalizePath(f.path), fs.readFileSync(fullPath, 'utf8'));
+                            state.set(safe.relPath, fs.readFileSync(safe.absPath, 'utf8'));
                         } catch {
                             // ignore read error
                         }
@@ -1047,12 +1059,28 @@ export class McpBridgeService {
                     };
                 }
 
+                case 'verify_storage': {
+                    return {
+                        id: msg.id,
+                        result: ChronexDiskReader.verifyStorageOnDisk(this.chroniclesDir)
+                    };
+                }
+
                 default:
                     return { id: msg.id, error: `Unknown action: ${msg.action}` };
             }
         } catch (err: any) {
             return { id: msg.id, error: err.message || String(err) };
         }
+    }
+
+    public updateChroniclesDir(newDir: string): void {
+        if (!newDir || newDir === this.chroniclesDir) {
+            return;
+        }
+        this.stop();
+        this.chroniclesDir = newDir;
+        this.start();
     }
 
     public stop(): void {

@@ -3,8 +3,8 @@
     "publisher": "fishan",
     "license": "PolyForm-Noncommercial-1.0.0",
     "displayName": "Chronex — Code Time Machine",
-    "description": "100% local Code Time Machine for VS Code & AI agents (AI Mode + 34 MCP tools), visual Evolution Map, inline Margin Notes, Workshop & Pro Explorer.",
-    "version": "0.0.13",
+    "description": "100% local Code Time Machine for VS Code & AI agents (AI Mode + 35 MCP tools), visual Evolution Map, inline Margin Notes, Workshop & Pro Explorer.",
+    "version": "0.0.14",
     "icon": "media/chronex_logo_clear.png",
     "homepage": "https://chronexplorer.dev",
     "repository": {
@@ -173,7 +173,14 @@
                         "**/.git/**",
                         "**/.vscode/**",
                         "**/dist/**",
-                        "**/*.log"
+                        "**/*.log",
+                        "**/.env",
+                        "**/.env.*",
+                        "**/*.pem",
+                        "**/*.key",
+                        "**/.npmrc",
+                        "**/.pypirc",
+                        "**/.netrc"
                     ],
                     "description": "%chronex.config.chronex.exclude.description%",
                     "scope": "resource"
@@ -658,7 +665,7 @@
             },
             {
                 "command": "chronex.verifyStorage",
-                "title": "Verify Chronicle Storage Integrity",
+                "title": "%chronex.command.chronex.verifyStorage.title%",
                 "category": "Chronex",
                 "icon": "$(shield)"
             },
@@ -673,6 +680,12 @@
                 "title": "%chronex.command.chronex.license.manage.title%",
                 "category": "Chronex",
                 "icon": "$(key)"
+            },
+            {
+                "command": "chronex.license.checkStatus",
+                "title": "%chronex.command.chronex.license.checkStatus.title%",
+                "category": "Chronex",
+                "icon": "$(sync)"
             },
             {
                 "command": "chronex.sendFeedback",
@@ -1360,6 +1373,7 @@
         "pretest": "npm run compile && npm run lint",
         "lint": "eslint src",
         "test": "vscode-test",
+        "test:security": "npm run build && mocha --ui tdd out/test/suite/security_and_reliability.test.js && mocha --ui tdd src/test/billing_security.test.mjs",
         "mcp": "node ./out/mcp/server.js"
     },
     "devDependencies": {

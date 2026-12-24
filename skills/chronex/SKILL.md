@@ -45,13 +45,13 @@ Never leave temporary `// TODO(AI): ...` comments inside source code when Chrone
 - **Task plans & checklists:**
   Use `chronex_workshop_list` and `chronex_workshop_create_or_update_note` to maintain structured Markdown checklists in the user's Workshop sidebar.
 
-## 4. Quick Tool Reference (34 MCP Tools)
+## 4. Quick Tool Reference (35 MCP Tools)
 
 | Goal | Primary Tools |
 |---|---|
 | **Token-saving code search** | `chronex_find_entity`, `chronex_find_callers`, `chronex_get_recent_episodes` |
 | **Cross-track & history diff** | `chronex_get_entity_history`, `chronex_compare_entity_across_tracks`, `chronex_read_track_file_or_entity`, `chronex_get_file_history` |
 | **Tracks & Checkpoints** | `chronex_status`, `chronex_list_tracks`, `chronex_create_track`, `chronex_switch_track`, `chronex_set_mainstream`, `chronex_create_checkpoint`, `chronex_list_checkpoints`, `chronex_pin_track`, `chronex_unpin_track`, `chronex_list_pinned_tracks` |
-| **Safe disk commits** | `chronex_begin_external_edit`, `chronex_end_external_edit`, `chronex_commit_changes`, `chronex_track_files`, `chronex_create_file`, `chronex_untrack`, `chronex_list_untracked` |
+| **Safe disk commits & integrity** | `chronex_begin_external_edit`, `chronex_end_external_edit`, `chronex_commit_changes`, `chronex_track_files`, `chronex_create_file`, `chronex_untrack`, `chronex_list_untracked`, `chronex_verify_storage` |
 | **Inline Margin Notes** | `chronex_margin_note_add`, `chronex_margin_note_list`, `chronex_margin_note_delete` |
-| **Workshop & Checklists** | `chronex_workshop_list`, `chronex_workshop_create_workbench`, `chronex_workshop_add_files`, `chronex_workshop_create_or_update_note`, `chronex_workshop_create_note`, `chronex_workshop_read_note`, `chronex_workshop_delete_note` |
+| **Workshop & Checklists** | `chronex_workshop_list`, `chronex_workshop_create_workbench`, `chronex_workshop_manage_files`, `chronex_workshop_create_or_update_note`, `chronex_workshop_create_note`, `chronex_workshop_read_note`, `chronex_workshop_delete_note` |

@@ -7,11 +7,14 @@
  */
 
 import * as assert from 'assert';
+import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { TestHarness } from './harness';
 import * as sinon from 'sinon';
 import { ChronicleService } from '../../services/ChronicleService';
 import { TrackService } from '../../services/TrackService';
+import { ChronexDiskReader } from '../../mcp/disk-reader';
 
 suite('Chronicle Explorer: Track Switching Scenarios', () => {
     const testTimeout = 60000;
@@ -120,5 +123,99 @@ suite('Chronicle Explorer: Track Switching Scenarios', () => {
         assert.strictEqual(await harness.fileExists('fileToDelete.txt'), false, '[Branch Re-check] fileToDelete MUST be deleted');
         assert.strictEqual(await harness.readFile('featureFile.txt'), 'new feature', '[Branch Re-check] featureFile check');
 
+    }).timeout(testTimeout);
+
+    test('Should preserve .env edits (never overwrite legacy tracked secrets) and switch .gitattributes cleanly', async () => {
+        const mainTrackId = trackService.getTracks().find(t => t.name === 'main')?.id;
+        assert.ok(mainTrackId, 'main track must exist');
+        if (trackService.getActiveTrackId() !== mainTrackId) {
+            await trackService.switchTrack(mainTrackId!);
+            await new Promise(resolve => setTimeout(resolve, 1500));
+        }
+
+        // Write .gitattributes on main and commit it
+        await harness.writeFile('.gitattributes', '* text=auto\n');
+        await new Promise(resolve => setTimeout(resolve, 1500));
+
+        // Simulate a legacy .env that was tracked by an older version before secret exclusion
+        const envPath = path.join(harness.workspaceRoot, '.env');
+        const oldEnv = 'OLD_SECRET=from_legacy_version\n';
+        const chunkData = ChronexDiskReader.writeChunkOnDisk(chronicleService.chroniclesDir, '.env', oldEnv, false);
+        const ts = Date.now() - 5000;
+        const mainTrack = trackService.findTrackById(trackService.getRootTrack(), mainTrackId!);
+        assert.ok(mainTrack);
+        mainTrack!.files.push({
+            path: '.env',
+            status: 'present',
+            firstCommitTimestamp: ts,
+            lastCommitTimestamp: ts,
+            commitCount: 1
+        });
+        const today = new Date(ts).toISOString().split('T')[0];
+        const logPath = path.join(chronicleService.logsDir, `${today}.json`);
+        const dailyLog = fs.existsSync(logPath) ? JSON.parse(fs.readFileSync(logPath, 'utf8')) : [];
+        dailyLog.push([ts, mainTrackId, [['MODIFY', '.env', chunkData[0], chunkData[1], chunkData[2]]]]);
+        fs.writeFileSync(logPath, JSON.stringify(dailyLog, null, 2), 'utf8');
+        trackService.saveIndex();
+
+        // User edits .env on disk AFTER upgrading (excluded from tracking, must NEVER be lost!)
+        fs.writeFileSync(envPath, 'OLD_SECRET=from_legacy_version\nNEW_SECRET=must_not_disappear\n', 'utf8');
+
+        // Create child track and modify .gitattributes
+        const inputStub = sinon.stub(vscode.window, 'showInputBox').resolves('gitattr-env-branch');
+        await trackService.createTrack();
+        await new Promise(resolve => setTimeout(resolve, 1500));
+        inputStub.restore();
+
+        const childTrack = trackService.getTracks().find(t => t.name === 'gitattr-env-branch');
+        assert.ok(childTrack, 'Child track should be created');
+        await harness.writeFile('.gitattributes', '* text=auto eol=lf\n');
+        await new Promise(resolve => setTimeout(resolve, 1500));
+
+        // Switch back to main
+        await trackService.switchTrack(mainTrackId!);
+        await new Promise(resolve => setTimeout(resolve, 2000));
+
+        // 1. .env must preserve NEW_SECRET (must not be reverted to legacy OLD_SECRET)
+        assert.strictEqual(
+            fs.readFileSync(envPath, 'utf8'),
+            'OLD_SECRET=from_legacy_version\nNEW_SECRET=must_not_disappear\n',
+            '.env must not be overwritten during track switch'
+        );
+        // 2. .gitattributes must revert cleanly to main's version
+        assert.strictEqual(
+            await harness.readFile('.gitattributes'),
+            '* text=auto\n',
+            '.gitattributes must switch cleanly with tracks'
+        );
+    }).timeout(testTimeout);
+
+    test('ChronicleService.restoreFile refuses traversal, .git/hooks, and secret paths', async () => {
+        const activeTrackId = trackService.getActiveTrackId();
+        assert.ok(activeTrackId);
+
+        const outsideTarget = path.resolve(harness.workspaceRoot, '..', 'chronex-restore-escape-test.txt');
+        const hookTarget = path.join(harness.workspaceRoot, '.git', 'hooks', 'pre-commit');
+        try {
+            const fakeEscapeItem: any = {
+                itemType: 'trackfile-deleted',
+                relativePath: '../chronex-restore-escape-test.txt',
+                entityId: activeTrackId,
+                label: 'escape'
+            };
+            const fakeHookItem: any = {
+                itemType: 'trackfile-deleted',
+                relativePath: '.git/hooks/pre-commit',
+                entityId: activeTrackId,
+                label: 'hook'
+            };
+            await chronicleService.restoreFile(fakeEscapeItem);
+            await chronicleService.restoreFile(fakeHookItem);
+
+            assert.strictEqual(fs.existsSync(outsideTarget), false, 'restoreFile must not write outside workspace');
+            assert.strictEqual(fs.existsSync(hookTarget), false, 'restoreFile must not write into .git/hooks');
+        } finally {
+            if (fs.existsSync(outsideTarget)) { fs.unlinkSync(outsideTarget); }
+        }
     }).timeout(testTimeout);
 });

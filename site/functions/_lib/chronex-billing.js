@@ -118,22 +118,175 @@ export function resolvePricing(plan, billing, lang, country) {
   };
 }
 
+export const ALLOWED_LANGS = new Set(['en', 'ru', 'zh', 'ja', 'hi', 'fr', 'de', 'es', 'pt', 'it']);
+
+export function sanitizeLang(raw) {
+  const code = (raw || 'en').toString().trim().toLowerCase().split(/[-_]/)[0];
+  return ALLOWED_LANGS.has(code) ? code : 'other';
+}
+
 export function computeExpiryIso(billing, baseMs = Date.now()) {
   // Small grace buffer (+5 days) so auto-renewal invoices never interrupt active users
   const days = billing === 'monthly' ? 35 : 370;
   return new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
 }
 
-export async function issueLicenseFromMetadata(privatePem, meta) {
+export async function computeLicenseJti(kind, rawId) {
+  const cleanId = (rawId || '').toString().trim();
+  if (!cleanId) return null;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${kind}:${cleanId}`));
+  return Array.from(new Uint8Array(digest).slice(0, 8))
+    .map(b => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function signRevocationList(privatePem, revokedJtis, updatedAt = new Date().toISOString()) {
+  const uniqueSorted = Array.from(
+    new Set((Array.isArray(revokedJtis) ? revokedJtis : []).filter(v => typeof v === 'string' && /^[a-f0-9]{16}$/i.test(v)).map(v => v.toLowerCase()))
+  ).sort();
+  const body = {
+    version: 1,
+    updatedAt,
+    revoked: uniqueSorted,
+  };
+  const encoder = new TextEncoder();
+  const canonical = JSON.stringify(body);
+  const privateKey = await crypto.subtle.importKey(
+    'pkcs8',
+    pemToArrayBuffer(privatePem),
+    { name: 'Ed25519' },
+    false,
+    ['sign']
+  );
+  const sigBuffer = await crypto.subtle.sign('Ed25519', privateKey, encoder.encode(canonical));
+  const signature = toBase64Url(new Uint8Array(sigBuffer));
+  return { ...body, signature };
+}
+
+export async function recordRevocationInKv(kv, jti) {
+  if (!kv || !jti) return false;
+  const clean = String(jti).trim().toLowerCase();
+  if (!/^[a-f0-9]{16}$/.test(clean)) return false;
+  try {
+    await kv.put(`revoked_jti:${clean}`, '1');
+    let list = [];
+    try {
+      const raw = await kv.get('revoked_jtis:v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) list = parsed;
+      }
+    } catch {
+      list = [];
+    }
+    if (!list.includes(clean)) {
+      list.push(clean);
+      if (list.length > 5000) {
+        list = list.slice(list.length - 5000);
+      }
+      await kv.put('revoked_jtis:v1', JSON.stringify(list));
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function isJtiRevokedInKv(kv, jti) {
+  if (!kv || !jti) return false;
+  const clean = String(jti).trim().toLowerCase();
+  if (!/^[a-f0-9]{16}$/.test(clean)) return false;
+  try {
+    return Boolean(await kv.get(`revoked_jti:${clean}`));
+  } catch {
+    return false;
+  }
+}
+
+export async function getRevokedJtisFromKv(kv) {
+  if (!kv) return [];
+  try {
+    const raw = await kv.get('revoked_jtis:v1');
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter(v => typeof v === 'string' && /^[a-f0-9]{16}$/i.test(v)) : [];
+  } catch {
+    return [];
+  }
+}
+
+// Synchronous per-isolate fallback rate limiter: stays active even if KV is unbound/failing
+// and prevents concurrent burst races within the same Worker isolate.
+const inMemoryRateBuckets = new Map();
+
+export function resetInMemoryRateLimits() {
+  inMemoryRateBuckets.clear();
+}
+
+export async function checkRateLimit(kv, request, prefix, limit, windowSeconds = 600) {
+  const ip = (request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || 'unknown')
+    .split(',')[0]
+    .trim();
+  const bucket = Math.floor(Date.now() / (windowSeconds * 1000));
+  const memKey = `${prefix}:${ip}:${bucket}`;
+
+  if (inMemoryRateBuckets.size > 2000) {
+    const minBucket = bucket - 1;
+    for (const k of inMemoryRateBuckets.keys()) {
+      const b = parseInt(k.slice(k.lastIndexOf(':') + 1), 10);
+      if (Number.isNaN(b) || b < minBucket) {
+        inMemoryRateBuckets.delete(k);
+      }
+    }
+  }
+
+  // Synchronous check+increment closes concurrent Promise.all burst race inside an isolate
+  // AND guarantees rate limiting stays enforced when KV is unbound or errors out.
+  const nextMem = (inMemoryRateBuckets.get(memKey) || 0) + 1;
+  inMemoryRateBuckets.set(memKey, nextMem);
+  if (nextMem > limit) {
+    return false;
+  }
+
+  if (!kv) {
+    return true;
+  }
+
+  try {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${prefix}:${ip}`));
+    const ipHash = Array.from(new Uint8Array(digest).slice(0, 8))
+      .map(b => b.toString(16).padStart(2, '0'))
+      .join('');
+    const key = `rl:${prefix}:${ipHash}:${bucket}`;
+    const cur = parseInt((await kv.get(key)) || '0', 10) || 0;
+    if (cur >= limit) {
+      inMemoryRateBuckets.set(memKey, Math.max(nextMem, cur + 1));
+      return false;
+    }
+    await kv.put(key, String(Math.max(cur + 1, nextMem)), { expirationTtl: windowSeconds + 60 });
+    return true;
+  } catch {
+    // KV failed transiently, but in-memory isolate limiter above still enforced the cap
+    return true;
+  }
+}
+
+export async function issueLicenseFromMetadata(privatePem, meta, options = {}) {
   const plan = meta.plan === 'team' ? 'team' : 'commercial';
   const billing = meta.billing === 'monthly' ? 'monthly' : 'yearly';
   const seats = Math.max(1, Math.min(500, parseInt(meta.seats || '1', 10) || 1));
   const email = (meta.email || '').trim();
   const licensee = (meta.licensee || email || 'Chronex Customer').trim();
-  const issuedAt = new Date().toISOString();
-  const expiresAt = computeExpiryIso(billing);
+  const baseMs =
+    typeof options.baseMs === 'number' && Number.isFinite(options.baseMs) && options.baseMs > 0
+      ? options.baseMs
+      : Date.now();
+  const issuedAt = new Date(baseMs).toISOString();
+  const expiresAt = computeExpiryIso(billing, baseMs);
+  const jti = typeof options.jti === 'string' && /^[a-f0-9]{16}$/i.test(options.jti) ? options.jti.toLowerCase() : undefined;
 
   const payload = {
+    ...(jti ? { jti } : {}),
     licensee,
     ...(email ? { email } : {}),
     plan,

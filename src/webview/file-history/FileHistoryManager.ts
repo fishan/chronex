@@ -13,6 +13,7 @@ import { HistoryService } from '../../services/HistoryService';
 import { TrackService } from '../../services/TrackService';
 import { IHistoryTimeline, ITrack, IGarlandEvent } from '../../models/chronicle.models';
 import { getNonce, getLanguageFromFile, resolveThemeColor } from '../utils';
+import { resolveSafeSubpath } from '../../utils';
 
 export class FileHistoryManager {
     private readonly context: vscode.ExtensionContext;
@@ -51,9 +52,16 @@ export class FileHistoryManager {
             return;
         }
 
-        const attachmentsPath = path.join(workspaceRoot, '.chronicles', 'attachments', checkpointId);
+        const chroniclesDir = this.trackService.getChroniclesDir() || path.join(workspaceRoot, '.chronicles');
+        const attachmentsRoot = resolveSafeSubpath(chroniclesDir, 'attachments');
+        const attachmentsPath = attachmentsRoot ? resolveSafeSubpath(attachmentsRoot, checkpointId) : null;
 
-        if (fs.existsSync(attachmentsPath)) {
+        if (!attachmentsPath) {
+            vscode.window.showErrorMessage(`Refused to open unsafe attachments path for checkpoint "${checkpointId}".`);
+            return;
+        }
+
+        if (fs.existsSync(attachmentsPath) && fs.statSync(attachmentsPath).isDirectory()) {
             const folderUri = vscode.Uri.file(attachmentsPath);
             vscode.env.openExternal(folderUri);
         } else {
@@ -279,7 +287,9 @@ export class FileHistoryManager {
             (period as any).color = resolveThemeColor((period as any).color);
         });
 
-        const timelineJson = JSON.stringify(timelineData);
+        const timelineJson = JSON.stringify(timelineData)
+            .replace(/</g, '\\u003c')
+            .replace(/>/g, '\\u003e');
 
         const monacoRootPath = vscode.Uri.joinPath(this.context.extensionUri, 'monaco-editor', 'min');
         const monacoLoaderUri = panel!.webview.asWebviewUri(vscode.Uri.joinPath(monacoRootPath, 'vs', 'loader.js'));
@@ -1636,18 +1646,19 @@ export class FileHistoryManager {
                             const cp = message.checkpoint;
                             if (cp) {
                                 currentCheckpointId = cp.id;
+                                const escCpHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
                                 const attachmentsHtml = cp.attachments.length > 0 
-                                    ? cp.attachments.map(a => \`<li><a href="#" class="attachment-link" data-checkpoint-id="\${cp.id}">\${a.storedFile}</a></li>\`).join('') 
-                                    : '<li>' + i18n.none + '</li>';
+                                    ? cp.attachments.map(a => \`<li><a href="#" class="attachment-link" data-checkpoint-id="\${escCpHtml(cp.id)}">\${escCpHtml(a.storedFile)}</a></li>\`).join('') 
+                                    : '<li>' + escCpHtml(i18n.none) + '</li>';
                                 checkpointDetailsView.innerHTML = \`
                                     <button id="close-checkpoint-btn" title="${i18n.close}" style="position: absolute; top: 10px; right: 10px; cursor: pointer; background: transparent; border: none; color: #ccc; font-size: 20px; line-height: 1;">×</button>
                                     <div class="checkpoint-content">
                                         <div class="checkpoint-info">
                                             <div style="display: flex; align-items: center; justify-content: space-between;">
-                                                <h3 id="checkpoint-name" style="flex-grow: 1; margin: 0;">\${cp.name}</h3>
+                                                <h3 id="checkpoint-name" style="flex-grow: 1; margin: 0;">\${escCpHtml(cp.name)}</h3>
                                                 <div id="checkpoint-edit-form" style="display: none; width: 100%;">
-                                                    <input type="text" id="checkpoint-name-input" value="\${cp.name}" style="width: 98%; font-size: 18px; margin-bottom: 5px;"/>
+                                                    <input type="text" id="checkpoint-name-input" value="\${escCpHtml(cp.name)}" style="width: 98%; font-size: 18px; margin-bottom: 5px;"/>
                                                 </div>
                                                 <div style="display: flex; gap: 5px; padding-bottom: 5px; padding-left: 5px;">
                                                     <button id="edit-checkpoint-btn" title="${i18n.edit}">✏️</button>
@@ -1657,9 +1668,9 @@ export class FileHistoryManager {
                                                 </div>
                                             </div>
                                             
-                                            <div id="checkpoint-comment-display" style="white-space: pre-wrap; margin-top: 5px; width: 100%;">\${cp.comment || i18n.noComment}</div>
+                                            <div id="checkpoint-comment-display" style="white-space: pre-wrap; margin-top: 5px; width: 100%;">\${escCpHtml(cp.comment || i18n.noComment)}</div>
                                             <div id="checkpoint-comment-edit" style="display: none;">
-                                                <textarea id="checkpoint-comment-textarea" style="width: calc(100% - 5px); font-size: 16px;" rows="3">\${cp.comment || ''}</textarea>
+                                                <textarea id="checkpoint-comment-textarea" style="width: calc(100% - 5px); font-size: 16px;" rows="3">\${escCpHtml(cp.comment || '')}</textarea>
                                             </div>
                                         </div>                                         
                                         <div class="checkpoint-attachments">

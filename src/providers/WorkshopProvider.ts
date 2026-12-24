@@ -15,7 +15,7 @@ import { DndService } from '../services/DndService';
 import { IconService } from '../services/IconService';
 import { NotesEditorViewProvider } from './NotesEditorViewProvider';
 import { TrackService } from '../services/TrackService';
-import { resolveSafeWorkspacePath } from '../utils';
+import { resolveSafeWorkspacePath, resolveSafeWorkshopNotePath } from '../utils';
 
 interface WorkshopLink {
     type: 'link';
@@ -121,9 +121,12 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
                 } else if (item.type === 'link') {
                     itemPath = (item as WorkshopLink).path;
                 }
-                if (!itemPath || typeof itemPath !== 'string') { return; }
-                const absolutePath = this.getAbsolutePath(itemPath);
-                WorkshopProvider.workshopCache.add(absolutePath);
+                if (!itemPath || typeof itemPath !== 'string' || !this.rootPath) { return; }
+                const safe = item.type === 'note'
+                    ? resolveSafeWorkshopNotePath(this.rootPath, itemPath)
+                    : resolveSafeWorkspacePath(this.rootPath, itemPath);
+                if (!safe) { return; }
+                WorkshopProvider.workshopCache.add(safe.absPath);
             });
             (node.groups || []).forEach(recursiveWalker);
         };
@@ -408,9 +411,11 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
 
         if (element.itemType === ChronexItemType.WorkshopLink && element.stats?.isDirectory() && this.chronexExplorerProvider) {
             const linkData = this.findLinkById(element.id!);
-            if (linkData) {
-                const realPath = this.getAbsolutePath(linkData.path);
-                return this.chronexExplorerProvider.getFileSystemItems(realPath, true);
+            if (linkData && this.rootPath) {
+                const safeDir = resolveSafeWorkspacePath(this.rootPath, linkData.path);
+                if (safeDir) {
+                    return this.chronexExplorerProvider.getFileSystemItems(safeDir.absPath, true);
+                }
             }
         }
         return [];
@@ -642,7 +647,9 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
 
         for (const l of links) {
             try {
-                const st = fs.statSync(this.getAbsolutePath(l.path));
+                const safeL = this.rootPath ? resolveSafeWorkspacePath(this.rootPath, l.path) : null;
+                if (!safeL) { continue; }
+                const st = fs.statSync(safeL.absPath);
                 if (st.mtimeMs > latestMtime) { latestMtime = st.mtimeMs; }
             } catch {
                 // ignore missing file
@@ -651,10 +658,11 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
 
         for (const n of notes) {
             try {
-                const absPath = this.getAbsolutePath(n.filePath);
-                const st = fs.statSync(absPath);
+                const safeN = this.rootPath ? resolveSafeWorkshopNotePath(this.rootPath, n.filePath) : null;
+                if (!safeN) { continue; }
+                const st = fs.statSync(safeN.absPath);
                 if (st.mtimeMs > latestMtime) { latestMtime = st.mtimeMs; }
-                const txt = fs.readFileSync(absPath, 'utf8');
+                const txt = fs.readFileSync(safeN.absPath, 'utf8');
                 const stats = this.parseChecklistStats(txt);
                 totalCheckboxes += stats.total;
                 checkedCheckboxes += stats.checked;
@@ -702,12 +710,13 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
         const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const md = new vscode.MarkdownString('', true);
         md.supportThemeIcons = true;
-        md.isTrusted = true;
-        md.supportHtml = true;
+        // Security: never trust untrusted Markdown note content in tooltips (blocks all command: URI bypasses)
+        md.isTrusted = false;
 
-        const absPath = this.getAbsolutePath(note.filePath);
-        const openCmdUri = vscode.Uri.parse(`command:vscode.open?${encodeURIComponent(JSON.stringify([vscode.Uri.file(absPath)]))}`);
-        md.appendMarkdown(`$(notebook) **${note.title}** &nbsp;&nbsp; [$(edit) ${isRu ? 'Редактировать' : 'Edit'}](${openCmdUri})\n\n`);
+        const safeNote = this.rootPath ? resolveSafeWorkshopNotePath(this.rootPath, note.filePath) : null;
+        const absPath = safeNote ? safeNote.absPath : null;
+        const safeTitle = String(note.title || '').replace(/[\\`*_{}[\]()#+\-.!|]/g, '\\$&');
+        md.appendMarkdown(`$(notebook) **${safeTitle}**\n\n`);
 
         const createdAt = this.extractCreatedAt(note.id);
         if (createdAt) {
@@ -722,7 +731,7 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
         }
 
         try {
-            if (fs.existsSync(absPath)) {
+            if (absPath && fs.existsSync(absPath)) {
                 const text = fs.readFileSync(absPath, 'utf8');
                 const cl = this.parseChecklistStats(text);
                 if (cl.total > 0) {
@@ -734,7 +743,8 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
                 const lines = text.split(/\r?\n/);
                 const maxLines = 100;
                 const previewLines = lines.slice(0, maxLines);
-                let previewBody = previewLines.join('\n');
+                // Strip any command: URI links from untrusted note markdown before rendering in a tooltip
+                let previewBody = previewLines.join('\n').replace(/\]\(\s*command:/gi, '](blocked-command:');
                 if (lines.length > maxLines) {
                     const remaining = lines.length - maxLines;
                     previewBody += isRu
@@ -757,12 +767,10 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
         const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const md = new vscode.MarkdownString('', true);
         md.supportThemeIcons = true;
-        md.isTrusted = true;
-        md.supportHtml = true;
+        md.isTrusted = false;
         const normPath = link.path.replace(/\\/g, '/');
-        const realAbsPath = this.getAbsolutePath(link.path);
-        const openCmdUri = vscode.Uri.parse(`command:vscode.open?${encodeURIComponent(JSON.stringify([vscode.Uri.file(realAbsPath)]))}`);
-        md.appendMarkdown(`$(file) **${path.basename(link.path)}** &nbsp;&nbsp; [$(go-to-file) ${isRu ? 'Открыть' : 'Open'}](${openCmdUri})\n\n`);
+        const safeBase = path.basename(link.path).replace(/[\\`*_{}[\]()#+\-.!|]/g, '\\$&');
+        md.appendMarkdown(`$(file) **${safeBase}**\n\n`);
         md.appendMarkdown(isRu
             ? `📂 **Путь в проекте:** \`${normPath}\`\n\n`
             : `📂 **Project path:** \`${normPath}\`\n\n`);
@@ -824,8 +832,9 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             }
 
             const itemPath = item.type === 'link' ? item.path : (item as WorkshopNote).filePath;
-            const realAbsolutePath = this.getAbsolutePath(itemPath);
-            const basename = path.basename(realAbsolutePath);
+            const safeItem = this.rootPath ? resolveSafeWorkspacePath(this.rootPath, itemPath) : null;
+            const realAbsolutePath = safeItem ? safeItem.absPath : null;
+            const basename = path.basename(itemPath || item.id);
             
             const virtualUri = vscode.Uri.from({
                 scheme: 'chronex-workshop-link',
@@ -837,6 +846,9 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             const label = item.type === 'link' ? basename : (item as WorkshopNote).title;
             
             try {
+                if (!realAbsolutePath) {
+                    throw new Error('Blocked workshop link outside workspace root or UNC network path.');
+                }
                 const stats = fs.statSync(realAbsolutePath);
                 const tooltip = item.type === 'link'
                     ? this.buildLinkTooltip(item as WorkshopLink, stats)
@@ -1684,16 +1696,20 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             const noteObject = noteInfo.item;
             const parentNode = noteInfo.parent;
             
-            const noteFilePath = this.getAbsolutePath(noteObject.filePath);
+            const safeDel = this.rootPath ? resolveSafeWorkshopNotePath(this.rootPath, noteObject.filePath) : null;
 
             parentNode.content = parentNode.content.filter(c => c.id !== noteObject.id);
             this.saveConfig(this.rootConfigPath, config);
             
-            try {
-                await vscode.workspace.fs.delete(vscode.Uri.file(noteFilePath), { useTrash: true });
-            } catch (error) {
-                console.warn(`Could not delete note file, it might not exist: ${noteFilePath}`, error);
-                vscode.window.showWarningMessage(`Note entry removed, but could not delete the file: ${path.basename(noteFilePath)}`);
+            if (safeDel) {
+                try {
+                    await vscode.workspace.fs.delete(vscode.Uri.file(safeDel.absPath), { useTrash: true });
+                } catch (error) {
+                    console.warn(`Could not delete note file, it might not exist: ${safeDel.absPath}`, error);
+                    vscode.window.showWarningMessage(`Note entry removed, but could not delete the file: ${path.basename(safeDel.absPath)}`);
+                }
+            } else {
+                console.warn(`[Workshop] Refused to delete note file outside .workshop/notes: ${noteObject.filePath}`);
             }
             
             this.refresh();
@@ -1804,8 +1820,12 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             .filter(item => item.type === 'link' || item.type === 'note')
             .map(item => {
             const itemPath = item.type === 'link' ? item.path : (item as WorkshopNote).filePath;
-            const realAbsolutePath = this.getAbsolutePath(itemPath);
-            const basename = path.basename(realAbsolutePath);
+            const safeItem = this.rootPath
+                ? (item.type === 'note'
+                    ? resolveSafeWorkshopNotePath(this.rootPath, itemPath)
+                    : resolveSafeWorkspacePath(this.rootPath, itemPath))
+                : null;
+            const basename = path.basename(safeItem ? safeItem.absPath : String(itemPath || 'invalid'));
 
             const virtualUri = vscode.Uri.from({
                 scheme: 'chronex-workshop-link',
@@ -1816,8 +1836,15 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             const itemType = item.type === 'link' ? ChronexItemType.WorkshopLink : ChronexItemType.Note;
             const label = item.type === 'link' ? basename : (item as WorkshopNote).title;
 
+            if (!safeItem) {
+                const tooltip = item.type === 'link'
+                    ? this.buildLinkTooltip(item as WorkshopLink, undefined)
+                    : this.buildNoteTooltip(item as WorkshopNote, undefined);
+                return new FileItem(`${label} [blocked]`, itemType, virtualUri, item.id, undefined, true, tooltip);
+            }
+
             try {
-                const stats = fs.statSync(realAbsolutePath);
+                const stats = fs.statSync(safeItem.absPath);
                 const tooltip = item.type === 'link'
                     ? this.buildLinkTooltip(item as WorkshopLink, stats)
                     : this.buildNoteTooltip(item as WorkshopNote, stats);
@@ -1886,8 +1913,12 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             return;
         }
 
-        const absolutePath = this.getAbsolutePath(noteData.path);
-        const noteFileUri = vscode.Uri.file(absolutePath);
+        const safeNote = this.rootPath ? resolveSafeWorkshopNotePath(this.rootPath, noteData.path) : null;
+        if (!safeNote) {
+            vscode.window.showErrorMessage(`Refused to open note outside .workshop/notes: "${noteData.path}".`);
+            return;
+        }
+        const noteFileUri = vscode.Uri.file(safeNote.absPath);
 
         try {
             await vscode.workspace.fs.stat(noteFileUri);
@@ -2010,7 +2041,7 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             const notes = (node.content || [])
                 .filter((c): c is WorkshopNote => c.type === 'note')
                 .map(n => {
-                    const safe = this.rootPath ? resolveSafeWorkspacePath(this.rootPath, n.filePath) : null;
+                    const safe = this.rootPath ? resolveSafeWorkshopNotePath(this.rootPath, n.filePath) : null;
                     let checklist = { total: 0, checked: 0, unchecked: 0 };
                     if (safe && fs.existsSync(safe.absPath)) {
                         try {
@@ -2280,9 +2311,9 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             this.saveConfig(this.rootConfigPath, config);
         }
 
-        const safeNote = this.rootPath ? resolveSafeWorkspacePath(this.rootPath, found.note.filePath) : null;
+        const safeNote = this.rootPath ? resolveSafeWorkshopNotePath(this.rootPath, found.note.filePath) : null;
         if (!safeNote) {
-            throw new Error(`Note path "${found.note.filePath}" escapes workspace root.`);
+            throw new Error(`Note path "${found.note.filePath}" must be a .md file inside .workshop/notes/.`);
         }
         const absNotePath = safeNote.absPath;
         fs.mkdirSync(path.dirname(absNotePath), { recursive: true });
@@ -2378,9 +2409,9 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
         workbench.content = workbench.content.filter(c => c.id !== note.id);
         this.saveConfig(this.rootConfigPath, config);
 
-        const safeDel = this.rootPath ? resolveSafeWorkspacePath(this.rootPath, note.filePath) : null;
+        const safeDel = this.rootPath ? resolveSafeWorkshopNotePath(this.rootPath, note.filePath) : null;
         if (!safeDel) {
-            throw new Error(`Note path "${note.filePath}" escapes workspace root.`);
+            throw new Error(`Note path "${note.filePath}" must be a .md file inside .workshop/notes/.`);
         }
         const absPath = safeDel.absPath;
         let fileDeleted = false;
@@ -2421,9 +2452,9 @@ export class WorkshopProvider implements vscode.TreeDataProvider<FileItem> {
             throw new Error(`Note "${params.noteId || params.title || ''}" not found in Workshop.`);
         }
 
-        const safe = this.rootPath ? resolveSafeWorkspacePath(this.rootPath, found.note.filePath) : null;
+        const safe = this.rootPath ? resolveSafeWorkshopNotePath(this.rootPath, found.note.filePath) : null;
         if (!safe) {
-            throw new Error(`Note path "${found.note.filePath}" escapes workspace root.`);
+            throw new Error(`Note path "${found.note.filePath}" must be a .md file inside .workshop/notes/.`);
         }
         const absPath = safe.absPath;
         const content = fs.existsSync(absPath) ? fs.readFileSync(absPath, 'utf8') : '';

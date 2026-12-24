@@ -12,7 +12,13 @@
 //   STRIPE_SECRET_KEY
 //   LICENSE_PRIVATE_KEY_PEM
 
-import { CORS_HEADERS, jsonResponse, issueLicenseFromMetadata } from '../_lib/chronex-billing.js';
+import {
+  CORS_HEADERS,
+  jsonResponse,
+  issueLicenseFromMetadata,
+  computeLicenseJti,
+  isJtiRevokedInKv,
+} from '../_lib/chronex-billing.js';
 
 export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -51,7 +57,7 @@ export async function onRequestGet(context) {
     }
 
     const isPaid = session.payment_status === 'paid' || session.payment_status === 'no_payment_required';
-    if (!isPaid && session.status !== 'complete') {
+    if (!isPaid) {
       return jsonResponse(
         { ok: false, pending: true, error: 'Payment is still processing. Please refresh in a few seconds.' },
         202
@@ -62,14 +68,33 @@ export async function onRequestGet(context) {
     const customer = session.customer_details || {};
     const email = (customer.email || session.customer_email || '').trim();
     const licensee = (customer.name || email || 'Chronex Customer').trim();
+    // Anchor license expiry strictly to the original Checkout Session creation time
+    // so replaying an old session_id can never extend license validity past the paid period.
+    const baseMs =
+      typeof session.created === 'number' && session.created > 0
+        ? session.created * 1000
+        : Date.now();
+    const piId = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
+    const jti = await computeLicenseJti(piId ? 'pi' : 'cs', piId || session.id);
 
-    const { licenseKey, payload } = await issueLicenseFromMetadata(privatePem, {
-      plan: meta.plan || 'commercial',
-      billing: meta.billing || 'yearly',
-      seats: meta.seats || '1',
-      email,
-      licensee,
-    });
+    if (jti && (await isJtiRevokedInKv(env.CHRONEX_STATS, jti))) {
+      return jsonResponse(
+        { ok: false, revoked: true, error: 'This license was revoked due to a refund or chargeback.' },
+        403
+      );
+    }
+
+    const { licenseKey, payload } = await issueLicenseFromMetadata(
+      privatePem,
+      {
+        plan: meta.plan || 'commercial',
+        billing: meta.billing || 'yearly',
+        seats: meta.seats || '1',
+        email,
+        licensee,
+      },
+      { baseMs, jti }
+    );
 
     return jsonResponse({
       ok: true,

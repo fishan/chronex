@@ -26,15 +26,15 @@ jobs:
           cache: npm
 
       - name: Install dependencies
-        run: npm ci
+        run: npm ci --legacy-peer-deps
 
-      - name: Compile TypeScript
-        run: npm run compile
+      - name: Run security & reliability test suite
+        run: npm run test:security
 
       - name: Package VSIX
         id: pkg
         run: |
-          npx @vscode/vsce@latest package
+          npx --yes @vscode/vsce@4.1.1 package
           VSIX=$(ls -1 chronex-*.vsix | head -n 1)
           echo "vsix=$VSIX" >> "$GITHUB_OUTPUT"
           echo "Packaged $VSIX"
@@ -44,10 +44,10 @@ jobs:
           VSCE_PAT: ${{ secrets.VSCE_PAT }}
         run: |
           if [ -n "$VSCE_PAT" ]; then
-            npx @vscode/vsce@latest publish --packagePath "${{ steps.pkg.outputs.vsix }}" -p "$VSCE_PAT"
+            npx --yes @vscode/vsce@4.1.1 publish --packagePath "${{ steps.pkg.outputs.vsix }}" -p "$VSCE_PAT"
           else
             # Uses VS Code Marketplace Trusted Publishing (OIDC) configured on publisher `fishan`
-            npx @vscode/vsce@latest publish --oidc --packagePath "${{ steps.pkg.outputs.vsix }}"
+            npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath "${{ steps.pkg.outputs.vsix }}"
           fi
 
       - name: Publish to Open VSX
@@ -55,7 +55,7 @@ jobs:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         run: |
           if [ -n "$OVSX_PAT" ]; then
-            npx ovsx publish "${{ steps.pkg.outputs.vsix }}" -p "$OVSX_PAT"
+            npx --yes ovsx@0.10.5 publish "${{ steps.pkg.outputs.vsix }}" -p "$OVSX_PAT"
           else
             echo "OVSX_PAT secret not set; skipping Open VSX publish."
           fi

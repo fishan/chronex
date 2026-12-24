@@ -191,7 +191,7 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
             );
             mainstreamInfoItem.description = mainstreamPathStr;
             const infoMd = new vscode.MarkdownString('', true);
-            infoMd.isTrusted = true;
+            infoMd.isTrusted = false;
             infoMd.appendMarkdown(
                 isRu
                     ? `**★ Основной поток (Mainstream)**\n\n- **Путь от корня:** \`${mainstreamPathStr}\`\n- Изменить основной поток можно через контекстное меню любого трека в проводнике Хроники.`
@@ -440,7 +440,7 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
         const mainstreamPathStr = mainstreamLineage.map(t => t.name).join(' → ');
 
         const md = new vscode.MarkdownString('', true);
-        md.isTrusted = true;
+        md.isTrusted = false;
         md.appendMarkdown(`**${track.name}**\n\n`);
         const statusText = track.status === 'archived'
             ? (isRu ? '📁 В архиве' : '📁 Archived')
@@ -713,7 +713,7 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
         const lineageStr = lineage.map(t => t.name).join(' → ');
 
         const md = new vscode.MarkdownString('', true);
-        md.isTrusted = true;
+        md.isTrusted = false;
         if (pinned?.aliasName && pinned.aliasName !== track.name) {
             md.appendMarkdown(isRu ? `### 📌 Ярлык: ${pinned.aliasName}\n\n` : `### 📌 Shortcut: ${pinned.aliasName}\n\n`);
             md.appendMarkdown(isRu ? `- **Оригинальный трек:** \`${track.name}\`\n` : `- **Original track:** \`${track.name}\`\n`);

@@ -2378,7 +2378,7 @@ if (combinedHistoryItems.length > 0) {
                                 }
 
                                 if (activeTrackName) {
-                                    tooltip.innerHTML = \`\${activeTrackName}\`;
+                                    tooltip.textContent = String(activeTrackName);
                                     tooltip.style.left = (event.clientX + 15) + 'px';
                                     tooltip.style.top = (event.clientY + 10) + 'px';
                                     tooltip.style.display = 'block';

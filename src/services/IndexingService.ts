@@ -13,6 +13,7 @@ import * as crypto from 'crypto';
 import { HistoryService } from './HistoryService';
 import { ParserService } from './ParserService';
 import { TCommitTuple, ICodeEntity } from '../models/chronicle.models';
+import { writeFileAtomic } from '../utils';
 
 export interface IEntityVersion {
     timestamp: number;
@@ -152,8 +153,7 @@ export class IndexingService {
 
     private _saveGlobalIndex(): void {
         if (!this.globalIndexPath || !this.indicesDir) {return;}
-        if (!fs.existsSync(this.indicesDir)) {fs.mkdirSync(this.indicesDir, { recursive: true });}
-        fs.writeFileSync(this.globalIndexPath, JSON.stringify(this.globalIndex, null, 2));
+        writeFileAtomic(this.globalIndexPath, JSON.stringify(this.globalIndex, null, 2), 'utf8');
     }
 
     private _computePathHash(filePath: string): string {
@@ -182,11 +182,9 @@ export class IndexingService {
 
     private _saveShard(shard: IFileShard): void {
         if (!this.shardsDir) {return;}
-        if (!fs.existsSync(this.shardsDir)) {fs.mkdirSync(this.shardsDir, { recursive: true });}
-        
         const fileHash = this._computePathHash(shard.filePath);
         const shardPath = path.join(this.shardsDir, `${fileHash}.json`);
-        fs.writeFileSync(shardPath, JSON.stringify(shard, null, 2));
+        writeFileAtomic(shardPath, JSON.stringify(shard, null, 2), 'utf8');
     }
 
     private _generateStableId(timestamp: number, trackId: string, entityName: string): string {

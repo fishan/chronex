@@ -14,6 +14,7 @@ import { HistoryService } from '../../services/HistoryService';
 import { TrackService } from '../../services/TrackService';
 import { IWorkEpisode, IEvolutionMapNode, IEpisodeFile, IEpisodeManifest } from '../../models/chronicle.models';
 import { getNonce } from '../utils';
+import { resolveSafeSubpath } from '../../utils';
 
 const CdiffOptions: CdiffOptions = {
     debug: true,
@@ -290,8 +291,17 @@ export class EvolutionMapManager {
                             break;
                         }
                         case 'chronex:evolutionMap.openExternal': {
-                            if (message.payload && message.payload.url) {
-                                vscode.env.openExternal(vscode.Uri.parse(message.payload.url));
+                            if (message.payload && typeof message.payload.url === 'string') {
+                                try {
+                                    const parsed = vscode.Uri.parse(message.payload.url, true);
+                                    if (parsed.scheme === 'https' || parsed.scheme === 'http') {
+                                        vscode.env.openExternal(parsed);
+                                    } else {
+                                        console.warn(`[EvolutionMap] Blocked openExternal with disallowed URI scheme: ${parsed.scheme}`);
+                                    }
+                                } catch {
+                                    console.warn('[EvolutionMap] Ignored malformed external URL.');
+                                }
                             }
                             break;
                         }
@@ -456,9 +466,16 @@ export class EvolutionMapManager {
             return;
         }
 
-        const attachmentsPath = path.join(workspaceRoot, '.chronicles', 'attachments', checkpointId);
+        const chroniclesDir = this.trackService.getChroniclesDir() || path.join(workspaceRoot, '.chronicles');
+        const attachmentsRoot = resolveSafeSubpath(chroniclesDir, 'attachments');
+        const attachmentsPath = attachmentsRoot ? resolveSafeSubpath(attachmentsRoot, checkpointId) : null;
 
-        if (fs.existsSync(attachmentsPath)) {
+        if (!attachmentsPath) {
+            vscode.window.showErrorMessage(`Refused to open unsafe attachments path for checkpoint "${checkpointId}".`);
+            return;
+        }
+
+        if (fs.existsSync(attachmentsPath) && fs.statSync(attachmentsPath).isDirectory()) {
             const folderUri = vscode.Uri.file(attachmentsPath);
             vscode.env.openExternal(folderUri);
         } else {
@@ -479,13 +496,24 @@ export class EvolutionMapManager {
         isLoading: boolean = false
     ): string {
         const nonce = getNonce();
-        const episodesJson = JSON.stringify(episodes).replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$');
-        const mapNodesJson = JSON.stringify(mapNodes).replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$');
-        const activeTrackIdJson = JSON.stringify(activeTrackId);
-        const activeTrackLineageIdsJson = JSON.stringify(activeTrackLineageIds);
-        const mainstreamTrackIdJson = JSON.stringify(mainstreamTrackId);
-        const mainstreamLineageIdsJson = JSON.stringify(mainstreamLineageIds);
-        const mainstreamPathJson = JSON.stringify(mainstreamPath).replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$');
+        const escapeForScriptTemplate = (val: any): string =>
+            JSON.stringify(val)
+                .replace(/\\/g, '\\\\')
+                .replace(/`/g, '\\`')
+                .replace(/\$/g, '\\$')
+                .replace(/</g, '\\u003c')
+                .replace(/>/g, '\\u003e');
+        const escapeForScriptLiteral = (val: any): string =>
+            JSON.stringify(val)
+                .replace(/</g, '\\u003c')
+                .replace(/>/g, '\\u003e');
+        const episodesJson = escapeForScriptTemplate(episodes);
+        const mapNodesJson = escapeForScriptTemplate(mapNodes);
+        const activeTrackIdJson = escapeForScriptLiteral(activeTrackId);
+        const activeTrackLineageIdsJson = escapeForScriptLiteral(activeTrackLineageIds);
+        const mainstreamTrackIdJson = escapeForScriptLiteral(mainstreamTrackId);
+        const mainstreamLineageIdsJson = escapeForScriptLiteral(mainstreamLineageIds);
+        const mainstreamPathJson = escapeForScriptTemplate(mainstreamPath);
         const evoIconUri = panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'evo.svg'));
         const panZoomUri = panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'panzoom.min.js'));
         const highlightJsUri = panel.webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'highlight.min.js'));

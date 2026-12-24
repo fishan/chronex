@@ -155,7 +155,11 @@ export class NotesEditorViewProvider implements vscode.WebviewViewProvider {
     const monacoLoaderUri = webview.asWebviewUri(vscode.Uri.joinPath(monacoRootPath, 'vs', 'loader.js'));
     const monacoBaseUriStr = webview.asWebviewUri(vscode.Uri.joinPath(monacoRootPath, 'vs')).toString();
     
-    const escapedContent = '`' + content.replace(/\\/g, '\\\\').replace(/`/g, '\\`').replace(/\$/g, '\\$') + '`';
+    const escapedContent = JSON.stringify(content)
+        .replace(/</g, '\\u003c')
+        .replace(/>/g, '\\u003e')
+        .replace(/\u2028/g, '\\u2028')
+        .replace(/\u2029/g, '\\u2029');
 
     return `<!DOCTYPE html>
         <html lang="en" style="height: 100%;">

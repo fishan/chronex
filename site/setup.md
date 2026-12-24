@@ -1,6 +1,6 @@
 # Set up Chronex (Chron Explorer)
 
-You are helping a user set up **Chronex** — a 100% local Code Time Machine, token-saving AST code search engine, and AI-agent safety net (34 MCP tools) for VS Code, Cursor, Windsurf, and Antigravity.
+You are helping a user set up **Chronex** — a 100% local Code Time Machine, token-saving AST code search engine, and AI-agent safety net (35 MCP tools) for VS Code, Cursor, Windsurf, and Antigravity.
 
 ## 1. Install the Extension
 
@@ -9,7 +9,7 @@ Install `fishan.chronex` in the user's editor:
 - **VS Code:** `code --install-extension fishan.chronex` (or https://marketplace.visualstudio.com/items?itemName=fishan.chronex)
 - **Cursor / Windsurf / VSCodium (Open VSX):** https://open-vsx.org/extension/fishan/chronex
 
-## 2. Configure the Built-in MCP Server (34 Tools)
+## 2. Configure the Built-in MCP Server (35 Tools)
 
 Locate the installed Chronex extension folder (typically `~/.vscode/extensions/fishan.chronex-*` or `~/.cursor/extensions/fishan.chronex-*`) and find `out/mcp/server.js`.
 

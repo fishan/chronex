@@ -33,12 +33,14 @@ import { McpBridgeService } from './mcp/bridge';
 import { LicenseService } from './services/LicenseService';
 import { FeedbackService } from './services/FeedbackService';
 import { MarginNotesService } from './services/MarginNotesService';
+import { resolveSafeSubpath, resolveSafeWorkspacePath } from './utils';
 
 export function activate(context: vscode.ExtensionContext) {
     const licenseService = new LicenseService(context);
     const feedbackService = new FeedbackService(context);
     context.subscriptions.push(
         vscode.commands.registerCommand('chronex.license.manage', () => licenseService.showManageDialog()),
+        vscode.commands.registerCommand('chronex.license.checkStatus', () => licenseService.checkLicenseStatusOnline()),
         vscode.commands.registerCommand('chronex.sendFeedback', () => feedbackService.showSendFeedbackDialog()),
         vscode.commands.registerCommand('chronex.verifyStorage', async () => {
             const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
@@ -162,6 +164,17 @@ export function initializeExtension(context: vscode.ExtensionContext) {
         );
         mcpBridge.start();
         context.subscriptions.push({ dispose: () => mcpBridge.stop() });
+
+        // Prompt once if workspace .vscode/settings.json references an external storagePath not yet trusted
+        chronicleService.promptTrustExternalStorageIfNeeded().then(trusted => {
+            if (trusted && chronicleService.chroniclesDir) {
+                mcpBridge.updateChroniclesDir(chronicleService.chroniclesDir);
+                chroniclesProvider.refresh();
+                chronexFileExplorerProvider.refresh();
+            }
+        }).catch(err => {
+            console.warn('[Chronex] External storage trust check failed:', err);
+        });
 
         // console.log('[Chronicle Explorer] Providers initialized.');
 
@@ -662,17 +675,47 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                 }
 
                 if (action === resetDeleteBtn) {
+                    const workspaceRootFs = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
                     let targetPath = config.get<string>('storagePath');
-                    if (!targetPath && vscode.workspace.workspaceFolders?.[0]) {
-                        targetPath = path.join(vscode.workspace.workspaceFolders[0].uri.fsPath, '.chronicles');
+                    if (!targetPath && workspaceRootFs) {
+                        targetPath = path.join(workspaceRootFs, '.chronicles');
                     }
 
                     if (targetPath && fs.existsSync(targetPath)) {
-                        try {
-                            fs.rmSync(targetPath, { recursive: true, force: true });
-                            vscode.window.showInformationMessage(isRu ? `Данные истории удалены: ${targetPath}` : `Deleted history data at: ${targetPath}`);
-                        } catch (e) {
-                            vscode.window.showErrorMessage(isRu ? `Не удалось удалить данные: ${e}` : `Failed to delete data: ${e}`);
+                        const resolvedTarget = path.resolve(targetPath);
+                        const fsRoot = path.parse(resolvedTarget).root;
+                        const homeDir = path.resolve(os.homedir());
+                        const resolvedWorkspace = workspaceRootFs ? path.resolve(workspaceRootFs) : null;
+                        const hasChronexMarker = fs.existsSync(path.join(resolvedTarget, '.chronexed'));
+                        const isDangerousPath =
+                            resolvedTarget === fsRoot ||
+                            resolvedTarget === homeDir ||
+                            (resolvedWorkspace !== null && resolvedTarget === resolvedWorkspace) ||
+                            !hasChronexMarker;
+
+                        if (isDangerousPath) {
+                            vscode.window.showErrorMessage(
+                                isRu
+                                    ? `Отказ в удалении небезопасной папки (нет .chronexed или системный/корневой путь): ${resolvedTarget}`
+                                    : `Refused to delete unsafe storage path (missing .chronexed marker or root/workspace directory): ${resolvedTarget}`
+                            );
+                        } else {
+                            const confirmDeleteBtn = isRu ? 'Да, удалить эту папку' : 'Yes, Delete This Folder';
+                            const confirmPath = await vscode.window.showWarningMessage(
+                                isRu
+                                    ? `Подтвердите безвозвратное удаление папки истории Chronex:\n${resolvedTarget}`
+                                    : `Confirm permanent deletion of Chronex history folder:\n${resolvedTarget}`,
+                                { modal: true },
+                                confirmDeleteBtn
+                            );
+                            if (confirmPath === confirmDeleteBtn) {
+                                try {
+                                    fs.rmSync(resolvedTarget, { recursive: true, force: true });
+                                    vscode.window.showInformationMessage(isRu ? `Данные истории удалены: ${resolvedTarget}` : `Deleted history data at: ${resolvedTarget}`);
+                                } catch (e) {
+                                    vscode.window.showErrorMessage(isRu ? `Не удалось удалить данные: ${e}` : `Failed to delete data: ${e}`);
+                                }
+                            }
                         }
                     } else {
                         vscode.window.showInformationMessage(isRu ? 'Папка истории для удаления не найдена.' : 'No history folder found to delete.');
@@ -795,8 +838,13 @@ export function initializeExtension(context: vscode.ExtensionContext) {
 
                 const linkData = workshopProvider.findLinkById(itemId);
                 if (linkData) {
-                    const realAbsolutePath = workshopProvider.getAbsolutePath(linkData.path);
-                    const realUri = vscode.Uri.file(realAbsolutePath);
+                    const wsRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+                    const safeLink = wsRoot ? resolveSafeWorkspacePath(wsRoot, linkData.path) : null;
+                    if (!safeLink) {
+                        vscode.window.showErrorMessage(`Refused to open file outside workspace root: "${linkData.path}".`);
+                        return;
+                    }
+                    const realUri = vscode.Uri.file(safeLink.absPath);
                     vscode.commands.executeCommand('vscode.open', realUri, { viewColumn: vscode.ViewColumn.Beside });
                 } else {
                     vscode.window.showErrorMessage(`Cannot open to side: item with ID ${itemId} not found.`);
@@ -811,8 +859,13 @@ export function initializeExtension(context: vscode.ExtensionContext) {
 
                 const linkData = workshopProvider.findLinkById(itemId);
                 if (linkData) {
-                    const realAbsolutePath = workshopProvider.getAbsolutePath(linkData.path);
-                    const realUri = vscode.Uri.file(realAbsolutePath);
+                    const wsRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+                    const safeLink = wsRoot ? resolveSafeWorkspacePath(wsRoot, linkData.path) : null;
+                    if (!safeLink) {
+                        vscode.window.showErrorMessage(`Refused to open file outside workspace root: "${linkData.path}".`);
+                        return;
+                    }
+                    const realUri = vscode.Uri.file(safeLink.absPath);
                     vscode.commands.executeCommand('explorer.openWith', realUri);
                 } else {
                     vscode.window.showErrorMessage(`Cannot open with: item with ID ${itemId} not found.`);
@@ -885,7 +938,13 @@ export function initializeExtension(context: vscode.ExtensionContext) {
 
                 const linkData = workshopProvider.findLinkById(itemId);
                 if (linkData) {
-                    const realAbsolutePath = workshopProvider.getAbsolutePath(linkData.path);
+                    const wsRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+                    const safeLink = wsRoot ? resolveSafeWorkspacePath(wsRoot, linkData.path) : null;
+                    if (!safeLink) {
+                        vscode.window.showErrorMessage(`Refused to reveal file outside workspace root: "${linkData.path}".`);
+                        return;
+                    }
+                    const realAbsolutePath = safeLink.absPath;
                     const realUri = vscode.Uri.file(realAbsolutePath);
 
                     try {
@@ -1025,12 +1084,20 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                 });
                 if (!selected) { return; }
                 try {
-                    const tempDir = os.tmpdir();
-                    const tempFileName = `${path.parse(fileLabel).name}-${selected.version.commitId}${path.parse(fileLabel).ext}`;
-                    const tempFilePath = path.join(tempDir, tempFileName);
+                    const diffTmpDir = path.join(os.tmpdir(), 'chronex-diff');
+                    fs.mkdirSync(diffTmpDir, { recursive: true });
+                    const parsedLabel = path.parse(fileLabel);
+                    const safeBase = parsedLabel.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64) || 'file';
+                    const safeCommitId = String(selected.version.commitId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 40) || String(Date.now());
+                    const safeExt = parsedLabel.ext.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 16);
+                    const tempFileName = `${safeBase}-${safeCommitId}${safeExt}`;
+                    const tempFilePath = resolveSafeSubpath(diffTmpDir, tempFileName);
+                    if (!tempFilePath) {
+                        throw new Error('Refused to write diff temp file outside temporary directory.');
+                    }
 
                     const contentToWrite = selected.version.content ?? "";
-                    fs.writeFileSync(tempFilePath, contentToWrite);
+                    fs.writeFileSync(tempFilePath, contentToWrite, 'utf8');
 
                     const tempFileUri = vscode.Uri.file(tempFilePath);
 
@@ -1520,13 +1587,18 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                 if (!itemId) { return; }
                 const linkData = workshopProvider.findLinkById(itemId);
                 if (linkData) {
-                    const realAbsolutePath = workshopProvider.getAbsolutePath(linkData.path);
-                    vscode.commands.executeCommand('vscode.open', vscode.Uri.file(realAbsolutePath));
+                    const wsRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+                    const safeLink = wsRoot ? resolveSafeWorkspacePath(wsRoot, linkData.path) : null;
+                    if (!safeLink) {
+                        vscode.window.showErrorMessage(`Refused to open file outside workspace root: "${linkData.path}".`);
+                        return;
+                    }
+                    vscode.commands.executeCommand('vscode.open', vscode.Uri.file(safeLink.absPath));
                 }
             }),
 
             vscode.commands.registerCommand('chronex.notes.openInMainEditor', async (noteItem: FileItem) => {
-                if (!noteItem || !noteItem.id) {
+                if (!noteItem || !noteItem.id || /[\/\\]|\.\./.test(noteItem.id)) {
                     return;
                 }
 
@@ -1536,13 +1608,21 @@ export function initializeExtension(context: vscode.ExtensionContext) {
                     return;
                 }
 
-                const workshopNotePath = path.join(workspaceRoot, '.workshop', 'notes', `${noteItem.id}.md`);
-                const legacyNotePath = path.join(workspaceRoot, '.chronicles', 'notes', `${noteItem.id}.md`);
-                let noteFileUri = vscode.Uri.file(workshopNotePath);
+                const workshopNotesDir = resolveSafeSubpath(workspaceRoot, '.workshop', 'notes');
+                const legacyNotesDir = resolveSafeSubpath(workspaceRoot, '.chronicles', 'notes');
+                const workshopNotePath = workshopNotesDir ? resolveSafeSubpath(workshopNotesDir, `${noteItem.id}.md`) : null;
+                const legacyNotePath = legacyNotesDir ? resolveSafeSubpath(legacyNotesDir, `${noteItem.id}.md`) : null;
+                if (!workshopNotePath && !legacyNotePath) {
+                    vscode.window.showErrorMessage('Refused to open note outside workspace notes folder.');
+                    return;
+                }
+                let noteFileUri = vscode.Uri.file((workshopNotePath || legacyNotePath)!);
                 try {
                     await vscode.workspace.fs.stat(noteFileUri);
                 } catch {
-                    noteFileUri = vscode.Uri.file(legacyNotePath);
+                    if (legacyNotePath) {
+                        noteFileUri = vscode.Uri.file(legacyNotePath);
+                    }
                 }
 
                 try {

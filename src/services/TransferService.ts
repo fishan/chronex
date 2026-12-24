@@ -15,9 +15,10 @@ import { TrackService } from './TrackService';
 import { HistoryService } from './HistoryService';
 import { ChronicleService } from './ChronicleService';
 import { IOperation, ITrack } from '../models/chronicle.models';
-import { resolveSafeWorkspacePath } from '../utils';
+import { resolveSafeWorkspacePath, resolveSafeSubpath, validateImportedTrackArchive } from '../utils';
 
 const MAX_IMPORT_JSON_BYTES = 200 * 1024 * 1024; // 200 MB zip-bomb guard
+const MAX_ZIP_ENTRIES = 100; // Guard against zip entry-count flood DoS
 
 interface ITrackExportData {
     version: number;
@@ -110,18 +111,27 @@ export class TransferService {
                 progress.report({ message: "Decompressing..." });
                 const data = await this.readAndDecompress(uris[0].fsPath);
 
-                if (!data.version || !Array.isArray(data.delta) || data.parentId === undefined) {
-                    throw new Error("Invalid Chronex Track file format.");
+                progress.report({ message: "Scanning imported track for security issues..." });
+                const workspaceRoot = this.trackService.getWorkspaceRoot();
+                const scan = validateImportedTrackArchive(workspaceRoot, data);
+                if (!scan.ok) {
+                    const details = scan.errors.slice(0, 5).join('\n• ');
+                    throw new Error(`Security scan blocked track import:\n• ${details}`);
                 }
 
-                // Security: validate every path in the imported delta stays strictly inside the workspace
-                const workspaceRoot = this.trackService.getWorkspaceRoot();
-                for (const op of data.delta) {
-                    if (!op || typeof op.path !== 'string' || !resolveSafeWorkspacePath(workspaceRoot, op.path)) {
-                        throw new Error(`Unsafe file path in imported track archive: "${op?.path || ''}". Import aborted.`);
-                    }
-                    if (op.type === 'rename' && op.content && !resolveSafeWorkspacePath(workspaceRoot, op.content)) {
-                        throw new Error(`Unsafe rename target path in imported track archive: "${op.content}". Import aborted.`);
+                if (scan.warnings.length > 0) {
+                    const proceedBtn = 'Import Anyway';
+                    const cancelBtn = 'Cancel';
+                    const warningList = scan.warnings.slice(0, 8).map(w => `• ${w}`).join('\n');
+                    const moreCount = scan.warnings.length > 8 ? `\n...and ${scan.warnings.length - 8} more` : '';
+                    const decision = await vscode.window.showWarningMessage(
+                        `Security review for imported track "${data.name}" (${scan.summary.creates} created, ${scan.summary.modifies} modified, ${scan.summary.deletes} deleted, ${scan.summary.renames} renamed).`,
+                        { modal: true, detail: `Flagged items:\n${warningList}${moreCount}` },
+                        proceedBtn,
+                        cancelBtn
+                    );
+                    if (decision !== proceedBtn) {
+                        return;
                     }
                 }
 
@@ -195,8 +205,15 @@ export class TransferService {
                     return reject(new Error("Failed to open zip file."));
                 }
 
+                let entryCount = 0;
                 zipfile.readEntry();
                 zipfile.on("entry", (entry) => {
+                    entryCount++;
+                    if (entryCount > MAX_ZIP_ENTRIES) {
+                        zipfile.close();
+                        reject(new Error(`Import archive exceeds maximum allowed entry count (${MAX_ZIP_ENTRIES}).`));
+                        return;
+                    }
                     if (entry.fileName === "track.json") {
                         zipfile.openReadStream(entry, (err, readStream) => {
                             if (err) {
@@ -295,7 +312,8 @@ export class TransferService {
         }
 
         const creationTime = Date.now();
-        const newTrackId = forceId || `${creationTime}-imported`;
+        const safeForceId = forceId && !/[\/\\]|\.\./.test(forceId) ? forceId : undefined;
+        const newTrackId = safeForceId || `${creationTime}-imported`;
         
         const newTrack: ITrack = {
             id: newTrackId,
@@ -323,7 +341,11 @@ export class TransferService {
             throw new Error("Tracks directory is not initialized. Cannot import track.");
         }
 
-        fs.mkdirSync(path.join(tracksDir, newTrackId), { recursive: true });
+        const safeTrackDir = resolveSafeSubpath(tracksDir, newTrackId);
+        if (!safeTrackDir) {
+            throw new Error(`Unsafe track ID in imported archive: "${newTrackId}".`);
+        }
+        fs.mkdirSync(safeTrackDir, { recursive: true });
         this.trackService.saveIndex(); 
         
         progress.report({ message: "Materializing history..." });

@@ -210,8 +210,8 @@ export class TrackTimelineManager {
                         break;
                     }
                     case 'openAttachmentFolder': {
-                        if (message.payload && message.payload.checkpointId) {
-                            vscode.commands.executeCommand(message.command, message.payload.checkpointId);
+                        if (message.payload && typeof message.payload.checkpointId === 'string') {
+                            vscode.commands.executeCommand('chronex.openAttachmentFolder', message.payload.checkpointId);
                         }
                         break;
                     }
@@ -1279,9 +1279,10 @@ export class TrackTimelineManager {
                             
                             buildTrackTree(document.getElementById('nav-tree'), initialData.navigationTree, track.id);
                             
+                            const escHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
                             const projectFilesList = document.getElementById('project-files-list');
                             projectFilesList.innerHTML = initialData.projectFiles.map(f => 
-                                \`<li class="file-item" data-file-path="\${f}" data-file-type="project" title="\${f}">\${f.split(/[\\\\/]/).pop()}</li>\`
+                                \`<li class="file-item" data-file-path="\${escHtml(f)}" data-file-type="project" title="\${escHtml(f)}">\${escHtml(f.split(/[\\\\/]/).pop())}</li>\`
                             ).join('');
                             
                             const trackFilesList = document.getElementById('track-files-list');
@@ -1294,16 +1295,16 @@ export class TrackTimelineManager {
                                 const fileInfo = initialData.track.files.find(trackFile => trackFile.path === f);
                                 const isDeleted = fileInfo ? fileInfo.status === 'deleted' : false;
 
-                                const displayName = f.split(/[\\\\/]/).pop();
-                                const deletedMark = isDeleted ? ' <span style="color: #F8265B; font-weight: bold;">' + i18n.deletedTag + '</span>' : '';
+                                const displayName = escHtml(f.split(/[\\\\/]/).pop());
+                                const deletedMark = isDeleted ? ' <span style="color: #F8265B; font-weight: bold;">' + escHtml(i18n.deletedTag) + '</span>' : '';
                                 const isActiveTrack = track.status === 'active';
                                 
                                 return \`<li class="file-item \${isDeleted ? 'deleted-file' : ''}" 
-                                        data-file-path="\${f}" 
+                                        data-file-path="\${escHtml(f)}" 
                                         data-file-type="track" 
                                         data-is-deleted="\${isDeleted}" 
                                         data-is-active-track="\${isActiveTrack}" 
-                                        title="\${f}">\${displayName}\${deletedMark}</li>\`;
+                                        title="\${escHtml(f)}">\${displayName}\${deletedMark}</li>\`;
                             }).join('');
                             
                             document.querySelectorAll('.file-item').forEach(item => {
@@ -2143,10 +2144,11 @@ export class TrackTimelineManager {
                                     const cp = message.checkpoint;
                                     if (cp) {
                                         currentCheckpointId = cp.id;
+                                        const escCpHtml = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
                                         const attachmentsHtml = cp.attachments.length > 0 
-                                            ? cp.attachments.map(a => \`<li><a href="#" class="attachment-link" data-checkpoint-id="\${cp.id}">\${a.storedFile}</a></li>\`).join('') 
-                                            : '<li>' + i18n.none + '</li>';
+                                            ? cp.attachments.map(a => \`<li><a href="#" class="attachment-link" data-checkpoint-id="\${escCpHtml(cp.id)}">\${escCpHtml(a.storedFile)}</a></li>\`).join('') 
+                                            : '<li>' + escCpHtml(i18n.none) + '</li>';
                                         checkpointDetailsView.innerHTML = \`
                                             <button id="close-checkpoint-btn" title="${i18n.close}" style="position: absolute; top: 10px; right: 10px; cursor: pointer; background: transparent; border: none; color: #ccc; font-size: 20px; line-height: 1;">×</button>
                                             <div class="checkpoint-content">
@@ -2154,10 +2156,10 @@ export class TrackTimelineManager {
                                                     <div style="display: flex; align-items: center; justify-content: space-between;">
                                                         <div style="flex-grow: 1;">
                                                         <div style="font-size: 11px; text-transform: uppercase; color: #FC9621; font-weight: bold; margin-bottom: 2px;">${i18n.checkpoint}</div>
-                                                        <h3 id="checkpoint-name" style="margin: 0;">\${cp.name}</h3>
+                                                        <h3 id="checkpoint-name" style="margin: 0;">\${escCpHtml(cp.name)}</h3>
                                                     </div>
                                                         <div id="checkpoint-edit-form" style="display: none; width: 100%;">
-                                                            <input type="text" id="checkpoint-name-input" value="\${cp.name}" style="width: 98%; font-size: 18px; margin-bottom: 5px;"/>
+                                                            <input type="text" id="checkpoint-name-input" value="\${escCpHtml(cp.name)}" style="width: 98%; font-size: 18px; margin-bottom: 5px;"/>
                                                         </div>
                                                         <div style="display: flex; gap: 5px; padding-bottom: 5px; padding-left: 5px;">
                                                             <button id="edit-checkpoint-btn" title="${i18n.edit}">✏️</button>
@@ -2167,9 +2169,9 @@ export class TrackTimelineManager {
                                                         </div>
                                                     </div>
                                                     
-                                                    <div id="checkpoint-comment-display" style="white-space: pre-wrap; margin-top: 5px; width: 100%;">\${cp.comment || i18n.noComment}</div>
+                                                    <div id="checkpoint-comment-display" style="white-space: pre-wrap; margin-top: 5px; width: 100%;">\${escCpHtml(cp.comment || i18n.noComment)}</div>
                                                     <div id="checkpoint-comment-edit" style="display: none;">
-                                                        <textarea id="checkpoint-comment-textarea" style="width: calc(100% - 5px); font-size: 16px;" rows="3">\${cp.comment || ''}</textarea>
+                                                        <textarea id="checkpoint-comment-textarea" style="width: calc(100% - 5px); font-size: 16px;" rows="3">\${escCpHtml(cp.comment || '')}</textarea>
                                                     </div>
                                                 </div>                                         
                                                 <div class="checkpoint-attachments">
@@ -2420,15 +2422,16 @@ export class TrackTimelineManager {
                             let finalTooltipHtml = formatTimestamp(timestamp, 'full');
 
                             if (hoveredFilePath) {
+                                const safeHoveredName = String(hoveredFileName ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
                                 const status = getFileStatusAtTime(hoveredFilePath, timestamp);
                                 if (status === 'non-existent' || status === 'deleted') {
                                     if (status === 'non-existent') {
-                                        finalTooltipHtml = \`<strong>\${hoveredFileName}</strong><br>File did not exist in chronicle at this time.\`;
+                                        finalTooltipHtml = \`<strong>\${safeHoveredName}</strong><br>File did not exist in chronicle at this time.\`;
                                     } else if (status === 'deleted') {
-                                        finalTooltipHtml = \`<strong>\${hoveredFileName}</strong><br>File was deleted. No history available.\`;
+                                        finalTooltipHtml = \`<strong>\${safeHoveredName}</strong><br>File was deleted. No history available.\`;
                                     }
                                 } else {
-                                    finalTooltipHtml = \`<strong>\${hoveredFileName}</strong><br>\${finalTooltipHtml}\`;                                    
+                                    finalTooltipHtml = \`<strong>\${safeHoveredName}</strong><br>\${finalTooltipHtml}\`;                                    
                                     let hoveredActivity = null;
                                     const activityRects = activityRectsByFile.get(hoveredFilePath);
                                     if (activityRects) {

@@ -130,7 +130,7 @@
   "chronex.walkthrough.step1.desc": "基于 cdiff 的本地时光机——连续记录微增量，零数据丢失",
   "chronex.walkthrough.step2.desc": "隔离的轨道、检查点、工作坊旁注和 Pro 资源管理器",
   "chronex.walkthrough.step3.desc": "可视化的演化图谱以及适用于每个文件的 Monaco Diff 时光机",
-  "chronex.walkthrough.step4.desc": "自动 AI 模式磁盘监听与面向 AI 编程 Agent 的 34 个 MCP 工具\n[复制 AI Agent 的 MCP 配置](command:chronex.copyMcpConfig)",
+  "chronex.walkthrough.step4.desc": "自动 AI 模式磁盘监听与面向 AI 编程 Agent 的 35 个 MCP 工具\n[复制 AI Agent 的 MCP 配置](command:chronex.copyMcpConfig)",
   "chronex.walkthrough.step1.markdown": "media/walkthrough/step1_tracking.zh-cn.md",
   "chronex.walkthrough.step2.markdown": "media/walkthrough/step2_tracks.zh-cn.md",
   "chronex.walkthrough.step3.markdown": "media/walkthrough/step3_evolution.zh-cn.md",
@@ -141,5 +141,7 @@
   "command.chronex.quickAccess.unpin": "从快速访问取消固定",
   "command.chronex.quickAccess.renameAlias": "重命名快捷方式...",
   "command.chronex.quickAccess.revealInTree": "在树视图中显示",
-  "command.chronex.workshop.attachTrackLink": "将轨道链接附加到工作坊..."
+  "command.chronex.workshop.attachTrackLink": "将轨道链接附加到工作坊...",
+  "chronex.command.chronex.verifyStorage.title": "验证 Chronicle 存储完整性",
+  "chronex.command.chronex.license.checkStatus.title": "在线检查许可证状态"
 }

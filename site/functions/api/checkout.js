@@ -56,7 +56,15 @@ export async function onRequestPost(context) {
 
   const country = (request.cf && request.cf.country) || '';
   const pricing = resolvePricing(plan, billing, lang, country);
-  const origin = new URL(request.url).origin;
+  const reqUrl = new URL(request.url);
+  const host = reqUrl.hostname.toLowerCase();
+  const isTrustedOrigin =
+    host === 'chronexplorer.dev' ||
+    host === 'www.chronexplorer.dev' ||
+    host.endsWith('.pages.dev') ||
+    host === 'localhost' ||
+    host === '127.0.0.1';
+  const origin = isTrustedOrigin ? reqUrl.origin : 'https://chronexplorer.dev';
 
   const productName =
     plan === 'team'

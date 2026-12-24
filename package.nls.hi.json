@@ -130,7 +130,7 @@
   "chronex.walkthrough.step1.desc": "cdiff द्वारा संचालित स्थानीय टाइम मशीन — शून्य डेटा हानि के साथ निरंतर माइक्रो-डेल्टा",
   "chronex.walkthrough.step2.desc": "पृथक ट्रैक, चेकपॉइंट, वर्कशॉप मार्जिन नोट और Pro Explorer",
   "chronex.walkthrough.step3.desc": "प्रत्येक फ़ाइल के लिए विज़ुअल इवोल्यूशन मैप और Monaco Diff टाइम-मशीन",
-  "chronex.walkthrough.step4.desc": "AI कोडिंग एजेंटों के लिए स्वचालित AI मोड डिस्क वॉचर और 34 MCP टूल\n[AI एजेंटों के लिए MCP कॉन्फ़िग कॉपी करें](command:chronex.copyMcpConfig)",
+  "chronex.walkthrough.step4.desc": "AI कोडिंग एजेंटों के लिए स्वचालित AI मोड डिस्क वॉचर और 35 MCP टूल\n[AI एजेंटों के लिए MCP कॉन्फ़िग कॉपी करें](command:chronex.copyMcpConfig)",
   "chronex.walkthrough.step1.markdown": "media/walkthrough/step1_tracking.hi.md",
   "chronex.walkthrough.step2.markdown": "media/walkthrough/step2_tracks.hi.md",
   "chronex.walkthrough.step3.markdown": "media/walkthrough/step3_evolution.hi.md",
@@ -141,5 +141,7 @@
   "command.chronex.quickAccess.unpin": "त्वरित पहुँच से अनपिन करें",
   "command.chronex.quickAccess.renameAlias": "शॉर्टकट का नाम बदलें...",
   "command.chronex.quickAccess.revealInTree": "ट्री में दिखाएँ",
-  "command.chronex.workshop.attachTrackLink": "वर्कशॉप में ट्रैक लिंक संलग्न करें..."
+  "command.chronex.workshop.attachTrackLink": "वर्कशॉप में ट्रैक लिंक संलग्न करें...",
+  "chronex.command.chronex.verifyStorage.title": "Chronicle स्टोरेज की अखंडता जांचें",
+  "chronex.command.chronex.license.checkStatus.title": "लाइसेंस स्थिति ऑनलाइन जांचें"
 }

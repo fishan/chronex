@@ -8,6 +8,7 @@
 
 import * as vscode from 'vscode';
 import * as path from 'path';
+import { resolveSafeSubpath } from '../utils';
 
 export class NotesContentProvider implements vscode.TextDocumentContentProvider {
     
@@ -31,15 +32,17 @@ export class NotesContentProvider implements vscode.TextDocumentContentProvider 
         // console.log('2. Workspace root found:', workspaceRoot);
 
         const noteId = uri.authority;
-        if (!noteId) {
-            console.error('3. ERROR: Failed to get noteId from uri.authority.');
-            return `// Invalid note URI: ${uri.toString()}. Could not extract note ID from authority.`;
+        if (!noteId || /[\/\\]|\.\./.test(noteId)) {
+            console.error('3. ERROR: Invalid noteId in uri.authority:', noteId);
+            return `// Invalid note URI: ${uri.toString()}.`;
         }
-        // console.log('3. Extracted noteId:', noteId);
         
-        const noteFileName = `${noteId}.md`;
-        const noteFilePath = path.join(workspaceRoot, '.workshop', 'notes', noteFileName);
-        // console.log('4. Constructed full file path:', noteFilePath);
+        const notesDir = resolveSafeSubpath(workspaceRoot, '.workshop', 'notes');
+        const noteFilePath = notesDir ? resolveSafeSubpath(notesDir, `${noteId}.md`) : null;
+        if (!noteFilePath) {
+            console.error('4. ERROR: Note path escapes .workshop/notes:', noteId);
+            return `// Error: Refused to read note outside .workshop/notes.`;
+        }
 
         try {
             const contentBytes = await vscode.workspace.fs.readFile(vscode.Uri.file(noteFilePath));

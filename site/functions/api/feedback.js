@@ -15,6 +15,8 @@
 //   FEEDBACK_TO      (default: chronexplorer@gmail.com)
 //   FEEDBACK_FROM    (default: Chronex Feedback <feedback@mail.chronexplorer.dev>)
 
+import { checkRateLimit } from '../_lib/chronex-billing.js';
+
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -32,10 +34,21 @@ export async function onRequestOptions() {
   return new Response(null, { status: 204, headers: CORS_HEADERS });
 }
 
+const FEEDBACK_RATE_LIMIT = 5; // max 5 submissions per 10-minute window per IP
+const RATE_WINDOW_SECONDS = 600;
+
 export async function onRequestPost(context) {
   const { request, env } = context;
 
   try {
+    const allowed = await checkRateLimit(env.CHRONEX_STATS, request, 'fb', FEEDBACK_RATE_LIMIT, RATE_WINDOW_SECONDS);
+    if (!allowed) {
+      return new Response(JSON.stringify({ ok: false, error: 'Too many requests. Please try again later.' }), {
+        status: 429,
+        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json', 'Retry-After': String(RATE_WINDOW_SECONDS) },
+      });
+    }
+
     const body = await request.json();
 
     // Honeypot anti-spam check
@@ -48,9 +61,9 @@ export async function onRequestPost(context) {
 
     const topicKey = typeof body?.topic === 'string' && TOPIC_LABELS[body.topic] ? body.topic : 'other';
     const topicLabel = TOPIC_LABELS[topicKey];
-    const email = typeof body?.email === 'string' ? body.email.trim().slice(0, 200) : '';
+    const email = typeof body?.email === 'string' ? body.email.trim().replace(/[\r\n]/g, '').slice(0, 200) : '';
     const message = typeof body?.message === 'string' ? body.message.trim().slice(0, 8000) : '';
-    const source = typeof body?.source === 'string' ? body.source.trim().slice(0, 64) : 'web';
+    const source = typeof body?.source === 'string' ? body.source.trim().replace(/[\r\n]/g, '').slice(0, 64) : 'web';
     const meta = body?.meta && typeof body.meta === 'object' ? body.meta : null;
 
     if (!message || message.length < 3) {
@@ -77,7 +90,8 @@ export async function onRequestPost(context) {
       `Reply-To: ${email || '(not provided)'}`,
     ];
     if (meta) {
-      lines.push(`Meta: ${JSON.stringify(meta)}`);
+      const serializedMeta = JSON.stringify(meta);
+      lines.push(`Meta: ${serializedMeta.length > 2000 ? serializedMeta.slice(0, 2000) + '…(truncated)' : serializedMeta}`);
     }
     lines.push('', '--- Message ---', message);
 

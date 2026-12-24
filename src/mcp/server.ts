@@ -12,6 +12,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ChronexDiskReader } from './disk-reader';
 import { IMcpTool, IBridgeConnectionInfo, IBridgeResponse } from './types';
+import { resolveSafeWorkspacePath, writeFileAtomic, withChroniclesLock } from '../utils';
 
 const TOOLS: IMcpTool[] = [
     {
@@ -963,6 +964,22 @@ const TOOLS: IMcpTool[] = [
             idempotentHint: true,
             openWorldHint: false
         }
+    },
+    {
+        name: 'chronex_verify_storage',
+        description: 'Verify integrity of the local Chronex storage (.chronexed track index, daily JSON logs, and all referenced delta chunk offsets/lengths) and report any corruption or missing references. Read-only.',
+        inputSchema: {
+            type: 'object',
+            properties: {},
+            additionalProperties: false
+        },
+        annotations: {
+            title: 'Verify Chronicle Storage Integrity',
+            readOnlyHint: true,
+            destructiveHint: false,
+            idempotentHint: true,
+            openWorldHint: false
+        }
     }
 ];
 
@@ -1065,7 +1082,6 @@ class ChronexMcpServer {
     private checkBridge(): void {
         const candidates = [
             this.chroniclesDir ? path.join(this.chroniclesDir, 'mcp-bridge.json') : null,
-            path.join(this.workspaceRoot, 'mcp-bridge.json'),
             path.join(this.workspaceRoot, '.chronicles', 'mcp-bridge.json')
         ].filter(Boolean) as string[];
 
@@ -1073,8 +1089,18 @@ class ChronexMcpServer {
             if (fs.existsSync(bridgePath)) {
                 try {
                     const raw = fs.readFileSync(bridgePath, 'utf8');
-                    this.bridgeInfo = JSON.parse(raw);
-                    return;
+                    const parsed = JSON.parse(raw);
+                    const port = Number(parsed?.port);
+                    if (
+                        Number.isInteger(port) &&
+                        port >= 1024 &&
+                        port <= 65535 &&
+                        typeof parsed?.token === 'string' &&
+                        parsed.token.length >= 16
+                    ) {
+                        this.bridgeInfo = parsed;
+                        return;
+                    }
                 } catch {
                     this.bridgeInfo = null;
                 }
@@ -1247,11 +1273,14 @@ class ChronexMcpServer {
                     const info = ChronexDiskReader.getWorkspaceInfo(this.chroniclesDir);
                     const matches: any[] = [];
                     if (safeArgs.filePath) {
-                        const fullPath = path.join(this.workspaceRoot, safeArgs.filePath);
-                        if (fs.existsSync(fullPath)) {
-                            const content = fs.readFileSync(fullPath, 'utf8');
+                        const safe = resolveSafeWorkspacePath(this.workspaceRoot, safeArgs.filePath);
+                        if (!safe) {
+                            throw new Error(`File path escapes workspace root or traverses an external symlink: "${safeArgs.filePath}"`);
+                        }
+                        if (fs.existsSync(safe.absPath)) {
+                            const content = fs.readFileSync(safe.absPath, 'utf8');
                             const flat = ChronexDiskReader.flattenEntities(
-                                ChronexDiskReader.parseEntitiesFromContent(this.chroniclesDir, content, safeArgs.filePath)
+                                ChronexDiskReader.parseEntitiesFromContent(this.chroniclesDir, content, safe.relPath)
                             );
                             for (const ent of flat) {
                                 if (typeFilter && ent.type.toLowerCase() !== typeFilter) { continue; }
@@ -1260,7 +1289,7 @@ class ChronexMcpServer {
                                         trackId: info?.activeTrack?.id || 'workspace',
                                         trackName: info?.activeTrack?.name || 'workspace',
                                         isMainstream: Boolean(info?.activeTrack?.isMainstream),
-                                        filePath: safeArgs.filePath.replace(/\\/g, '/'),
+                                        filePath: safe.relPath,
                                         type: ent.type,
                                         label: ent.label,
                                         parentClass: ent.parentClass,
@@ -1287,11 +1316,14 @@ class ChronexMcpServer {
                     const symbolRegex = new RegExp(`\\b${escapedSymbol}\\b`);
                     const callers: any[] = [];
                     if (safeArgs.filePath) {
-                        const fullPath = path.join(this.workspaceRoot, safeArgs.filePath);
-                        if (fs.existsSync(fullPath)) {
-                            const content = fs.readFileSync(fullPath, 'utf8');
+                        const safe = resolveSafeWorkspacePath(this.workspaceRoot, safeArgs.filePath);
+                        if (!safe) {
+                            throw new Error(`File path escapes workspace root or traverses an external symlink: "${safeArgs.filePath}"`);
+                        }
+                        if (fs.existsSync(safe.absPath)) {
+                            const content = fs.readFileSync(safe.absPath, 'utf8');
                             const flat = ChronexDiskReader.flattenEntities(
-                                ChronexDiskReader.parseEntitiesFromContent(this.chroniclesDir, content, safeArgs.filePath)
+                                ChronexDiskReader.parseEntitiesFromContent(this.chroniclesDir, content, safe.relPath)
                             );
                             for (const ent of flat) {
                                 if (ent.type === 'class' && ent.children && ent.children.length > 0) { continue; }
@@ -1305,7 +1337,7 @@ class ChronexMcpServer {
                                 }
                                 if (callSites.length > 0) {
                                     callers.push({
-                                        filePath: safeArgs.filePath.replace(/\\/g, '/'),
+                                        filePath: safe.relPath,
                                         callerEntity: {
                                             label: ent.label,
                                             type: ent.type,
@@ -1365,11 +1397,14 @@ class ChronexMcpServer {
                         content = ChronexDiskReader.reconstructFileOnDisk(this.chroniclesDir, safeArgs.trackId, safeArgs.filePath);
                     }
                     if (content === null) {
-                        const fullPath = path.join(this.workspaceRoot, safeArgs.filePath);
-                        if (!fs.existsSync(fullPath)) {
-                            throw new Error(`File "${safeArgs.filePath}" not found on disk or in track history.`);
+                        const safe = resolveSafeWorkspacePath(this.workspaceRoot, safeArgs.filePath);
+                        if (!safe) {
+                            throw new Error(`File path escapes workspace root or traverses an external symlink: "${safeArgs.filePath}"`);
                         }
-                        content = fs.readFileSync(fullPath, 'utf8');
+                        if (!fs.existsSync(safe.absPath)) {
+                            throw new Error(`File "${safe.relPath}" not found on disk or in track history.`);
+                        }
+                        content = fs.readFileSync(safe.absPath, 'utf8');
                     }
                     const flat = ChronexDiskReader.flattenEntities(
                         ChronexDiskReader.parseEntitiesFromContent(this.chroniclesDir, content, safeArgs.filePath)
@@ -1587,13 +1622,29 @@ class ChronexMcpServer {
                 }
             }
 
+            case 'chronex_verify_storage': {
+                try {
+                    return await this.callBridge('verify_storage', safeArgs);
+                } catch {
+                    if (!this.chroniclesDir) { throw new Error('No Chronex repository found.'); }
+                    return {
+                        mode: 'disk_fallback',
+                        ...ChronexDiskReader.verifyStorageOnDisk(this.chroniclesDir)
+                    };
+                }
+            }
+
             default:
                 throw new Error(`Unknown tool: ${name}`);
         }
     }
 
     private getMarginNotesStorePath(): string {
-        return path.join(this.workspaceRoot, '.workshop', 'margin-notes.json');
+        const safe = resolveSafeWorkspacePath(this.workspaceRoot, '.workshop/margin-notes.json');
+        if (!safe) {
+            throw new Error('Margin notes store path escapes workspace root or traverses an external symlink.');
+        }
+        return safe.absPath;
     }
 
     private readMarginNotesStoreOnDisk(): Array<any> {
@@ -1609,11 +1660,7 @@ class ChronexMcpServer {
 
     private writeMarginNotesStoreOnDisk(notes: Array<any>): void {
         const storePath = this.getMarginNotesStorePath();
-        const dir = path.dirname(storePath);
-        if (!fs.existsSync(dir)) {
-            fs.mkdirSync(dir, { recursive: true });
-        }
-        fs.writeFileSync(storePath, JSON.stringify({ version: 1, notes }, null, 2), 'utf-8');
+        writeFileAtomic(storePath, JSON.stringify({ version: 1, notes }, null, 2), 'utf8');
     }
 
     private addMarginNoteOnDisk(args: any): any {
@@ -1622,11 +1669,11 @@ class ChronexMcpServer {
         if (!rawPath) { throw new Error('filePath is required.'); }
         if (!body) { throw new Error('body is required.'); }
 
-        const absPath = path.isAbsolute(rawPath) ? rawPath : path.join(this.workspaceRoot, rawPath);
-        const rel = path.relative(this.workspaceRoot, absPath).replace(/\\/g, '/');
-        if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
-            throw new Error(`File path must be inside the workspace: ${rawPath}`);
+        const safeTarget = resolveSafeWorkspacePath(this.workspaceRoot, rawPath);
+        if (!safeTarget || !safeTarget.relPath) {
+            throw new Error(`File path must be inside the workspace and cannot traverse external symlinks: ${rawPath}`);
         }
+        const { absPath, relPath: rel } = safeTarget;
 
         let line = Math.max(0, Math.floor((Number(args?.line) || 1) - 1));
         let anchorText = String(args?.anchorText || '').trim();
@@ -1640,27 +1687,33 @@ class ChronexMcpServer {
             } catch { /* ignore */ }
         }
 
-        const now = Date.now();
-        const note = {
-            id: `mn-${now}-${Math.random().toString(36).slice(2, 7)}`,
-            filePath: rel,
-            line,
-            anchorText,
-            body,
-            createdAt: now,
-            updatedAt: now
-        };
-        const notes = this.readMarginNotesStoreOnDisk();
-        notes.push(note);
-        this.writeMarginNotesStoreOnDisk(notes);
-        return { success: true, note: { ...note, lineNumber: note.line + 1 } };
+        const storePath = this.getMarginNotesStorePath();
+        return withChroniclesLock(path.dirname(storePath), () => {
+            const now = Date.now();
+            const note = {
+                id: `mn-${now}-${Math.random().toString(36).slice(2, 7)}`,
+                filePath: rel,
+                line,
+                anchorText,
+                body,
+                createdAt: now,
+                updatedAt: now
+            };
+            const notes = this.readMarginNotesStoreOnDisk();
+            notes.push(note);
+            this.writeMarginNotesStoreOnDisk(notes);
+            return { success: true, note: { ...note, lineNumber: note.line + 1 } };
+        });
     }
 
     private listMarginNotesOnDisk(filePath?: string): any {
         let filterRel: string | null = null;
         if (filePath && filePath.trim()) {
-            const abs = path.isAbsolute(filePath) ? filePath : path.join(this.workspaceRoot, filePath);
-            filterRel = path.relative(this.workspaceRoot, abs).replace(/\\/g, '/');
+            const safe = resolveSafeWorkspacePath(this.workspaceRoot, filePath.trim());
+            if (!safe) {
+                throw new Error(`File path must be inside the workspace and cannot traverse external symlinks: ${filePath}`);
+            }
+            filterRel = safe.relPath;
         }
         const notes = this.readMarginNotesStoreOnDisk()
             .filter(n => !filterRel || n.filePath === filterRel)
@@ -1672,13 +1725,16 @@ class ChronexMcpServer {
     private deleteMarginNoteOnDisk(noteId: string): any {
         const id = String(noteId || '').trim();
         if (!id) { throw new Error('noteId is required.'); }
-        const notes = this.readMarginNotesStoreOnDisk();
-        const next = notes.filter(n => n.id !== id);
-        const deleted = next.length !== notes.length;
-        if (deleted) {
-            this.writeMarginNotesStoreOnDisk(next);
-        }
-        return { success: true, deleted, noteId: id };
+        const storePath = this.getMarginNotesStorePath();
+        return withChroniclesLock(path.dirname(storePath), () => {
+            const notes = this.readMarginNotesStoreOnDisk();
+            const next = notes.filter(n => n.id !== id);
+            const deleted = next.length !== notes.length;
+            if (deleted) {
+                this.writeMarginNotesStoreOnDisk(next);
+            }
+            return { success: true, deleted, noteId: id };
+        });
     }
 
     public start(): void {
@@ -1719,7 +1775,7 @@ class ChronexMcpServer {
                         },
                         serverInfo: {
                             name: 'chronex-mcp',
-                            version: '0.0.13'
+                            version: '0.0.14'
                         },
                         instructions: SERVER_INSTRUCTIONS
                     }
