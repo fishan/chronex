@@ -124,8 +124,8 @@
             <p data-i18n="card2Desc">Create isolated idea sandboxes without Git branch clutter or stash conflicts. Pin Checkpoints and switch entire workspace realities in one click.</p>
           </div>
           <div class="card card-accent">
-            <h3 data-i18n="card3Title">Visual Evolution Map</h3>
-            <p data-i18n="card3Desc">Watch files and functions evolve episode by episode on an interactive canvas. Scroll inside diffs with Ctrl + Wheel and collect all historical versions of any function.</p>
+            <h3 data-i18n="card3Title">Visual Evolution Map &amp; Call Flow</h3>
+            <p data-i18n="card3Desc">Watch files, collapsible classes, and functions evolve on a Skyline Masonry canvas. Trace Call &amp; Dependency Flow in Overlay or 3-column Isolate mode with GPU arrows, pan/zoom the Metro Navigator, and collect every version of any function.</p>
           </div>
         </div>
 
@@ -150,6 +150,16 @@
               Create an isolated experimental track, test changes and pin a checkpoint, then switch back to main in a single click — your workspace files restore instantaneously while your experiment stays safe.
             </div>
           </div>
+          <div class="media-frame">
+            <div class="media-frame-bar">
+              <span class="media-frame-title" data-i18n="gif7Title">Evolution Map — Interactive Call &amp; Dependency Flow</span>
+              <span class="media-frame-tag">Overlay · Isolate · Chain · Resizable Bar</span>
+            </div>
+            <video data-video="call_flow_focus" autoplay loop muted playsinline preload="metadata" src="assets/videos/en/call_flow_focus.mp4"></video>
+            <div class="media-frame-desc" data-i18n="gif7Desc">
+              Click ◎ on any function or method to auto-zoom onto linked callers and callees with numbered curved arrows, switch to a clean 3-column Isolate Flow stage, trace multi-hop chains, and drag or resize the Focus Bar between 3 rows and 1 row.
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -167,7 +177,7 @@
         <div class="grid-2">
           <div class="card">
             <h3 data-i18n="aiModeTitle">AI Mode: Automatic Disk Watcher</h3>
-            <p data-i18n="aiModeDesc">Toggle the robot icon in the Chronicle toolbar. Edits written by agents on disk are batched into commits marked source: "ai" with zero "modified outside of VS Code" dialogs — while your own typing stays untouched.</p>
+            <p data-i18n="aiModeDesc">Enabled by default once tracking starts (toggleable via the robot icon). Edits written by agents on disk are batched into commits marked source: "ai" with zero "modified outside of VS Code" dialogs — while your own typing stays untouched.</p>
             <ul class="feature-list">
               <li><span class="dot"></span><span data-i18n="aiBullet1"><strong>Isolated AI Tracks:</strong> Agents branch experiments without touching your Git history.</span></li>
               <li><span class="dot"></span><span data-i18n="aiBullet2"><strong>Token-Saving AST Search:</strong> Query functions, callers, and cross-track diffs without reading whole files.</span></li>
@@ -552,7 +562,7 @@ For every potential bug, edge case, or architectural trade-off, attach a private
     </div>
   </footer>
 
-  <script src="i18n.js?v=6"></script>
+  <script src="i18n.js?v=7"></script>
   <script>
     const DICT = window.CHRONEX_I18N || {};
     const LANGS = window.CHRONEX_LANGS || [{ code: 'en', label: 'English' }];
@@ -656,7 +666,7 @@ For every potential bug, edge case, or architectural trade-off, attach a private
       })
       .catch(() => {});
 
-    const VIDEO_VER = "4";
+    const VIDEO_VER = "5";
     function updateVideosForLang(lang) {
       document.querySelectorAll('video[data-video]').forEach(video => {
         const name = video.getAttribute('data-video');

@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/website-chronexplorer.dev-007ACC.svg" alt="Website" />
   </a>
   <a href="https://marketplace.visualstudio.com/items?itemName=fishan.chronex" target="_blank">
-    <img src="https://img.shields.io/badge/VS_Code_Marketplace-0.0.14-007ACC.svg" alt="VS Code Marketplace" />
+    <img src="https://img.shields.io/badge/VS_Code_Marketplace-0.1.3-007ACC.svg" alt="VS Code Marketplace" />
   </a>
   <a href="https://open-vsx.org/extension/fishan/chronex" target="_blank">
     <img src="https://img.shields.io/badge/Open_VSX-Cursor_%2F_Windsurf-6f42c1.svg" alt="Open VSX" />
@@ -106,16 +106,25 @@ Chronex solves the ultimate developer fear: **"I broke it, and I don't remember 
 Every save is recorded as a compact delta in `.chronicles`, powering **four specialized visual laboratories**:
 
 ### 1. 🗺️ The Evolution Map
-This is not a flat Git log. It is a living **Architectural Canvas of Your Project's Life** across work episodes and tracks.
-* **Episode-by-Episode Visual State:** Navigate along the vertical timeline of episodes and track branches. Files and code entities (functions, classes, methods, imports) are highlighted by what happened in that exact episode:
+This is not a flat Git log. It is a living **Architectural Canvas of Your Project's Life** across work episodes and tracks — engineered for instant startup (<200 ms Welcome Screen with **Resume Last Viewed**) and 20× faster episode replay with live progress feedback.
+* **◎ Interactive Call & Dependency Flow (Focus Mode):** Click **`◎`** on any function, class, or method to trace its exact AST callers and callees across files and folders with GPU-accelerated curved `<canvas>` arrows and numbered call-sequence badges (`#1`, `#2`, `#3`…):
+  * **Overlay Mode:** Automatically zooms to frame all focused elements, auto-expands only folders participating in the flow while keeping unrelated folders collapsed, temporarily spreads any overlapping folders without overwriting your saved layout, and cleanly restores both your exact coordinates and collapsed states on **Exit Flow**.
+  * **Isolate Flow Mode:** Switches to a distraction-free 3-column stage (`← Callers` → `◎ Focus Target` → `Callees →`) with syntax-highlighted call-site snippets, bright target/callee highlights, and one-click readable card expansion.
+  * **Direction, Depth & Floating Focus Control Bar:** Filter by **Both / Callers / Callees**, expand from **1 hop → 2 hops → Chain**, step back through focus history, and drag or horizontally resize the floating Focus Bar cleanly from compact 3-row mode to a single-row bar (double-click edge handle to toggle).
+* **Skyline Masonry Folders, Persistent Layout & Collapsible Classes:** Multi-column folder cards pack compactly with zero overlaps, remember per-episode positions so collapsing/expanding never re-shuffles the canvas, collapse in `<5 ms`, and render classes with methods as pure folder-like collapsible headers with member counts and per-method diffs.
+* **Interactive Metro Navigator Canvas:** Drag to pan and zoom the left track/episode metro graph (`Ctrl + Wheel`, `−`/`100%`/`+`/`◎`), with automatic horizontal glide along deep branches and a localized control legend in all 10 UI languages.
+* **Episode-by-Episode Visual State & Cross-Track History:**
   * 🟢 **Green (`added`):** Files and functions introduced in the selected episode.
-  * 🟠 **Orange (`modified`):** Files and functions edited in the selected episode, with built-in inline/side-by-side diffs (`contentBefore` ↔ `contentAfter`).
+  * 🟠 **Orange (`modified`):** Files and functions edited in the selected episode, with built-in inline diffs (`contentBefore` ↔ `contentAfter`) and smooth `Ctrl + Wheel` scrolling.
   * 🟣 **Purple (`renamed`):** Renamed symbols tracked across episodes.
-* **Hierarchical Display Modes with Inheritance:** Configure how code is rendered globally, per folder, per file, or per element type (signatures only, full code, or changed code only), complete with visual checkmarks (`✓`) in every menu.
-* **Cross-Track Element Version Collector:** Right-click any function or class on the canvas to collect and compare **all historical versions of that single element** across every track in the project.
-* **Collapsible & Resizable Episode Details:** Click the episode details header in the navigator sidebar to collapse it downward into a compact status bar, keeping the metro-style branch map completely unobstructed even when an episode touches dozens of files. Drag the top edge of the details container to dynamically resize its height with persistent memory.
-* **Smooth `Ctrl + Wheel` Diff Scrolling:** Hold `Ctrl` while scrolling over any expanded diff card on the canvas to read long code changes effortlessly without zooming the canvas.
+  * **Cross-Track Element Version Collector:** Right-click any function or class on the canvas to collect and compare **all historical versions of that single element** across every track in the project.
 
+#### Interactive Call & Dependency Flow (Overlay, Isolate Flow, Chain Depth & Resizable Focus Bar)
+<p align="center">
+  <img src="media/gifs/call_flow_focus.gif" alt="Chronex Evolution Map — Interactive Call and Dependency Flow" width="100%" />
+</p>
+
+#### AI Mode & Visual Evolution Map
 <p align="center">
   <img src="media/gifs/ai_mode_evolution_map.gif" alt="Chronex AI Mode and Evolution Map" width="100%" />
 </p>
@@ -255,7 +264,7 @@ For every potential bug, edge case, or architectural trade-off, attach a private
 
 Agents usually edit files from the console, not in the VS Code editor. Without AI mode Chronex sees such changes only when you open the file, and then asks what to do with them in a modal dialog. AI mode removes that step.
 
-**How to use it.** Start Chronicle tracking, then press the **robot button (Turn On AI Mode)** in the Chronicle panel toolbar. The same place turns it off. The state is stored in the workspace setting `chronex.aiMode.enabled`, so it survives a restart.
+**How to use it.** AI Mode is **enabled by default** once Chronicle tracking starts. You can toggle it anytime via the **robot button** in the Chronicle panel toolbar. The state is stored in `chronex.aiMode.enabled`, so it survives restarts. Internal Chronex metadata (`.chronex`, `.chronicles`, `.workshop`) and secret files (`.env`, `*.pem`, `*.key`) are always excluded by default.
 
 **What it does while on:**
 * Watches the workspace on disk. 1.5 s after the last change (and at least every 10 s during continuous writes) it makes **one commit for all changed files**, marked `source: "ai"`.
@@ -268,7 +277,7 @@ Agents usually edit files from the console, not in the VS Code editor. Without A
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `chronex.aiMode.enabled` | `false` | AI mode on/off (the toolbar button sets it). |
+| `chronex.aiMode.enabled` | `true` | AI mode on/off (enabled by default; toggleable from the Chronicle toolbar). |
 | `chronex.aiMode.exclude` | `_backup_deleted_*`, `_wip_*`, `_check`, `graphify-out`, `__pycache__`, `holo_data` | Glob patterns AI mode ignores, in addition to `chronex.exclude`. |
 | `chronex.aiMode.include` | `[]` | If not empty, only matching paths are watched (e.g. `src/**`). Empty = whole workspace. |
 | `chronex.aiMode.debounce` | `1500` | Milliseconds of quiet before the batch commit. |

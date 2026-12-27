@@ -332,7 +332,7 @@ export class ParserService {
                         const newEntity: ICodeEntity = {
                             id: `${filePrefix}${currentEntityType}_${trimmedLabel}_${currentLineNumber}`,
                             label: trimmedLabel,
-                            type: currentEntityType.slice(0, -1),
+                            type: currentEntityType === 'classes' ? 'class' : currentEntityType.slice(0, -1),
                             signature: lines.slice(i, signatureEndIndex + 1).join('\n').trim(),
                             content: entityContent,
                             startLine: currentLineNumber,
@@ -341,7 +341,8 @@ export class ParserService {
                         };
 
                         if (currentEntityType === 'classes' && openingBraceIndex !== -1 && closingIndex > openingBraceIndex) {
-                            const bodyContent = lines.slice(openingBraceIndex + 1, closingIndex).join('\n');
+                            const bodyEndExclusive = isIndentBased ? closingIndex + 1 : closingIndex;
+                            const bodyContent = lines.slice(openingBraceIndex + 1, bodyEndExclusive).join('\n');
                             const bodyStartLine = startLineNumber + (openingBraceIndex + 1);
                             newEntity.children = this.getEntities(bodyContent, filePath, bodyStartLine, customMatches, effectiveDeadline);
                         }

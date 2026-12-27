@@ -1775,7 +1775,7 @@ class ChronexMcpServer {
                         },
                         serverInfo: {
                             name: 'chronex-mcp',
-                            version: '0.0.14'
+                            version: '0.1.3'
                         },
                         instructions: SERVER_INSTRUCTIONS
                     }

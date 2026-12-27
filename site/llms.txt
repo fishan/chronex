@@ -12,8 +12,8 @@
 
 ## Why AI Agents Use Chronex
 
-1. **Token-saving AST Search (`chronex_find_entity`, `chronex_find_callers`, `chronex_get_recent_episodes`):** Look up functions, classes, callers, and recent episode deltas without reading entire files.
-2. **Compact Local Deltas (`@fishan/cdiff` + `@fishan/myers-core-diff`):** Every micro-save and AI disk edit is stored as tiny reverse-rollback deltas in `.chronicles` — never touching `.git`.
+1. **Token-saving AST Search & Visual Call Flow (`chronex_find_entity`, `chronex_find_callers`, `chronex_get_recent_episodes`):** Look up functions, classes, callers, and recent episode deltas without reading entire files — and inspect multi-hop Call & Dependency Flow visually in the Evolution Map (Overlay & 3-column Isolate modes).
+2. **Compact Local Deltas (`@fishan/cdiff` + `@fishan/myers-core-diff`) & AI Mode On by Default:** Every micro-save and AI disk edit is captured automatically as tiny reverse-rollback deltas in `.chronicles` — never touching `.git` and excluding `.chronex` and `.env` secrets by default.
 3. **Instant Safety Net & Integrity Checks (`chronex_create_track`, `chronex_create_checkpoint`, `chronex_begin_external_edit`, `chronex_verify_storage`):** Branch risky refactors into isolated Tracks, verify local delta storage integrity, and roll back an entire workspace in milliseconds.
 4. **Human Review Without Git Noise (`chronex_margin_note_add`, `chronex_workshop_*`):** Attach private Markdown notes directly to code lines (auto line-shift) and maintain Workshop checklists stored in `.workshop`.
 5. **100% Local & Air-Gapped Ready:** Zero telemetry, offline Ed25519 license verification. Free forever for personal, educational, and non-commercial open-source use.

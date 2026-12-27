@@ -1381,4 +1381,16 @@ export function validateImportedTrackArchive(
     };
 }
 
+/**
+ * Returns true if the relative path points to internal Chronex metadata
+ * (`.chronex`, `.chronicles`, or `.workshop`) that must never be tracked.
+ */
+export function isChronexInternalPath(relativePath: string): boolean {
+    const norm = normalizePath(relativePath).replace(/^\.\//, '');
+    if (!norm) { return false; }
+    const parts = norm.split('/');
+    return parts.some(p => p === '.chronex' || p === '.chronicles' || p === '.workshop');
+}
+
+
 

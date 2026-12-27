@@ -17,7 +17,7 @@ const CdiffOptions: CdiffOptions = {
 };
 import * as fs from 'fs';
 import * as path from 'path';
-import { resolveSafeWorkspacePath, resolveSafeWorkshopNotePath, resolveSafeSubpath, writeFileAtomic, readTrackableFile, isBuiltinParserRegex, matchBuiltinParserRegex, precomputeCustomRuleMatches, withChroniclesLock, getProtectedControlPathReason, isSensitiveSecretPath, isUncOrNetworkPath, isTrustedExternalStorage, MAX_TRACKED_FILE_BYTES } from '../utils';
+import { resolveSafeWorkspacePath, resolveSafeWorkshopNotePath, resolveSafeSubpath, writeFileAtomic, readTrackableFile, isBuiltinParserRegex, matchBuiltinParserRegex, precomputeCustomRuleMatches, withChroniclesLock, getProtectedControlPathReason, isSensitiveSecretPath, isChronexInternalPath, isUncOrNetworkPath, isTrustedExternalStorage, MAX_TRACKED_FILE_BYTES } from '../utils';
 
 const MAX_CHUNK_SIZE_BYTES = 1 * 1024 * 1024; // 1 MB chunk rotation threshold
 
@@ -833,8 +833,7 @@ export class ChronexDiskReader {
                     if (
                         entry.name.startsWith('.') ||
                         entry.name === 'node_modules' ||
-                        rel.startsWith('.chronicles') ||
-                        rel.startsWith('.workshop') ||
+                        isChronexInternalPath(rel) ||
                         rel.startsWith('.git') ||
                         rel.startsWith('.vscode') ||
                         isSensitiveSecretPath(rel)
@@ -921,6 +920,10 @@ export class ChronexDiskReader {
                 continue;
             }
             const { absPath, relPath: rel, realRelPath } = safe;
+            if (isChronexInternalPath(rel) || isChronexInternalPath(realRelPath)) {
+                skipped.push({ path: rel, reason: 'Chronex internal metadata (.chronex, .chronicles, .workshop) is excluded by default.' });
+                continue;
+            }
             if (isSensitiveSecretPath(rel) || isSensitiveSecretPath(realRelPath)) {
                 skipped.push({ path: rel, reason: 'Sensitive secret/credential file is excluded by default.' });
                 continue;
@@ -1055,6 +1058,10 @@ export class ChronexDiskReader {
                 continue;
             }
             const { absPath, relPath: rel, realRelPath } = safe;
+            if (isChronexInternalPath(rel) || isChronexInternalPath(realRelPath)) {
+                skipped.push({ path: rel, reason: 'Chronex internal metadata (.chronex, .chronicles, .workshop) is excluded by default.' });
+                continue;
+            }
             if (isSensitiveSecretPath(rel) || isSensitiveSecretPath(realRelPath)) {
                 skipped.push({ path: rel, reason: 'Sensitive secret/credential file is excluded by default.' });
                 continue;

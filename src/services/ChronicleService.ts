@@ -17,7 +17,7 @@ import { TrackService } from './TrackService';
 import { HistoryService } from './HistoryService';
 import { ParserService } from './ParserService';
 import { IndexingService } from './IndexingService';
-import { normalizePath, matchesExclude, resolveSafeWorkspacePath, resolveSafeSubpath, writeFileAtomic, withChroniclesLock, getProtectedControlPathReason, isSensitiveSecretPath, isUncOrNetworkPath, isTrustedExternalStorage, trustExternalStorage, MAX_TRACKED_FILE_BYTES } from '../utils';
+import { normalizePath, matchesExclude, resolveSafeWorkspacePath, resolveSafeSubpath, writeFileAtomic, withChroniclesLock, getProtectedControlPathReason, isSensitiveSecretPath, isChronexInternalPath, isUncOrNetworkPath, isTrustedExternalStorage, trustExternalStorage, MAX_TRACKED_FILE_BYTES } from '../utils';
 
 type FileForCompare =
     | { type: 'explorer'; uri: vscode.Uri }
@@ -342,7 +342,7 @@ export class ChronicleService {
     }
 
     private isExcluded(relativePath: string): boolean {
-        if (relativePath.startsWith('.chronicles') || relativePath.startsWith('.workshop')) {
+        if (isChronexInternalPath(relativePath)) {
             return true;
         }
         if (isSensitiveSecretPath(relativePath)) {
@@ -2143,7 +2143,7 @@ export class ChronicleService {
     }
 
     private isAiModeEnabledInConfig(): boolean {
-        return vscode.workspace.getConfiguration('chronex').get<boolean>('aiMode.enabled', false) === true;
+        return vscode.workspace.getConfiguration('chronex').get<boolean>('aiMode.enabled', true) === true;
     }
 
     /** Starts or stops the disk watcher so that it runs only when tracking is on and the setting is on. */

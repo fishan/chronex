@@ -14,7 +14,8 @@ import { HistoryService } from '../../services/HistoryService';
 import { TrackService } from '../../services/TrackService';
 import { IWorkEpisode, IEvolutionMapNode, IEpisodeFile, IEpisodeManifest } from '../../models/chronicle.models';
 import { getNonce } from '../utils';
-import { resolveSafeSubpath } from '../../utils';
+import { resolveSafeSubpath, isChronexInternalPath } from '../../utils';
+import { buildCallFlowGraph } from './callGraph';
 
 const CdiffOptions: CdiffOptions = {
     debug: true,
@@ -41,11 +42,18 @@ export class EvolutionMapManager {
      * Уточнение сущностей добавленных файлов по записям индекса — та же логика, что раньше
      * считалась для всей карты сразу, теперь только для открытого эпизода.
      */
-    private async enrichEpisodeFiles(files: IEpisodeFile[], episodeTrackId: string, episodeStart: number, episodeEnd: number): Promise<void> {
+    private async enrichEpisodeFiles(
+        files: IEpisodeFile[],
+        episodeTrackId: string,
+        episodeStart: number,
+        episodeEnd: number,
+        onProgress?: (done: number, total: number) => void
+    ): Promise<void> {
         const recordsCache = new Map<string, any[]>();
-        for (const file of files) {
-            if (file.changeType !== 'added') { continue; }
-
+        const addedFiles = files.filter(f => f.changeType === 'added');
+        const total = addedFiles.length;
+        let done = 0;
+        for (const file of addedFiles) {
             let fileHistoryRecords: any[] = [];
             if (recordsCache.has(file.filePath)) {
                 fileHistoryRecords = recordsCache.get(file.filePath)!;
@@ -56,6 +64,11 @@ export class EvolutionMapManager {
                 } catch (e) {
                     console.error(`[EvolutionMapManager] Failed to load records for file ${file.filePath}`, e);
                 }
+            }
+            done++;
+            if (done % 5 === 0 || done === total) {
+                onProgress?.(done, total);
+                await new Promise(resolve => setImmediate(resolve));
             }
             if (fileHistoryRecords.length === 0) { continue; }
 
@@ -116,17 +129,28 @@ export class EvolutionMapManager {
             // Сообщения в вебвью копятся, пока он не сказал «готов»: всё, что отправлено раньше,
             // теряется — страница ещё не загрузилась и слушателя нет.
             let webviewReady = false;
+            let dataDeliveredToReadyWebview = false;
             const pendingMessages: unknown[] = [];
-            // последние данные панели: если «готов» потеряется, они уйдут повторно по сигналу страницы
-            let lastDataMessage: unknown = null;
-            const flushPending = () => {
-                webviewReady = true;
+            // последние данные панели: храним всегда, чтобы даже при долгом старте вебвью (>1.5с)
+            // после сигнала «готов» данные гарантированно дошли и панель не зависла на загрузке
+            let latestDataMessage: unknown = null;
+            let fallbackFlushTimer: NodeJS.Timeout | null = null;
+            const flushPending = (isExplicitReady: boolean) => {
+                if (isExplicitReady) {
+                    webviewReady = true;
+                    if (fallbackFlushTimer) {
+                        clearTimeout(fallbackFlushTimer);
+                        fallbackFlushTimer = null;
+                    }
+                }
                 while (pendingMessages.length > 0) {
                     panel.webview.postMessage(pendingMessages.shift());
                 }
-                if (lastDataMessage) {
-                    panel.webview.postMessage(lastDataMessage);
-                    lastDataMessage = null;
+                if (latestDataMessage && (!isExplicitReady || !dataDeliveredToReadyWebview)) {
+                    panel.webview.postMessage(latestDataMessage);
+                    if (isExplicitReady) {
+                        dataDeliveredToReadyWebview = true;
+                    }
                 }
             };
             const post = (message: unknown) => {
@@ -144,7 +168,7 @@ export class EvolutionMapManager {
             // без этого слушателя сообщение терялось и очередь не отправлялась никогда.
             panel.webview.onDidReceiveMessage(message => {
                 if (message && message.command === 'evolutionMap:ready') {
-                    flushPending();
+                    flushPending(true);
                 }
             });
 
@@ -161,6 +185,11 @@ export class EvolutionMapManager {
                 const { episodes: manifestEpisodes, mapNodes } = this.historyService.getEvolutionManifest(
                     (stage, done, total) => report(stage, done, total)
                 );
+                for (const ep of manifestEpisodes) {
+                    if (Array.isArray(ep.files)) {
+                        ep.files = ep.files.filter(f => !isChronexInternalPath(f.filePath));
+                    }
+                }
                 this.manifestEpisodes = manifestEpisodes;
 
                 const activeTrackId = this.trackService.getActiveTrackId();
@@ -200,7 +229,7 @@ export class EvolutionMapManager {
             }
 
             if (fetchError) {
-                flushPending();
+                flushPending(false);
                 panel.webview.postMessage({ command: 'loadingError', payload: { message: fetchError } });
             }
 
@@ -217,17 +246,24 @@ export class EvolutionMapManager {
                 }
             };
             if (!fetchError) {
-                if (webviewReady) { panel.webview.postMessage(dataMessage); }
-                else { lastDataMessage = dataMessage; }   // очередь прогресса + данные уйдут одним залпом по «готов»
+                latestDataMessage = dataMessage;
+                dataDeliveredToReadyWebview = false;
+                if (webviewReady) {
+                    panel.webview.postMessage(dataMessage);
+                    dataDeliveredToReadyWebview = true;
+                }
             }
 
-            // страховка: если сигнал «готов» почему-то не дошёл, данные всё равно уйдут
-            setTimeout(() => { if (!webviewReady) { flushPending(); } }, 1500);
+            // страховка: если сигнал «готов» задержится, пробуем отправить данные, не сбрасывая latestDataMessage
+            fallbackFlushTimer = setTimeout(() => {
+                fallbackFlushTimer = null;
+                if (!webviewReady) { flushPending(false); }
+            }, 1500);
 
             const tracksChangeSub = this.trackService.onDidTracksChange(async () => {
                 if (panel.visible) {
                     const freshData = await fetchFreshData();
-                    panel.webview.postMessage({
+                    const updatedMsg = {
                         command: 'updateData',
                         payload: {
                             mapNodes: freshData.mapNodes,
@@ -238,10 +274,13 @@ export class EvolutionMapManager {
                             mainstreamLineageIds: freshData.mainstreamLineageIds,
                             mainstreamPath: freshData.mainstreamPath
                         }
-                    });
+                    };
+                    latestDataMessage = updatedMsg;
+                    panel.webview.postMessage(updatedMsg);
                 }
             });
             panel.onDidDispose(() => {
+                if (fallbackFlushTimer) { clearTimeout(fallbackFlushTimer); fallbackFlushTimer = null; }
                 tracksChangeSub.dispose();
                 this.manifestEpisodes = null;
             });
@@ -258,11 +297,31 @@ export class EvolutionMapManager {
                             const index = message.payload?.index;
                             const onlyChanges = message.payload?.onlyChanges !== false;
                             if (!Number.isInteger(index)) { break; }
+                            const epStartedAt = Date.now();
+                            const sendEpProgress = (stage: string, done: number, total: number) => {
+                                post({
+                                    command: 'episodeLoadProgress',
+                                    payload: { index, stage, done, total, elapsedMs: Date.now() - epStartedAt }
+                                });
+                            };
                             try {
-                                const files = await this.historyService.getEpisodeFiles(index, onlyChanges);
+                                sendEpProgress('replay', 0, 1);
+                                const rawFiles = await this.historyService.getEpisodeFiles(
+                                    index,
+                                    onlyChanges,
+                                    (stage, done, total) => sendEpProgress(stage, done, total)
+                                );
+                                const files = rawFiles.filter(f => !isChronexInternalPath(f.filePath));
                                 const manifestEpisode = this.manifestEpisodes?.[index];
                                 if (manifestEpisode) {
-                                    await this.enrichEpisodeFiles(files, manifestEpisode.trackId, manifestEpisode.startTime, manifestEpisode.endTime);
+                                    sendEpProgress('enrich', 0, Math.max(1, files.length));
+                                    await this.enrichEpisodeFiles(
+                                        files,
+                                        manifestEpisode.trackId,
+                                        manifestEpisode.startTime,
+                                        manifestEpisode.endTime,
+                                        (done, total) => sendEpProgress('enrich', done, total)
+                                    );
                                 }
                                 post({ command: 'episodeData', payload: { index, files, entities: [] } });
                             } catch (error: any) {
@@ -307,9 +366,14 @@ export class EvolutionMapManager {
                         }
                         case 'evolutionMap:saveSetting': {
                             if (!message.payload) { return; }
-                            const { key, value } = message.payload;
-                            const currentSettings = this.context.workspaceState.get('evolutionMapSettings', {});
-                            const newSettings = { ...currentSettings, [key]: value };
+                            const currentSettings = this.context.workspaceState.get<Record<string, any>>('evolutionMapSettings', {});
+                            let newSettings: Record<string, any>;
+                            if (message.payload.patch && typeof message.payload.patch === 'object') {
+                                newSettings = { ...currentSettings, ...message.payload.patch };
+                            } else {
+                                const { key, value } = message.payload;
+                                newSettings = { ...currentSettings, [key]: value };
+                            }
                             await this.context.workspaceState.update('evolutionMapSettings', newSettings);
                             break;
                         }
@@ -544,8 +608,10 @@ export class EvolutionMapManager {
         const currentSyntaxTheme = settings.syntaxTheme || 'monokai';
         const activeThemeName = themeUris[currentSyntaxTheme] ? currentSyntaxTheme : availableThemes[0];
         const activeThemeUri = themeUris[activeThemeName];
-        const themeUrisJson = JSON.stringify(themeUris);
-        const availableThemesJson = JSON.stringify(availableThemes);
+        const settingsJson = escapeForScriptTemplate(settings || {});
+        const themeUrisJson = escapeForScriptTemplate(themeUris);
+        const availableThemesJson = escapeForScriptTemplate(availableThemes);
+        const activeThemeNameJson = escapeForScriptLiteral(activeThemeName || '');
         const isRu = (vscode.env.language || '').toLowerCase().startsWith('ru');
         const i18n = {
             evolutionMap: vscode.l10n.t("Evolution Map"),
@@ -554,6 +620,7 @@ export class EvolutionMapManager {
             refreshData: vscode.l10n.t("Refresh Data"),
             functionalSettings: vscode.l10n.t("Functional Settings"),
             initialEpisodePosition: vscode.l10n.t("Initial Episode Position"),
+            resumeLastViewed: vscode.l10n.t("Resume Last Viewed"),
             startFromFirst: vscode.l10n.t("Start from First"),
             startFromLast: vscode.l10n.t("Start from Last"),
             defocusBehavior: vscode.l10n.t("Defocus Behavior (from Elements List)"),
@@ -589,6 +656,30 @@ export class EvolutionMapManager {
             toggleDetails: vscode.l10n.t("Toggle Details"),
             episodeDetails: vscode.l10n.t("Episode Details"),
             resetView: vscode.l10n.t("Reset View"),
+            fitToScreen: vscode.l10n.t("Fit All to Screen"),
+            zoomIn: vscode.l10n.t("Zoom In"),
+            zoomOut: vscode.l10n.t("Zoom Out"),
+            collapseAllFolders: vscode.l10n.t("Collapse Folders"),
+            expandAllFolders: vscode.l10n.t("Expand Folders"),
+            toggleFolderCollapse: vscode.l10n.t("Collapse / Expand Folder"),
+            filesShort: vscode.l10n.t("files"),
+            changedShort: vscode.l10n.t("changed"),
+            loadingEpisodeReplay: vscode.l10n.t("Replaying history"),
+            loadingEpisodeParse: vscode.l10n.t("Parsing files"),
+            loadingEpisodeEnrich: vscode.l10n.t("Analyzing elements"),
+            flowOverlay: vscode.l10n.t("Overlay"),
+            flowIsolate: vscode.l10n.t("Isolate Flow"),
+            flowBoth: vscode.l10n.t("Both"),
+            flowCallers: vscode.l10n.t("Callers"),
+            flowCallees: vscode.l10n.t("Callees"),
+            flowDepth1: vscode.l10n.t("1 hop"),
+            flowDepth2: vscode.l10n.t("2 hops"),
+            flowDepthChain: vscode.l10n.t("Chain"),
+            flowBack: vscode.l10n.t("Back"),
+            flowClear: vscode.l10n.t("Exit Flow"),
+            flowTargetCol: vscode.l10n.t("Focus Target"),
+            flowNoCallers: vscode.l10n.t("No callers in this episode"),
+            flowNoCallees: vscode.l10n.t("No outgoing calls in this episode"),
             elementDetails: vscode.l10n.t("Element Details"),
             elementActions: vscode.l10n.t("Element Actions"),
             copyContent: vscode.l10n.t("Copy Content"),
@@ -624,6 +715,16 @@ export class EvolutionMapManager {
             legendZoom: vscode.l10n.t("Canvas Zoom"),
             legendAltScroll: vscode.l10n.t("Alt + Scroll"),
             legendScrollDiff: vscode.l10n.t("Scroll open diff"),
+            navDragKey: vscode.l10n.t("Drag"),
+            navDragDesc: vscode.l10n.t("Pan timeline"),
+            navScrollKey: vscode.l10n.t("Scroll"),
+            navScrollDesc: vscode.l10n.t("Scroll timeline"),
+            navZoomKey: vscode.l10n.t("Ctrl + Scroll"),
+            navZoomDesc: vscode.l10n.t("Zoom timeline"),
+            navCenterActive: vscode.l10n.t("Center on active node"),
+            navZoomIn: vscode.l10n.t("Zoom in timeline"),
+            navZoomOut: vscode.l10n.t("Zoom out timeline"),
+            navResetZoom: vscode.l10n.t("Reset timeline zoom"),
             track: vscode.l10n.t("Track"),
             period: vscode.l10n.t("Period"),
             event: vscode.l10n.t("Event"),
@@ -805,17 +906,79 @@ export class EvolutionMapManager {
                     color: #ffd700;
                     font-weight: 500;
                 }
-                .nav-buttons { display: flex; }
+                .nav-buttons { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
                 .nav-btn {
                     background: none; border: 1px solid transparent; color: var(--vscode-foreground); cursor: pointer;
                     padding: 4px; border-radius: 4px; display: flex; align-items: center; justify-content: center;
+                    font-size: 12px; min-width: 24px; height: 24px;
                 }
                 .nav-btn:hover { background-color: var(--vscode-toolbar-hoverBackground); }
+                .nav-zoom-group {
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 1px;
+                    margin-left: auto;
+                }
+                .nav-zoom-percent {
+                    font-size: 10.5px;
+                    color: var(--vscode-descriptionForeground);
+                    min-width: 34px;
+                    text-align: center;
+                    cursor: pointer;
+                    user-select: none;
+                    padding: 2px 3px;
+                    border-radius: 3px;
+                }
+                .nav-zoom-percent:hover {
+                    background-color: var(--vscode-toolbar-hoverBackground);
+                    color: var(--vscode-editor-foreground);
+                }
                 #navigator-panel.collapsed .nav-buttons { 
                     flex-direction: column; 
                 }
+                #navigator-panel.collapsed .nav-zoom-group,
+                #navigator-panel.collapsed #navigator-legend {
+                    display: none;
+                }
                 
-                #navigator-content { flex: 1 1 0%; min-height: 60px; overflow: auto; position: relative; }
+                #navigator-content {
+                    flex: 1 1 0%;
+                    min-height: 60px;
+                    overflow: hidden;
+                    position: relative;
+                    cursor: grab;
+                    user-select: none;
+                }
+                #navigator-content.nav-panning {
+                    cursor: grabbing;
+                }
+                #navigator-legend {
+                    flex-shrink: 0;
+                    padding: 5px 10px;
+                    border-top: 1px solid var(--vscode-panel-border);
+                    background: var(--vscode-editorWidget-background, rgba(37, 37, 38, 0.7));
+                    font-size: 10.5px;
+                    line-height: 1.4;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 2px;
+                    user-select: none;
+                }
+                .nav-legend-row {
+                    display: flex;
+                    justify-content: space-between;
+                    gap: 8px;
+                }
+                .nav-legend-key {
+                    color: var(--vscode-textPreformat-foreground, #ce9178);
+                    white-space: nowrap;
+                }
+                .nav-legend-desc {
+                    color: var(--vscode-descriptionForeground, #cccccc);
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
                 
                 #navigator-resizer {
                     width: 5px;
@@ -828,11 +991,16 @@ export class EvolutionMapManager {
                 }
 
                 #metro-map-container {
-                    position: relative;
-                    min-width: 95%;
-                    width: fit-content;
+                    position: absolute;
+                    top: 0;
+                    left: 0;
+                    min-width: 100%;
                     box-sizing: border-box;
-                    margin-left: 30px;
+                    transform-origin: 0 0;
+                    will-change: transform;
+                }
+                #metro-map-container.nav-smooth {
+                    transition: transform 0.2s ease-out;
                 }
                 .track-line-container {
                     position: absolute;
@@ -906,7 +1074,64 @@ export class EvolutionMapManager {
                 #main-canvas { position: absolute; top: 0; left: 0; min-width: 100%; min-height: 100%; width: 100%; height: 100%; }
                 .canvas-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: none; }
                 .canvas-layer.active { display: block; will-change: transform; }
-                .episode-loading { padding: 40px; text-align: center; color: var(--vscode-descriptionForeground); font-size: 13px; }                
+                .episode-loading-overlay {
+                    position: absolute;
+                    inset: 0;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    background: rgba(15, 17, 21, 0.45);
+                    pointer-events: none;
+                    z-index: 600;
+                }
+                .episode-loading-overlay.hidden {
+                    display: none;
+                }
+                .episode-loading-card {
+                    background: var(--vscode-editorWidget-background, #252526);
+                    border: 1px solid var(--vscode-panel-border, #3c3c3c);
+                    border-radius: 10px;
+                    padding: 22px 28px;
+                    min-width: 280px;
+                    max-width: 380px;
+                    text-align: center;
+                    box-shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+                    display: flex;
+                    flex-direction: column;
+                    align-items: center;
+                    gap: 10px;
+                }
+                .episode-loading-spinner {
+                    width: 26px;
+                    height: 26px;
+                    border: 3px solid rgba(128, 128, 128, 0.25);
+                    border-top-color: var(--vscode-progressBar-background, #0e70c0);
+                    border-radius: 50%;
+                    animation: evo-spin 0.85s linear infinite;
+                }
+                .episode-loading-stage {
+                    font-size: 13px;
+                    font-weight: 500;
+                    color: var(--vscode-editor-foreground);
+                }
+                .episode-loading-bar-wrap {
+                    width: 100%;
+                    height: 5px;
+                    background: rgba(128, 128, 128, 0.2);
+                    border-radius: 3px;
+                    overflow: hidden;
+                }
+                .episode-loading-bar {
+                    height: 100%;
+                    width: 12%;
+                    background: var(--vscode-progressBar-background, #0e70c0);
+                    border-radius: 3px;
+                    transition: width 0.2s ease;
+                }
+                .episode-loading-meta {
+                    font-size: 11px;
+                    color: var(--vscode-descriptionForeground);
+                }                
                 .file-group { position: absolute; border: 1px solid var(--vscode-panel-border); border-radius: 3px; background-color: var(--vscode-side-bar-background); width: 350px !important; box-shadow: 0 2px 8px rgba(0,0,0,0.3); transition: border-color 0.3s ease; }
                 .file-group:hover { border-color: var(--vscode-focus-border); }
                 .file-group.modified { border-color: #e3b341; } .file-group.added { border-color: #3fb950; } .file-group.deleted { border-color: #f85149; } .file-group.restored  { border-color: #ffffff; } 
@@ -978,10 +1203,54 @@ export class EvolutionMapManager {
 
                 .diff-line { display: block; } .diff-add { background-color: rgba(63, 185, 80, 0.2); } .diff-remove { background-color: rgba(248, 81, 73, 0.2); }
                 .entity-content > code.hljs { padding: 8px; border-radius: 3px; }
-                .entity-item { transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out; }
-                .entity-item.focused { width: 200%; box-shadow: 0 8px 30px rgba(0,0,0,0.5); z-index: 1002; border: 1px solid var(--vscode-focus-border); background-color: var(--vscode-editor-background); }
-                .entity-item.focused .entity-content { max-height: none; overflow-y: visible; }
-                .zoom-controls { position: absolute; bottom: 20px; right: 20px; display: flex; gap: 10px; z-index: 1000; }
+                .entity-item { transition: box-shadow 0.15s ease-in-out; }
+                .entity-item.focused {
+                    width: 720px !important;
+                    max-width: none !important;
+                    position: relative;
+                    padding: 8px 10px !important;
+                    box-shadow: 0 12px 36px rgba(0,0,0,0.68);
+                    z-index: 1030;
+                    border: 1.5px solid var(--vscode-focusBorder, #58a6ff) !important;
+                    border-radius: 6px;
+                    background-color: var(--vscode-editor-background, #1e1e1e) !important;
+                }
+                .entity-item.focused .entity-content {
+                    max-height: 70vh;
+                    overflow: auto;
+                    white-space: pre;
+                    word-break: normal;
+                    overflow-wrap: normal;
+                }
+                .folder-container:has(.entity-item.focused),
+                .file-group:has(.entity-item.focused),
+                .flow-isolate-card:has(.entity-item.focused),
+                .flow-column:has(.entity-item.focused) {
+                    z-index: 1025 !important;
+                }
+                .zoom-controls {
+                    position: absolute;
+                    bottom: 20px;
+                    right: 20px;
+                    display: flex;
+                    align-items: center;
+                    gap: 4px;
+                    padding: 4px;
+                    background: var(--vscode-editorWidget-background, #252526);
+                    border: 1px solid var(--vscode-panel-border, #30363d);
+                    border-radius: 8px;
+                    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+                    z-index: 1000;
+                }
+                .zoom-percent {
+                    min-width: 44px;
+                    text-align: center;
+                    font-size: 11px;
+                    font-weight: 600;
+                    color: var(--vscode-editor-foreground);
+                    user-select: none;
+                    padding: 0 4px;
+                }
                 #info-panel {
                     position: absolute;
                     top: 10px;
@@ -1050,15 +1319,392 @@ export class EvolutionMapManager {
                     border: 1px dashed #8b949e;
                     border-radius: 12px;
                     background-color: var(--vscode-menu-background, #252526);
-                    transition: left 0.3s ease, top 0.3s ease, width 0.3s ease, height 0.3s ease;
                     padding: 20px;
                     padding-top: 25px;
                     box-sizing: border-box;
-                    min-width: 400px; 
+                    width: max-content;
+                    min-width: 390px;
                 }
-                .folder-container.folder-dragging { z-index: 1010; box-shadow: 0 10px 30px rgba(0,0,0,0.4); }
+                .folder-container.folder-dragging {
+                    transition: none !important;
+                    will-change: left, top;
+                    z-index: 1010;
+                    box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+                }
+                /* --- Collapsible Class Container (folder-like inside file card) --- */
+                .class-container {
+                    border: 1px solid rgba(88, 166, 255, 0.35);
+                    border-left: 3px solid #58a6ff;
+                    border-radius: 6px;
+                    background: rgba(88, 166, 255, 0.04);
+                    margin: 6px 0;
+                    padding: 4px 6px 6px 8px;
+                }
+                .class-container.added { border-left-color: #3fb950; border-color: rgba(63, 185, 80, 0.45); }
+                .class-container.modified { border-left-color: #e3b341; border-color: rgba(227, 179, 65, 0.45); }
+                .class-container.deleted { border-left-color: #f85149; border-color: rgba(248, 81, 73, 0.45); }
+                .class-container.renamed { border-left-color: #a371f7; border-color: rgba(163, 113, 247, 0.45); }
+                .class-header-row {
+                    display: flex;
+                    align-items: center;
+                    gap: 6px;
+                    padding: 3px 4px;
+                    border-radius: 4px;
+                    cursor: pointer;
+                    user-select: none;
+                    background: rgba(88, 166, 255, 0.08);
+                }
+                .class-header-row:hover {
+                    background: rgba(88, 166, 255, 0.16);
+                }
+                .class-title-text {
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: var(--vscode-editor-foreground);
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    flex: 1;
+                    min-width: 0;
+                }
+                .class-type-pill {
+                    font-size: 10px;
+                    color: #58a6ff;
+                    opacity: 0.85;
+                    flex-shrink: 0;
+                }
+                .class-collapse-btn {
+                    background: transparent;
+                    border: none;
+                    color: var(--vscode-descriptionForeground, #8b949e);
+                    cursor: pointer;
+                    font-size: 12px;
+                    line-height: 1;
+                    padding: 2px 5px;
+                    border-radius: 4px;
+                    flex-shrink: 0;
+                }
+                .class-collapse-btn:hover {
+                    background: rgba(139, 148, 158, 0.22);
+                    color: var(--vscode-editor-foreground, #fff);
+                }
+                .class-count-badge {
+                    font-size: 10px;
+                    font-weight: 500;
+                    color: var(--vscode-descriptionForeground, #8b949e);
+                    background: rgba(139, 148, 158, 0.16);
+                    padding: 1px 6px;
+                    border-radius: 10px;
+                    margin-left: 4px;
+                    flex-shrink: 0;
+                }
+                .class-count-badge.has-changes {
+                    color: #e3b341;
+                    background: rgba(227, 179, 65, 0.18);
+                }
+                .class-members {
+                    margin-top: 4px;
+                    padding-left: 8px;
+                    border-left: 1px dashed rgba(139, 148, 158, 0.35);
+                }
+                .class-container.class-collapsed .class-members {
+                    display: none;
+                }
+                .class-collapsed-summary {
+                    display: none;
+                    font-size: 11px;
+                    color: var(--vscode-descriptionForeground, #8b949e);
+                    padding: 3px 6px 1px 22px;
+                    cursor: pointer;
+                }
+                .class-container.class-collapsed .class-collapsed-summary {
+                    display: block;
+                }
+                .class-collapsed-summary:hover {
+                    color: var(--vscode-editor-foreground);
+                }
                 .folders-masonry-container { position: relative; width: 100%; }
-                .folder-label { position: absolute; top: -10px; left: 20px; color: #8b949e; font-size: 12px; font-weight: 600; background-color: var(--vscode-editor-background); padding: 0 8px; border-radius: 4px; cursor: grab; }
+                .folder-label {
+                    position: absolute;
+                    top: -12px;
+                    left: 16px;
+                    color: #c9d1d9;
+                    font-size: 12px;
+                    font-weight: 600;
+                    background-color: var(--vscode-editor-background);
+                    padding: 2px 8px 2px 4px;
+                    border: 1px solid rgba(139, 148, 158, 0.35);
+                    border-radius: 6px;
+                    cursor: grab;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    user-select: none;
+                }
+                .folder-collapse-btn {
+                    background: transparent;
+                    border: none;
+                    color: var(--vscode-descriptionForeground, #8b949e);
+                    cursor: pointer;
+                    font-size: 12px;
+                    line-height: 1;
+                    padding: 2px 4px;
+                    border-radius: 4px;
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                }
+                .folder-collapse-btn:hover {
+                    background: rgba(139, 148, 158, 0.2);
+                    color: var(--vscode-editor-foreground, #ffffff);
+                }
+                .folder-count-badge {
+                    font-size: 10px;
+                    font-weight: 500;
+                    color: var(--vscode-descriptionForeground, #8b949e);
+                    background: rgba(139, 148, 158, 0.16);
+                    padding: 1px 6px;
+                    border-radius: 10px;
+                }
+                .folder-count-badge.has-changes {
+                    color: #e3b341;
+                    background: rgba(227, 179, 65, 0.16);
+                }
+                .folder-container.folder-collapsed {
+                    min-width: 260px;
+                    padding: 18px 16px 12px 16px;
+                    border-style: solid;
+                    border-color: rgba(139, 148, 158, 0.45);
+                }
+                .folder-collapsed-summary {
+                    font-size: 11.5px;
+                    color: var(--vscode-descriptionForeground, #8b949e);
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    cursor: pointer;
+                    padding-top: 2px;
+                }
+                .folder-collapsed-summary:hover {
+                    color: var(--vscode-editor-foreground);
+                }
+
+                /* --- Interactive Call & Dependency Flow UI --- */
+                #call-flow-bar {
+                    position: absolute;
+                    top: 12px;
+                    left: 16px;
+                    z-index: 1050;
+                    box-sizing: border-box;
+                    display: flex;
+                    align-items: stretch;
+                    padding: 6px 15px 6px 10px;
+                    background: var(--vscode-editorWidget-background, #1f242c);
+                    border: 1px solid #ffc700;
+                    border-radius: 8px;
+                    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+                    font-size: 12px;
+                    user-select: none;
+                    cursor: grab;
+                }
+                #call-flow-bar.dragging { cursor: grabbing; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65); }
+                #call-flow-bar.resizing { cursor: ew-resize; }
+                #call-flow-bar.hidden { display: none; }
+                .flow-bar-inner {
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    gap: 6px 8px;
+                    width: 100%;
+                    min-width: 0;
+                }
+                .flow-bar-section {
+                    display: inline-flex;
+                    flex-wrap: nowrap;
+                    align-items: center;
+                    gap: 6px;
+                    flex-shrink: 0;
+                }
+                .flow-bar-drag-handle {
+                    display: inline-flex;
+                    align-items: center;
+                    justify-content: center;
+                    color: var(--vscode-descriptionForeground, #8b949e);
+                    opacity: 0.65;
+                    font-size: 13px;
+                    letter-spacing: -2px;
+                    padding: 0 3px 0 0;
+                    cursor: grab;
+                    line-height: 1;
+                }
+                #call-flow-bar:hover .flow-bar-drag-handle { opacity: 1; color: #ffc700; }
+                .flow-bar-resize-handle {
+                    position: absolute;
+                    top: 0;
+                    bottom: 0;
+                    cursor: ew-resize;
+                    z-index: 2;
+                }
+                .flow-bar-resize-handle.resize-w {
+                    left: -3px;
+                    width: 8px;
+                }
+                .flow-bar-resize-handle.resize-e {
+                    right: -2px;
+                    width: 12px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                }
+                .flow-bar-resize-handle.resize-e::after {
+                    content: '';
+                    width: 3px;
+                    height: 18px;
+                    border-radius: 2px;
+                    background: rgba(255, 255, 255, 0.22);
+                    transition: background 0.15s, height 0.15s;
+                }
+                .flow-bar-resize-handle.resize-e:hover::after,
+                #call-flow-bar.resizing .flow-bar-resize-handle.resize-e::after {
+                    background: #ffc700;
+                    height: 24px;
+                }
+                .flow-bar-title {
+                    font-weight: 600;
+                    color: #ffc700;
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 5px;
+                    white-space: nowrap;
+                    max-width: 190px;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
+                .flow-bar-stats {
+                    font-size: 11px;
+                    color: var(--vscode-descriptionForeground);
+                    white-space: nowrap;
+                }
+                .flow-pill-group {
+                    display: inline-flex;
+                    flex-shrink: 0;
+                    background: rgba(0, 0, 0, 0.25);
+                    border: 1px solid var(--vscode-panel-border, #30363d);
+                    border-radius: 5px;
+                    overflow: hidden;
+                }
+                .flow-pill-btn {
+                    background: transparent;
+                    border: none;
+                    color: var(--vscode-descriptionForeground, #c9d1d9);
+                    padding: 3px 8px;
+                    font-size: 11px;
+                    cursor: pointer;
+                    font-family: inherit;
+                    white-space: nowrap;
+                }
+                .flow-pill-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+                .flow-pill-btn.active { background: #1f6feb; color: #ffffff; font-weight: 600; }
+                .flow-bar-btn {
+                    background: var(--vscode-button-secondaryBackground, #30363d);
+                    color: var(--vscode-button-secondaryForeground, #e6edf3);
+                    border: 1px solid var(--vscode-panel-border, #484f58);
+                    border-radius: 5px;
+                    padding: 3px 8px;
+                    font-size: 11px;
+                    cursor: pointer;
+                    font-family: inherit;
+                    white-space: nowrap;
+                    flex-shrink: 0;
+                }
+                .flow-bar-btn:hover:not(:disabled) { border-color: #58a6ff; }
+                .flow-bar-btn:disabled { opacity: 0.4; cursor: default; }
+                .flow-role-badge {
+                    font-size: 10px;
+                    font-weight: 600;
+                    padding: 1px 6px;
+                    border-radius: 9px;
+                    margin-left: 6px;
+                    flex-shrink: 0;
+                    letter-spacing: 0.2px;
+                }
+                .flow-role-badge.role-target { background: rgba(255, 199, 0, 0.22); color: #ffc700; border: 1px solid rgba(255, 199, 0, 0.6); }
+                .flow-role-badge.role-caller { background: rgba(56, 139, 253, 0.22); color: #58a6ff; border: 1px solid rgba(56, 139, 253, 0.6); }
+                .flow-role-badge.role-callee { background: rgba(63, 185, 80, 0.22); color: #3fb950; border: 1px solid rgba(63, 185, 80, 0.6); }
+                .flow-role-badge.role-both { background: rgba(163, 113, 247, 0.24); color: #d2a8ff; border: 1px solid rgba(163, 113, 247, 0.6); }
+                .entity-item.flow-target { border: 2px solid #ffc700 !important; border-radius: 4px; padding: 3px 5px; background: rgba(255, 199, 0, 0.06); box-shadow: 0 0 12px rgba(255, 199, 0, 0.25); }
+                .entity-item.flow-caller { border: 1.5px solid #58a6ff !important; border-radius: 4px; padding: 3px 5px; background: rgba(56, 139, 253, 0.06); }
+                .entity-item.flow-callee { border: 1.5px solid #3fb950 !important; border-radius: 4px; padding: 3px 5px; background: rgba(63, 185, 80, 0.06); }
+                .entity-item.flow-both { border: 1.5px solid #d2a8ff !important; border-radius: 4px; padding: 3px 5px; background: rgba(163, 113, 247, 0.06); }
+                .file-group.flow-dimmed { opacity: 0.18; }
+                .folder-container.flow-dimmed { opacity: 0.22; }
+                #call-flow-canvas {
+                    position: absolute;
+                    inset: 0;
+                    width: 100%;
+                    height: 100%;
+                    pointer-events: none;
+                    z-index: 950;
+                }
+                .flow-isolate-stage {
+                    position: relative;
+                    display: flex;
+                    align-items: flex-start;
+                    gap: 96px;
+                    padding: 80px 60px 60px 60px;
+                    min-width: max-content;
+                }
+                .flow-column {
+                    display: flex;
+                    flex-direction: column;
+                    gap: 16px;
+                    width: 380px;
+                    flex-shrink: 0;
+                }
+                .flow-column-header {
+                    font-size: 12px;
+                    font-weight: 700;
+                    text-transform: uppercase;
+                    letter-spacing: 0.6px;
+                    padding: 6px 12px;
+                    border-radius: 6px;
+                    background: var(--vscode-side-bar-background);
+                    border: 1px solid var(--vscode-panel-border);
+                }
+                .flow-column-header.col-callers { color: #58a6ff; border-color: rgba(56, 139, 253, 0.5); }
+                .flow-column-header.col-target { color: #ffc700; border-color: rgba(255, 199, 0, 0.6); }
+                .flow-column-header.col-callees { color: #3fb950; border-color: rgba(63, 185, 80, 0.5); }
+                .flow-empty-note {
+                    font-size: 12px;
+                    color: var(--vscode-descriptionForeground);
+                    padding: 16px;
+                    border: 1px dashed var(--vscode-panel-border);
+                    border-radius: 6px;
+                    text-align: center;
+                }
+                .flow-isolate-card {
+                    position: relative;
+                    background: var(--vscode-side-bar-background);
+                    border: 1px solid var(--vscode-panel-border);
+                    border-radius: 6px;
+                    padding: 8px 10px;
+                    box-shadow: 0 3px 12px rgba(0, 0, 0, 0.35);
+                    overflow: visible;
+                }
+                .flow-callee-highlight {
+                    background-color: rgba(63, 185, 80, 0.28);
+                    border-bottom: 1px solid rgba(63, 185, 80, 0.8);
+                    border-radius: 2px;
+                    padding: 0 1px;
+                }
+                .flow-isolate-filepath {
+                    font-size: 10.5px;
+                    color: var(--vscode-descriptionForeground);
+                    margin-bottom: 6px;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
                 .folder-container.folder-dragging .folder-label { cursor: grabbing; }
                 .folders-row { position: relative; width: 100%; height: 100%; }
                 .folder-container .file-group { position: relative; left: auto; top: auto; }
@@ -1068,20 +1714,25 @@ export class EvolutionMapManager {
                 .files-section {
                     margin-top: 10px;
                     position: relative;
-                    width: 100%;
+                    display: flex;
+                    align-items: flex-start;
+                    gap: 15px;
+                    height: auto !important;
+                }
+                .files-column {
                     display: flex;
                     flex-direction: column;
                     gap: 15px;
-                    height: auto !important;
-                    transition: height 0.3s ease;
+                    width: 350px;
+                    flex-shrink: 0;
                 }
                 
                 .files-section .file-group {
                     position: relative !important;
                     left: auto !important;
                     top: auto !important;
-                    width: 100%;
-                    max-width: 100%;
+                    width: 350px !important;
+                    max-width: 350px;
                     margin: 0;
                 }
                 
@@ -1106,16 +1757,21 @@ export class EvolutionMapManager {
                     align-items: center;
                     height: 1px;
                     pointer-events: none;
+                    white-space: nowrap;
                 }
                 .timestamp-line {
-                    flex-grow: 1; 
+                    width: 24px;
+                    flex-shrink: 0;
                     border-top: 1px dotted #8b949e;
-                    margin: 0 5px; 
+                    margin: 0 6px 0 4px; 
                 }
                 .timestamp-text {
                     color: #8b949e;
                     font-size: 11px;
                     white-space: nowrap;
+                    background: var(--vscode-side-bar-background);
+                    padding: 0 4px;
+                    border-radius: 3px;
                 }
                 .version-history-container {
                     display: flex;
@@ -1339,8 +1995,10 @@ export class EvolutionMapManager {
                     background-color: rgba(255, 255, 0, 0.1);
                 }
                 .search-match-highlight {
-                    background-color: rgba(255, 255, 0, 0.3);
+                    background-color: rgba(255, 199, 0, 0.34);
+                    border-bottom: 1px solid rgba(255, 199, 0, 0.9);
                     border-radius: 2px;
+                    padding: 0 1px;
                 }
                 .vscode-select {
                     width: 100%;
@@ -1476,8 +2134,11 @@ export class EvolutionMapManager {
                     border-top: 1px solid var(--vscode-panel-border);
                     display: flex;
                     justify-content: flex-end;
+                    gap: 10px;
+                    flex-wrap: wrap;
                 }
-                #welcome-first-episode-btn {
+                #welcome-first-episode-btn,
+                #welcome-resume-btn {
                     background-color: var(--vscode-button-background, #0e639c);
                     color: var(--vscode-button-foreground, #ffffff);
                     border: none;
@@ -1488,8 +2149,19 @@ export class EvolutionMapManager {
                     cursor: pointer;
                     transition: background-color 0.15s ease;
                 }
-                #welcome-first-episode-btn:hover {
+                #welcome-first-episode-btn:hover,
+                #welcome-resume-btn:hover {
                     background-color: var(--vscode-button-hoverBackground, #1177bb);
+                }
+                #welcome-resume-btn.welcome-secondary-btn {
+                    background-color: var(--vscode-button-secondaryBackground, #3a3d41);
+                    color: var(--vscode-button-secondaryForeground, #ffffff);
+                }
+                #welcome-resume-btn.welcome-secondary-btn:hover {
+                    background-color: var(--vscode-button-secondaryHoverBackground, #45494e);
+                }
+                #welcome-resume-btn.hidden {
+                    display: none;
                 }
 
             
@@ -1617,6 +2289,11 @@ export class EvolutionMapManager {
                 </div>
                 
                 <div class="settings-menu-container">
+                    <button type="button" class="header-toggle-btn" id="folders-collapse-btn" title="${i18n.toggleFolderCollapse}">
+                        <span id="folders-collapse-label">${i18n.collapseAllFolders}</span>
+                    </button>
+                </div>
+                <div class="settings-menu-container">
                     <button type="button" class="header-toggle-btn" id="files-mode-btn" title="${i18n.filesModeTooltip}">
                         <span id="files-mode-label">${i18n.filesModeChanges}</span>
                     </button>
@@ -1632,6 +2309,7 @@ export class EvolutionMapManager {
                     </div>
                     <div class="dropdown-menu" id="app-settings-menu">
                         <div class="menu-header">${i18n.initialEpisodePosition}</div>
+                        <div class="menu-item" data-setting="initial-episode" data-value="resume"><span>${i18n.resumeLastViewed}</span><span class="menu-check">✓</span></div>
                         <div class="menu-item" data-setting="initial-episode" data-value="start"><span>${i18n.startFromFirst}</span><span class="menu-check">✓</span></div>
                         <div class="menu-item" data-setting="initial-episode" data-value="end"><span>${i18n.startFromLast}</span><span class="menu-check">✓</span></div>
                         <div class="menu-separator"></div>
@@ -1707,6 +2385,12 @@ export class EvolutionMapManager {
                             <button class="nav-btn" id="nav-down-btn" title="${i18n.nextEvent}">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 13.1l-6-6L3.4 5.7 8 10.3l4.6-4.6L14 7.1l-6 6z"></path></svg>
                             </button>
+                            <button class="nav-btn" id="nav-center-btn" title="${i18n.navCenterActive}">◎</button>
+                            <div class="nav-zoom-group">
+                                <button class="nav-btn" id="nav-zoom-out-btn" title="${i18n.navZoomOut}">−</button>
+                                <span class="nav-zoom-percent" id="nav-zoom-percent" title="${i18n.navResetZoom}">100%</span>
+                                <button class="nav-btn" id="nav-zoom-in-btn" title="${i18n.navZoomIn}">+</button>
+                            </div>
                             <button class="nav-btn" id="nav-toggle-btn" title="${i18n.toggleNavigator}">
                                 <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M9.8 12.8V3.2h1.6v9.6H9.8zM4.6 3.2v9.6H3.2V3.2h1.4z"></path></svg>
                             </button>
@@ -1715,6 +2399,11 @@ export class EvolutionMapManager {
                     <div id="mainstream-path-bar" class="no-pan" title="${i18n.mainstreamTooltip}"></div>
                     <div id="navigator-content">
                         <div id="metro-map-container"></div>
+                    </div>
+                    <div id="navigator-legend" class="no-pan">
+                        <div class="nav-legend-row"><span class="nav-legend-key">${i18n.navDragKey}</span><span class="nav-legend-desc">${i18n.navDragDesc}</span></div>
+                        <div class="nav-legend-row"><span class="nav-legend-key">${i18n.navScrollKey}</span><span class="nav-legend-desc">${i18n.navScrollDesc}</span></div>
+                        <div class="nav-legend-row"><span class="nav-legend-key">${i18n.navZoomKey}</span><span class="nav-legend-desc">${i18n.navZoomDesc}</span></div>
                     </div>
                     <div id="navigator-details-panel">
                         <div id="navigator-details-resizer"></div>
@@ -1734,12 +2423,24 @@ export class EvolutionMapManager {
     
                 <div id="main-content-panel">
                     <div id="main-canvas-container">
+                        <div id="call-flow-bar" class="hidden no-pan"></div>
                         <div id="info-panel">
                             <div class="info-row"><span class="info-key">${i18n.legendRmbDrag}</span><span class="info-desc">${i18n.legendMoveCanvas}</span></div>
                             <div class="info-row"><span class="info-key">${i18n.legendScroll}</span><span class="info-desc">${i18n.legendZoom}</span></div>
                             <div class="info-row"><span class="info-key">${i18n.legendAltScroll}</span><span class="info-desc">${i18n.legendScrollDiff}</span></div>
                         </div>
                         <div id="main-canvas"></div>
+                        <canvas id="call-flow-canvas"></canvas>
+                        <div id="episode-loading-overlay" class="episode-loading-overlay hidden no-pan">
+                            <div class="episode-loading-card">
+                                <div class="episode-loading-spinner"></div>
+                                <div class="episode-loading-stage" id="ep-load-stage">${vscode.l10n.t("Loading episode…")}</div>
+                                <div class="episode-loading-bar-wrap">
+                                    <div class="episode-loading-bar" id="ep-load-bar" style="width: 10%;"></div>
+                                </div>
+                                <div class="episode-loading-meta" id="ep-load-meta">0.0 s</div>
+                            </div>
+                        </div>
                         <div id="welcome-screen" class="hidden no-pan">
                             <div class="welcome-card">
                                 <div class="welcome-header">
@@ -1802,12 +2503,17 @@ export class EvolutionMapManager {
                                     </div>
                                 </div>
                                 <div class="welcome-footer">
+                                    <button id="welcome-resume-btn" class="popup-button welcome-secondary-btn hidden">${i18n.resumeLastViewed} →</button>
                                     <button id="welcome-first-episode-btn" class="popup-button">${i18n.goToFirstEpisode} →</button>
                                 </div>
                             </div>
                         </div>
                     </div>
-                    <div class="zoom-controls">
+                    <div class="zoom-controls no-pan">
+                        <button class="zoom-btn" id="zoom-out" title="${i18n.zoomOut}">−</button>
+                        <span class="zoom-percent" id="zoom-percent">100%</span>
+                        <button class="zoom-btn" id="zoom-in" title="${i18n.zoomIn}">+</button>
+                        <button class="zoom-btn" id="fit-view" title="${i18n.fitToScreen}">⊞</button>
                         <button class="zoom-btn" id="reset-view" title="${i18n.resetView}">↺</button>
                     </div>
                 </div>
@@ -1827,7 +2533,7 @@ export class EvolutionMapManager {
                 </div>
             </div>
             <script nonce="${nonce}">
-                const i18n = ${JSON.stringify(i18n)};
+                const i18n = ${escapeForScriptLiteral(i18n)};
                 const isRuLocale = ${isRu};
                 globalThis.isRuGlobal = ${isRu};
                 const changeTypeLabels = {
@@ -1854,16 +2560,31 @@ export class EvolutionMapManager {
                     return label;
                 }
                 window.onerror = function(msg, url, lineNo, columnNo, error) {
+                    console.error('[EvolutionMap Webview Error]', msg, lineNo, columnNo, error);
+                    const statusEl = document.getElementById('loading-status-text');
+                    const overlay = document.getElementById('loading-overlay');
+                    if (overlay && !overlay.classList.contains('hidden') && statusEl) {
+                        statusEl.textContent = 'Webview error: ' + String(msg || error || 'unknown');
+                    }
                     return false;
                 };
                 const vscode = acquireVsCodeApi();
                 const isRuGlobal = ${isRu};
                 const IS_LOADING = ${isLoading};
                 const loadingStartedAt = Date.now();
-                const savedSettings = JSON.parse(\`${JSON.stringify(settings)}\`);
-                const themeUris = JSON.parse(\`${themeUrisJson}\`);
-                const availableThemes = JSON.parse(\`${availableThemesJson}\`);
-                const currentSyntaxTheme = \`${activeThemeName}\`;
+                const savedSettings = (() => {
+                    try { return JSON.parse(\`${settingsJson}\`) || {}; }
+                    catch (e) { console.error('[EvolutionMap] Failed to parse savedSettings:', e); return {}; }
+                })();
+                const themeUris = (() => {
+                    try { return JSON.parse(\`${themeUrisJson}\`) || {}; }
+                    catch { return {}; }
+                })();
+                const availableThemes = (() => {
+                    try { return JSON.parse(\`${availableThemesJson}\`) || []; }
+                    catch { return []; }
+                })();
+                const currentSyntaxTheme = ${activeThemeNameJson};
                 
                 let mapNodes = JSON.parse(\`${mapNodesJson}\`);
                 let episodes = JSON.parse(\`${episodesJson}\`);
@@ -1876,16 +2597,96 @@ export class EvolutionMapManager {
                 let currentEpisodeIndex = 0;
                 const panzoomInstances = new Map();
                 const filePositions = new Map();
-                const folderPositions = new Map();
+                const folderPositions = new Map(Object.entries(savedSettings.folderPositions || {}));
+                const episodeFolderPositions = new Map(Object.entries(savedSettings.episodeFolderPositions || {}));
                 const cameraStates = new Map();
+
+                function getEpisodeLayoutKey(epIndex) {
+                    const ep = episodes && episodes[epIndex];
+                    if (ep && ep.trackId !== undefined) {
+                        const srcId = ep.sourceEpisodeId !== undefined ? ep.sourceEpisodeId : epIndex;
+                        return \`\${ep.trackId}:\${srcId}\`;
+                    }
+                    return \`ep:\${epIndex}\`;
+                }
+
+                function getEpisodeFolderMap(epIndex) {
+                    const key = getEpisodeLayoutKey(epIndex);
+                    let mapObj = episodeFolderPositions.get(key);
+                    if (!mapObj || typeof mapObj !== 'object') {
+                        mapObj = {};
+                        episodeFolderPositions.set(key, mapObj);
+                    }
+                    return mapObj;
+                }
+
+                function persistEpisodeFolderPositions() {
+                    // Keep most recent 80 episodes in workspaceState to stay lightweight
+                    while (episodeFolderPositions.size > 80) {
+                        const oldestKey = episodeFolderPositions.keys().next().value;
+                        episodeFolderPositions.delete(oldestKey);
+                    }
+                    persistSettingPatch({ episodeFolderPositions: Object.fromEntries(episodeFolderPositions) });
+                }
                 let isInitialized = false;
                 let focusedEntities = [];
                 let currentFocusLabel = null;
 
+                // Persisted collapsible folders, classes & Call Flow state
+                const collapsedFolders = new Set(Array.isArray(savedSettings.collapsedFolders) ? savedSettings.collapsedFolders : []);
+                const collapsedClasses = new Set(Array.isArray(savedSettings.collapsedClasses) ? savedSettings.collapsedClasses : []);
+                let activeFlowTarget = null; // { filePath, entityPath, name }
+                let activeFlowGraph = null;
+                let flowMode = savedSettings.flowMode === 'isolate' ? 'isolate' : 'overlay';
+                let flowDirection = ['both', 'callers', 'callees'].includes(savedSettings.flowDirection) ? savedSettings.flowDirection : 'both';
+                let flowDepth = [1, 2, 3].includes(Number(savedSettings.flowDepth)) ? Number(savedSettings.flowDepth) : 1;
+                let flowBarLayout = (savedSettings.flowBarLayout && typeof savedSettings.flowBarLayout === 'object')
+                    ? { ...savedSettings.flowBarLayout }
+                    : null;
+                let flowHistory = [];
+                let savedCameraPersistTimer = null;
+                let restoredSavedCameraForEpisode = null;
+
                 let globalDisplayMode = savedSettings.displayMode || 'title';
                 let globalLayoutMode = savedSettings.layoutMode || 'folder';
-                let fileSpecificSettings = new Map();
-                let folderSpecificSettings = new Map();
+                let fileSpecificSettings = new Map(Object.entries(savedSettings.fileSpecificSettings || {}));
+                let folderSpecificSettings = new Map(Object.entries(savedSettings.folderSpecificSettings || {}));
+
+                function persistSettingPatch(patch) {
+                    vscode.postMessage({
+                        command: 'evolutionMap:saveSetting',
+                        payload: { patch }
+                    });
+                }
+
+                function schedulePersistCamera(index) {
+                    if (index !== currentEpisodeIndex) return;
+                    const tr = cameraStates.get(index);
+                    if (!tr) return;
+                    if (savedCameraPersistTimer) clearTimeout(savedCameraPersistTimer);
+                    savedCameraPersistTimer = setTimeout(() => {
+                        persistSettingPatch({
+                            lastCamera: { x: Math.round(tr.x), y: Math.round(tr.y), scale: Number(tr.scale.toFixed(4)) },
+                            lastCameraEpisodeIndex: index
+                        });
+                    }, 450);
+                }
+
+                function updateZoomIndicator(scale) {
+                    const el = document.getElementById('zoom-percent');
+                    if (el && typeof scale === 'number' && isFinite(scale)) {
+                        el.textContent = Math.max(1, Math.round(scale * 100)) + '%';
+                    }
+                }
+
+                function updateCollapseAllButtonLabel() {
+                    const labelEl = document.getElementById('folders-collapse-label');
+                    if (!labelEl) return;
+                    const activeLayer = document.querySelector('.canvas-layer.active');
+                    const folders = activeLayer ? Array.from(activeLayer.children).filter(el => el.classList && el.classList.contains('folder-container')) : [];
+                    const allCollapsed = folders.length > 0 && folders.every(f => f.classList.contains('folder-collapsed'));
+                    labelEl.textContent = allCollapsed ? i18n.expandAllFolders : i18n.collapseAllFolders;
+                }
 
                 function updateMenuCheckmarks(menu) {
                     if (!menu) return;
@@ -1947,7 +2748,7 @@ export class EvolutionMapManager {
                 let globalShowModifiedAsFull = savedSettings.showModifiedAsFull || false;
                 let globalTitleClickAction = savedSettings.titleClickAction || 'elements';
                 // Показывать только изменённые файлы эпизода (по умолчанию), либо все файлы.
-                let showOnlyChanges = true;
+                let showOnlyChanges = typeof savedSettings.showOnlyChanges === 'boolean' ? savedSettings.showOnlyChanges : true;
                 let focusedEntityElement = null;
                 let mouseDownPos = { x: 0, y: 0 };
                 let isDragging = false;
@@ -1961,6 +2762,8 @@ export class EvolutionMapManager {
                 
                 ${renderDiffContext.toString()}
 
+                ${buildCallFlowGraph.toString()}
+
                 function requestDiff(contentBefore, contentAfter, callback) {
                     const requestId = diffRequestCounter++;
                     // console.log(\`[Webview] Requesting diff #\${requestId}...\`);
@@ -1971,15 +2774,69 @@ export class EvolutionMapManager {
                     });
                 }                
 
+                function resolveEntityByPath(fileState, entityPath) {
+                    if (!fileState || !Array.isArray(fileState.entities) || entityPath === undefined || entityPath === null) {
+                        return null;
+                    }
+                    const parts = String(entityPath).split('.').map(p => parseInt(p, 10));
+                    if (parts.some(n => isNaN(n) || n < 0)) return null;
+                    let cur = fileState.entities[parts[0]];
+                    for (let i = 1; i < parts.length && cur; i++) {
+                        cur = Array.isArray(cur.children) ? cur.children[parts[i]] : null;
+                    }
+                    return cur || null;
+                }
+
+                function extractFocusedSnippet(content, symbolName, maxLines = 10) {
+                    if (!content) return '';
+                    const lines = String(content).split('\\n');
+                    if (lines.length <= maxLines) return content;
+                    if (!symbolName) return truncateRaw(content, 240);
+
+                    const escSym = String(symbolName).replace(/[.*+?^\${}()|[\\]\\\\]/g, '\\\\$&');
+                    const symRe = new RegExp(\`(?<![A-Za-z0-9_$])\${escSym}(?![A-Za-z0-9_$])\`, 'i');
+                    const matchLineIndices = [];
+                    for (let i = 1; i < lines.length; i++) {
+                        if (symRe.test(lines[i])) {
+                            matchLineIndices.push(i);
+                            if (matchLineIndices.length >= 3) break;
+                        }
+                    }
+                    if (matchLineIndices.length === 0) {
+                        return lines.slice(0, Math.min(6, lines.length)).join('\\n') + (lines.length > 6 ? '\\n...' : '');
+                    }
+
+                    const keep = new Set([0]); // always keep signature line
+                    for (const idx of matchLineIndices) {
+                        for (let j = Math.max(0, idx - 1); j <= Math.min(lines.length - 1, idx + 1); j++) {
+                            keep.add(j);
+                        }
+                    }
+                    const sorted = Array.from(keep).sort((a, b) => a - b);
+                    const out = [];
+                    let prev = -1;
+                    for (const li of sorted) {
+                        if (prev !== -1 && li > prev + 1) {
+                            out.push('    ...');
+                        }
+                        out.push(lines[li]);
+                        prev = li;
+                    }
+                    if (prev < lines.length - 1) {
+                        out.push('    ...');
+                    }
+                    return out.join('\\n');
+                }
+
                 function getFilterKeyForEntityType(type) {
                     if (!type) {
                         return 'unknown';
                     }
+                    if (type === 'class' || type === 'classe') {
+                        return 'classes';
+                    }
                     if (type.endsWith('s')) {
                         return type;
-                    }
-                    if (type === 'class') {
-                        return 'classes';
                     }
                     if (type === 'markdown_header') {
                         return 'markdown_headers';
@@ -2012,7 +2869,7 @@ export class EvolutionMapManager {
                         const padding = 100;
 
                         if (globalLayoutMode === 'folder') {
-                            const topLevelFolders = activeLayer.querySelectorAll('.folders-row > .folder-container');
+                            const topLevelFolders = Array.from(activeLayer.children).filter(el => el.classList && el.classList.contains('folder-container'));
                             if (topLevelFolders.length === 0) {
                                 canvas.style.width = '100%';
                                 canvas.style.height = '100%';
@@ -2082,10 +2939,14 @@ export class EvolutionMapManager {
                                .replace(/'/g, '&#039;');
                 }
 
+                function truncateRaw(content, maxLength = 150) {
+                    if (!content) return '';
+                    return content.length > maxLength ? content.substring(0, maxLength) + '...' : content;
+                }
+
                 function formatContent(content, maxLength = 150) {
                     if (!content) return '';
-                    const escaped = escapeHtml(content);
-                    return escaped.length > maxLength ? escaped.substring(0, maxLength) + '...' : escaped;
+                    return escapeHtml(truncateRaw(content, maxLength));
                 }
                 
                 function calculateStablePositions(layoutMode) {
@@ -2419,47 +3280,124 @@ function renderFileGroup(file, position, episodeIndex) {
         }
     }
 
-    let lastType = null;
+        let lastType = null;
 
-    const entitiesHtml = entitiesToRender.map((entity) => {
-        const originalIndex = entity.originalIndex; 
+        const sortEntityArray = (arr) => {
+            if (isTextFile) return arr;
+            if (globalElementsSortMode === 'status') {
+                const statusWeight = { 'renamed': 0, 'modified': 1, 'added': 2, 'deleted': 3, 'unchanged': 4 };
+                arr.sort((a, b) => {
+                    const weightA = statusWeight[a.changeType] ?? 4;
+                    const weightB = statusWeight[b.changeType] ?? 4;
+                    return weightA - weightB || (a.startLine || 0) - (b.startLine || 0);
+                });
+            } else if (globalElementsSortMode === 'name') {
+                arr.sort((a, b) => String(a.label || '').localeCompare(String(b.label || '')));
+            } else if (globalElementsSortMode === 'type') {
+                const typeOrder = { 'class': 0, 'classe': 0, 'function': 1, 'variable': 2, 'import': 3, 'unknown': 4 };
+                arr.sort((a, b) => {
+                    const typeA = typeOrder[a.type] ?? 4;
+                    const typeB = typeOrder[b.type] ?? 4;
+                    return typeA - typeB || String(a.label || '').localeCompare(String(b.label || ''));
+                });
+            } else {
+                arr.sort((a, b) => (a.startLine || 0) - (b.startLine || 0));
+            }
+            return arr;
+        };
 
-        const filterKey = getFilterKeyForEntityType(entity.type);
-        let hiddenClass = '';
+        const normalizeEntityForRender = (ent) => {
+            const copy = { ...ent };
+            if (copy.type === 'classe') copy.type = 'class';
+            if (file.changeType === 'restored' || file.changeType === 'unchanged') {
+                copy.changeType = 'unchanged';
+            } else if (file.changeType === 'added' && ent.changeType !== 'modified' && ent.changeType !== 'renamed') {
+                copy.changeType = 'unchanged';
+            }
+            return copy;
+        };
 
-        if (entity.type !== 'plaintext' && (entityFilterSettings[filterKey] === false)) {
-            hiddenClass = 'hidden';
-        }
+        const renderEntityTreeItem = (entity, entityPath, isTopLevel) => {
+            const entNorm = normalizeEntityForRender(entity);
+            const filterKey = getFilterKeyForEntityType(entNorm.type);
+            let hiddenClass = '';
+            if (entNorm.type !== 'plaintext' && (entityFilterSettings[filterKey] === false)) {
+                hiddenClass = 'hidden';
+            }
+            const languageClass = getLanguageClass(filePath);
+            const entityChangeClass = entNorm.changeType && entNorm.changeType !== 'unchanged' ? entNorm.changeType : '';
 
-        const languageClass = getLanguageClass(filePath);
-        let entityDisplayMode = displayMode;
+            let groupHeader = '';
+            if (isTopLevel && globalElementsSortMode === 'type' && entNorm.type !== lastType && !hiddenClass) {
+                const typeLabel = (i18n.filterNames && (i18n.filterNames[entNorm.type + 's'] || i18n.filterNames[entNorm.type])) || (entNorm.type.charAt(0).toUpperCase() + entNorm.type.slice(1) + 's');
+                groupHeader = \`<div class="entity-group-header" style="padding: 4px 8px; font-size: 10px; font-weight: bold; color: var(--vscode-description-foreground); background: rgba(128,128,128,0.1); margin-top: 4px; border-radius: 2px;">\${typeLabel}</div>\`;
+                lastType = entNorm.type;
+            }
 
-        const entityToRender = { ...entity };
-        
-        if (file.changeType === 'restored' || file.changeType === 'unchanged') {
-            entityToRender.changeType = 'unchanged';
-        } else if (file.changeType === 'added' && entity.changeType !== 'modified' && entity.changeType !== 'renamed') {
-            entityToRender.changeType = 'unchanged';
-        }
+            // Render classes with children as a pure folder-like collapsible header (never duplicating __init__!)
+            const rawChildren = Array.isArray(entity.children) ? entity.children : [];
+            if ((entNorm.type === 'class' || entNorm.type === 'classe') && rawChildren.length > 0) {
+                const classCollapseKey = \`\${filePath}::\${entNorm.label}\`;
+                const flowKeys = activeFlowGraph ? Object.keys(activeFlowGraph.nodes || {}) : [];
+                const containsFlowMember = flowKeys.some(k => k.startsWith(\`\${filePath}::\${entityPath}.\`));
+                const isCollapsed = collapsedClasses.has(classCollapseKey) && !containsFlowMember;
 
-        let groupHeader = '';
-        if (globalElementsSortMode === 'type' && entity.type !== lastType && !hiddenClass) {
-            const typeLabel = (i18n.filterNames && (i18n.filterNames[entity.type + 's'] || i18n.filterNames[entity.type])) || (entity.type.charAt(0).toUpperCase() + entity.type.slice(1) + 's');
-            groupHeader = \`<div class="entity-group-header" style="padding: 4px 8px; font-size: 10px; font-weight: bold; color: var(--vscode-description-foreground); background: rgba(128,128,128,0.1); margin-top: 4px; border-radius: 2px;">\${typeLabel}</div>\`;
-            lastType = entity.type;
-        }
+                const visibleChildren = rawChildren.map((ch, cIdx) => ({ ...ch, _childIndex: cIdx }));
+                sortEntityArray(visibleChildren);
 
-        const entityChangeClass = entityToRender.changeType && entityToRender.changeType !== 'unchanged' ? entityToRender.changeType : '';
-        const entityHtml = \`<div class="entity-item \${entityChangeClass} \${hiddenClass}" 
-            data-entity-id="\${escapeAttr(filePath)}-\${originalIndex}" 
-            data-original-index="\${originalIndex}" 
-            data-entity-signature="$\{escapeAttr(entity.signature)}" 
-            data-entity-label="\${escapeAttr(entity.label)}">
-            \${renderEntityContent(entityToRender, entityDisplayMode, languageClass)}
-        </div>\`;
+                let visibleMemberCount = 0;
+                let changedMembers = 0;
+                const membersHtml = visibleChildren.map(ch => {
+                    const chNorm = normalizeEntityForRender(ch);
+                    const chFilterKey = getFilterKeyForEntityType(chNorm.type);
+                    const isHiddenByFilter = chNorm.type !== 'plaintext' && (entityFilterSettings[chFilterKey] === false);
+                    if (!isHiddenByFilter) {
+                        visibleMemberCount++;
+                        if (chNorm.changeType && chNorm.changeType !== 'unchanged') changedMembers++;
+                    }
+                    return renderEntityTreeItem(ch, \`\${entityPath}.\${ch._childIndex}\`, false);
+                }).join('');
 
-        return groupHeader + entityHtml;
-    }).join('') || '';
+                const countBadgeClass = changedMembers > 0 ? 'class-count-badge has-changes' : 'class-count-badge';
+                const countBadgeText = changedMembers > 0
+                    ? \`\${visibleMemberCount} (\${changedMembers} \${i18n.changedShort})\`
+                    : \`\${visibleMemberCount}\`;
+                const chevron = isCollapsed ? '▸' : '▾';
+                const classChangeBadge = entNorm.changeType && entNorm.changeType !== 'unchanged'
+                    ? \`<span class="change-badge \${entNorm.changeType}">\${formatChangeType(entNorm.changeType)}</span>\`
+                    : '';
+
+                return groupHeader + \`
+                    <div class="class-container \${entityChangeClass} \${hiddenClass} \${isCollapsed ? 'class-collapsed' : ''}"
+                         data-class-key="\${escapeAttr(classCollapseKey)}">
+                        <div class="class-header-row no-pan" data-class-key="\${escapeAttr(classCollapseKey)}" title="\${escapeAttr(entity.label)}">
+                            <button type="button" class="class-collapse-btn no-pan" data-class-key="\${escapeAttr(classCollapseKey)}" title="\${escapeAttr(i18n.toggleFolderCollapse)}">\${chevron}</button>
+                            <span class="class-title-text">\${escapeHtml(entity.label)}</span>
+                            \${classChangeBadge}
+                            <span class="class-type-pill">class</span>
+                            <span class="\${countBadgeClass}">\${countBadgeText}</span>
+                        </div>
+                        <div class="class-collapsed-summary no-pan" data-class-key="\${escapeAttr(classCollapseKey)}">
+                            \${visibleMemberCount} · \${changedMembers > 0 ? \`\${changedMembers} \${i18n.changedShort}\` : 'members'}
+                        </div>
+                        <div class="class-members">\${membersHtml}</div>
+                    </div>
+                \`;
+            }
+
+            const entityHtml = \`<div class="entity-item \${entityChangeClass} \${hiddenClass}" 
+                data-entity-id="\${escapeAttr(filePath)}-\${entityPath}" 
+                data-original-index="\${entityPath}" 
+                data-entity-path="\${entityPath}" 
+                data-entity-signature="\${escapeAttr(entity.signature)}" 
+                data-entity-label="\${escapeAttr(entity.label)}">
+                \${renderEntityContent(entNorm, displayMode, languageClass)}
+            </div>\`;
+
+            return groupHeader + entityHtml;
+        };
+
+        const entitiesHtml = entitiesToRender.map((entity) => renderEntityTreeItem(entity, String(entity.originalIndex), true)).join('') || '';
 
     const styleAttr = globalLayoutMode !== 'folder' ? \`style="left: \${position.x}px; top: \${position.y}px;"\` : '';
 
@@ -2537,23 +3475,69 @@ function renderFileGroup(file, position, episodeIndex) {
                         const folderPathForDataAttr = path || '.';
                         const folderSettings = folderSpecificSettings.get(folderPathForDataAttr) || {};
                         const sortedFilePaths = sortFiles([...node.files], visibleFiles, episodeIndex, folderSettings.sortMode || globalSortMode);
-                        let filesHtml = '';
+
+                        // Count total & changed files inside this folder for the compact header badge
+                        let changedCount = 0;
+                        let containsFlowNode = false;
+                        const isOverlayActive = Boolean(activeFlowTarget && activeFlowGraph && flowMode === 'overlay');
+                        const flowFilesSet = isOverlayActive
+                            ? new Set(Object.values(activeFlowGraph.nodes || {}).map(n => String(n.filePath || '').replace(/\\\\/g, '/')))
+                            : null;
                         sortedFilePaths.forEach(filePath => {
-                            const file = visibleFiles.get(filePath);
-                            if (file) {
-                                const isInherited = episodes[episodeIndex].files?.find(f => f.filePath === filePath) === undefined;
-                                const fileToRender = isInherited ? { ...file, changeType: 'unchanged' } : file;
-                                filesHtml += renderFileGroup(fileToRender, { x: 0, y: 0 }, episodeIndex);
+                            const epFile = episodes[episodeIndex].files?.find(f => f.filePath === filePath);
+                            if (epFile && epFile.changeType && epFile.changeType !== 'unchanged') {
+                                changedCount++;
+                            }
+                            if (flowFilesSet && flowFilesSet.has(String(filePath).replace(/\\\\/g, '/'))) {
+                                containsFlowNode = true;
                             }
                         });
+
+                        const isCollapsed = collapsedFolders.has(folderPathForDataAttr) && !containsFlowNode;
+                        const countBadgeClass = changedCount > 0 ? 'folder-count-badge has-changes' : 'folder-count-badge';
+                        const countBadgeText = changedCount > 0
+                            ? \`\${sortedFilePaths.length} (\${changedCount} \${i18n.changedShort})\`
+                            : \`\${sortedFilePaths.length}\`;
+
+                        const fileCount = sortedFilePaths.length;
+                        const folderCols = fileCount <= 3 ? 1 : fileCount <= 8 ? 2 : fileCount <= 18 ? 3 : 4;
+                        let filesHtml = '';
+                        if (!isCollapsed) {
+                            const colBuckets = Array.from({ length: folderCols }, () => '');
+                            let colIdx = 0;
+                            sortedFilePaths.forEach(filePath => {
+                                const file = visibleFiles.get(filePath);
+                                if (file) {
+                                    const isInherited = episodes[episodeIndex].files?.find(f => f.filePath === filePath) === undefined;
+                                    const fileToRender = isInherited ? { ...file, changeType: 'unchanged' } : file;
+                                    colBuckets[colIdx % folderCols] += renderFileGroup(fileToRender, { x: 0, y: 0 }, episodeIndex);
+                                    colIdx++;
+                                }
+                            });
+                            filesHtml = colBuckets
+                                .filter(bucket => bucket.length > 0)
+                                .map(bucket => \`<div class="files-column">\${bucket}</div>\`)
+                                .join('');
+                        }
+
+                        const collapsedClass = isCollapsed ? 'folder-collapsed' : '';
+                        const chevron = isCollapsed ? '▸' : '▾';
+                        const bodyHtml = isCollapsed
+                            ? \`<div class="folder-collapsed-summary no-pan" data-folder-path="\${escapeAttr(folderPathForDataAttr)}"><span>\${sortedFilePaths.length} \${i18n.filesShort}\${changedCount > 0 ? \` · \${changedCount} \${i18n.changedShort}\` : ''}</span></div>\`
+                            : \`<div class="files-section">\${filesHtml}</div>\`;
+
                         const currentFolderHtml = \`
-                            <div class="folder-container" data-folder-path="\${escapeHtml(folderPathForDataAttr)}" style="visibility: hidden;">
-                                <div class="folder-label no-pan">\${escapeHtml(label)}</div>
+                            <div class="folder-container \${collapsedClass}" data-folder-path="\${escapeHtml(folderPathForDataAttr)}" data-file-count="\${sortedFilePaths.length}" data-changed-count="\${changedCount}" style="visibility: hidden;">
+                                <div class="folder-label no-pan">
+                                    <button type="button" class="folder-collapse-btn no-pan" data-folder-path="\${escapeAttr(folderPathForDataAttr)}" title="${i18n.toggleFolderCollapse}">\${chevron}</button>
+                                    <span class="folder-label-text">\${escapeHtml(label)}</span>
+                                    <span class="\${countBadgeClass}">\${countBadgeText}</span>
+                                </div>
                                 <div class="folder-content">
                                     <div class="folder-settings-container">
                                         <div class="settings-menu-container">
                                             <div class="menu-icon folder-settings-btn" title="${i18n.folderSettings}">
-                                                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 9a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm0-5a1 1 0 1 1 0-2 1 1 0 0 1 0 2Zm0 10a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"></path></svg>
+                                                <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3ZM3 9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Zm10 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3Z"></path></svg>
                                             </div>
                                             <div class="dropdown-menu folder-settings-menu">
                                                 <div class="menu-header">${i18n.displayMode}</div>
@@ -2571,7 +3555,7 @@ function renderFileGroup(file, position, episodeIndex) {
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="files-section">\${filesHtml}</div>
+                                    \${bodyHtml}
                                 </div>
                             </div>
                         \`;
@@ -2580,6 +3564,46 @@ function renderFileGroup(file, position, episodeIndex) {
                     return finalHtml;
                 }          
                                 
+                let loadingEpisodeIndex = -1;
+                let episodeLoadTimerId = null;
+
+                function hideEpisodeLoadingOverlay() {
+                    loadingEpisodeIndex = -1;
+                    if (episodeLoadTimerId) {
+                        clearInterval(episodeLoadTimerId);
+                        episodeLoadTimerId = null;
+                    }
+                    const overlay = document.getElementById('episode-loading-overlay');
+                    if (overlay) overlay.classList.add('hidden');
+                }
+
+                function showEpisodeLoadingOverlay(episodeIndex) {
+                    loadingEpisodeIndex = episodeIndex;
+                    const started = Date.now();
+                    if (episodeLoadTimerId) {
+                        clearInterval(episodeLoadTimerId);
+                        episodeLoadTimerId = null;
+                    }
+                    const overlay = document.getElementById('episode-loading-overlay');
+                    const stageEl = document.getElementById('ep-load-stage');
+                    const barEl = document.getElementById('ep-load-bar');
+                    const metaEl = document.getElementById('ep-load-meta');
+                    if (stageEl) stageEl.textContent = ${JSON.stringify(vscode.l10n.t("Loading episode…"))};
+                    if (barEl) barEl.style.width = '10%';
+                    if (metaEl) metaEl.textContent = '0.0' + (${JSON.stringify(vscode.l10n.t(" s"))});
+                    if (overlay) overlay.classList.remove('hidden');
+
+                    episodeLoadTimerId = setInterval(() => {
+                        if (loadingEpisodeIndex !== episodeIndex) {
+                            clearInterval(episodeLoadTimerId);
+                            episodeLoadTimerId = null;
+                            return;
+                        }
+                        const m = document.getElementById('ep-load-meta');
+                        if (m) m.textContent = ((Date.now() - started) / 1000).toFixed(1) + (${JSON.stringify(vscode.l10n.t(" s"))});
+                    }, 200);
+                }
+
                 function renderLayerContent(episodeIndex) {
                     const layer = document.getElementById(\`layer-\${episodeIndex}\`);
                     if (!layer) {
@@ -2587,15 +3611,31 @@ function renderFileGroup(file, position, episodeIndex) {
                     }
 
                     if (!loadedEpisodes.has(episodeIndex)) {
-                        layer.innerHTML = '<div class="episode-loading">' +
-                            (${JSON.stringify(vscode.l10n.t("Loading episode…"))}) + '</div>';
+                        layer.innerHTML = '';
+                        showEpisodeLoadingOverlay(episodeIndex);
                         ensureEpisodeLoaded(episodeIndex);
                         return false;
+                    }
+                    if (loadingEpisodeIndex === episodeIndex) {
+                        hideEpisodeLoadingOverlay();
                     }
 
                     const currentEpisode = episodes[episodeIndex];
                     if (!currentEpisode || !currentEpisode.files) {
                         layer.innerHTML = '';
+                        return true;
+                    }
+
+                    // If Call Flow focus is active across episodes, recompute graph for this episode
+                    if (activeFlowTarget) {
+                        recomputeCallFlowForEpisode(episodeIndex);
+                    }
+
+                    // In Isolate Flow mode, render the focused 3-column Callers -> Target -> Callees stage
+                    if (activeFlowTarget && activeFlowGraph && flowMode === 'isolate') {
+                        renderCallFlowIsolate(layer, episodeIndex);
+                        renderCallFlowBar();
+                        updateCollapseAllButtonLabel();
                         return true;
                     }
                 
@@ -2640,7 +3680,7 @@ function renderFileGroup(file, position, episodeIndex) {
                         const folderHtml = renderFolder(episodeStructure, '', visibleFiles, episodeIndex);
                         offscreenContainer.innerHTML = folderHtml;
                 
-                        layoutAndPositionElements(offscreenContainer);
+                        layoutAndPositionElements(offscreenContainer, episodeIndex);
                         layer.innerHTML = offscreenContainer.innerHTML;
                         document.body.removeChild(offscreenContainer);
 
@@ -2677,46 +3717,278 @@ function renderFileGroup(file, position, episodeIndex) {
                 
                     if (globalLayoutMode === 'folder') {
                         layer.querySelectorAll('.folder-label.no-pan').forEach(label => {
-                            label.addEventListener('mousedown', initializeFolderDrag);
+                            label.addEventListener('mousedown', (e) => {
+                                if (e.target && e.target.closest && e.target.closest('.folder-collapse-btn')) { return; }
+                                initializeFolderDrag(e);
+                            });
                         });
+                    }
+
+                    updateCollapseAllButtonLabel();
+                    if (activeFlowTarget && activeFlowGraph && flowMode === 'overlay') {
+                        applyCallFlowOverlay(layer);
+                        if (globalLayoutMode === 'folder') {
+                            spreadOverlappingFoldersForOverlay(layer);
+                        }
+                        renderCallFlowBar();
                     }
                 
                     setTimeout(() => {
-                        if (!autoFittedLayers.has(episodeIndex)) {
+                        if (globalLayoutMode === 'folder' && !(activeFlowTarget && activeFlowGraph && flowMode === 'isolate')) {
+                            if (activeFlowTarget && activeFlowGraph && flowMode === 'overlay') {
+                                spreadOverlappingFoldersForOverlay(layer);
+                            } else {
+                                layoutAndPositionElements(layer, episodeIndex);
+                            }
+                        }
+                        if (restoredSavedCameraForEpisode === episodeIndex && savedSettings.lastCamera) {
+                            const inst = ensurePanzoom(episodeIndex);
+                            if (inst) {
+                                inst.zoomAbs(0, 0, savedSettings.lastCamera.scale);
+                                inst.moveTo(savedSettings.lastCamera.x, savedSettings.lastCamera.y);
+                                saveCameraState(episodeIndex);
+                                updateZoomIndicator(savedSettings.lastCamera.scale);
+                            }
+                            autoFittedLayers.add(episodeIndex);
+                            restoredSavedCameraForEpisode = null;
+                            if (activeFlowTarget && activeFlowGraph) { drawCallFlowArrows(layer); }
+                            return;
+                        }
+                        if (!autoFittedLayers.has(episodeIndex) && !cameraStates.has(episodeIndex)) {
                             if (fitLayerToContent(episodeIndex)) {
                                 autoFittedLayers.add(episodeIndex);
+                                if (activeFlowTarget && activeFlowGraph) { drawCallFlowArrows(layer); }
                                 return;
                             }
                         }
                         restoreCameraState(episodeIndex);
-                    }, 100);
+                        if (activeFlowTarget && activeFlowGraph) { drawCallFlowArrows(layer); }
+                    }, 80);
                     return true;
                 }
 
-                function layoutAndPositionElements(container) {
-                    const FOLDER_PADDING = 40;
-                    let nextX = FOLDER_PADDING;
-                    const topLevelFolders = container.querySelectorAll('.folders-row > .folder-container');
+                // True 2D Skyline Masonry packing with per-episode persistent folder positions.
+                // Once folders in an episode have positions, they NEVER re-shuffle on collapse/expand!
+                // Any newly appearing folders are neatly tucked into free pockets around existing ones.
+                function layoutAndPositionElements(container, epIndex = currentEpisodeIndex) {
+                    const FOLDER_GAP = 40;
+                    const topLevelFolders = Array.from(container.children).filter(el => el.classList && el.classList.contains('folder-container'));
+                    if (topLevelFolders.length === 0) {
+                        updateCanvasSize();
+                        return;
+                    }
 
-                    topLevelFolders.forEach(folder => {
+                    const epMap = getEpisodeFolderMap(epIndex);
+                    let epMapDirty = false;
+
+                    // 1. Measure actual rendered box of every folder
+                    const items = topLevelFolders.map(folder => {
+                        folder.style.width = '';
                         const path = folder.dataset.folderPath;
-                        const savedPos = folderPositions.get(path);
-
-                        folder.style.width = ''; 
-
-                        if (savedPos) {
-                            folder.style.left = savedPos.x + 'px';
-                            folder.style.top = savedPos.y + 'px';
-                        } else {
-                            folder.style.left = nextX + 'px';
-                            folder.style.top = FOLDER_PADDING + 'px';
-                            
-                            const cssWidth = folder.offsetWidth || 350; 
-                            nextX += cssWidth + FOLDER_PADDING;
-                        }
-                        
-                        folder.style.visibility = 'visible';
+                        const w = Math.max(folder.offsetWidth || 390, 260);
+                        const h = Math.max(folder.offsetHeight || 160, 90);
+                        const saved = epMap[path] || folderPositions.get(path) || null;
+                        return { folder, path, w, h, saved: saved ? { x: saved.x, y: saved.y } : null, x: 0, y: 0 };
                     });
+
+                    const placedRects = [];
+                    const autoItems = [];
+
+                    const findLowestYAtX = (x, w, h) => {
+                        let y = FOLDER_GAP;
+                        let moved = true;
+                        let guard = 0;
+                        while (moved && guard < 120) {
+                            moved = false;
+                            guard++;
+                            for (let i = 0; i < placedRects.length; i++) {
+                                const r = placedRects[i];
+                                if (x < r.x + r.w + FOLDER_GAP && x + w + FOLDER_GAP > r.x &&
+                                    y < r.y + r.h + FOLDER_GAP && y + h + FOLDER_GAP > r.y) {
+                                    y = r.y + r.h + FOLDER_GAP;
+                                    moved = true;
+                                }
+                            }
+                        }
+                        return y;
+                    };
+
+                    // 2. Place every already-positioned folder at its EXACT saved (x, y) — zero re-shuffle!
+                    for (const it of items) {
+                        if (it.saved) {
+                            it.x = it.saved.x;
+                            it.y = it.saved.y;
+                            placedRects.push({ x: it.x, y: it.y, w: it.w, h: it.h });
+                            if (!epMap[it.path]) {
+                                epMap[it.path] = { x: Math.round(it.x), y: Math.round(it.y) };
+                                epMapDirty = true;
+                            }
+                        } else {
+                            autoItems.push(it);
+                        }
+                    }
+
+                    // 3. Skyline Masonry pack ONLY newly appearing / unpositioned folders into free pockets
+                    if (autoItems.length > 0) {
+                        const allItemsForWidth = items;
+                        const maxItemW = Math.max(...allItemsForWidth.map(it => it.w));
+                        const avgW = allItemsForWidth.reduce((s, it) => s + it.w, 0) / allItemsForWidth.length;
+                        const targetCols = Math.max(1, Math.min(5, Math.ceil(Math.sqrt(allItemsForWidth.length * 1.25))));
+                        const maxCanvasWidth = Math.max(
+                            maxItemW + FOLDER_GAP * 2,
+                            Math.min(4600, Math.round(targetCols * (avgW + FOLDER_GAP) + FOLDER_GAP))
+                        );
+
+                        for (const it of autoItems) {
+                            const candXSet = new Set([FOLDER_GAP]);
+                            for (let i = 0; i < placedRects.length; i++) {
+                                const rx = placedRects[i].x + placedRects[i].w + FOLDER_GAP;
+                                if (rx + it.w <= maxCanvasWidth) {
+                                    candXSet.add(rx);
+                                }
+                                if (placedRects[i].x >= FOLDER_GAP && placedRects[i].x + it.w <= maxCanvasWidth) {
+                                    candXSet.add(placedRects[i].x);
+                                }
+                            }
+
+                            let bestX = FOLDER_GAP;
+                            let bestY = Infinity;
+                            for (const cx of candXSet) {
+                                const cy = findLowestYAtX(cx, it.w, it.h);
+                                if (cy < bestY || (cy === bestY && cx < bestX)) {
+                                    bestY = cy;
+                                    bestX = cx;
+                                }
+                            }
+                            it.x = bestX;
+                            it.y = bestY;
+                            placedRects.push({ x: bestX, y: bestY, w: it.w, h: it.h });
+                            epMap[it.path] = { x: Math.round(bestX), y: Math.round(bestY) };
+                            epMapDirty = true;
+                        }
+                    }
+
+                    for (const it of items) {
+                        it.folder.style.left = Math.round(it.x) + 'px';
+                        it.folder.style.top = Math.round(it.y) + 'px';
+                        it.folder.style.visibility = 'visible';
+                    }
+
+                    if (epMapDirty) {
+                        persistEpisodeFolderPositions();
+                    }
+
+                    updateCanvasSize();
+                }
+
+                // Temporary non-destructive overlap spreader for Call Flow Overlay mode:
+                // When flow-containing folders auto-expand, temporarily push apart any overlapping folders
+                // in the DOM WITHOUT modifying the user's saved episodeFolderPositions.
+                function spreadOverlappingFoldersForOverlay(layer) {
+                    const FOLDER_GAP = 48;
+                    const folders = Array.from(layer.children).filter(el => el.classList && el.classList.contains('folder-container'));
+                    if (folders.length <= 1) {
+                        updateCanvasSize();
+                        return;
+                    }
+
+                    // Flow-involved (non-dimmed) folders are placed first so they keep priority positions;
+                    // dimmed / collapsed folders yield cleanly around them.
+                    const boxes = folders.map(f => ({
+                        el: f,
+                        x: f.offsetLeft,
+                        y: f.offsetTop,
+                        w: Math.max(f.offsetWidth || 260, 220),
+                        h: Math.max(f.offsetHeight || 80, 60),
+                        involved: !f.classList.contains('flow-dimmed')
+                    }));
+
+                    boxes.sort((a, b) => {
+                        if (a.involved !== b.involved) return a.involved ? -1 : 1;
+                        return a.y - b.y || a.x - b.x;
+                    });
+
+                    const placed = [];
+                    const overlapsAny = (x, y, w, h) => {
+                        for (let i = 0; i < placed.length; i++) {
+                            const r = placed[i];
+                            if (x < r.x + r.w + FOLDER_GAP && x + w + FOLDER_GAP > r.x &&
+                                y < r.y + r.h + FOLDER_GAP && y + h + FOLDER_GAP > r.y) {
+                                return r;
+                            }
+                        }
+                        return null;
+                    };
+
+                    for (const b of boxes) {
+                        let x = b.x;
+                        let y = b.y;
+                        let guard = 0;
+                        let hit = overlapsAny(x, y, b.w, b.h);
+                        while (hit && guard < 120) {
+                            guard++;
+                            // Choose the smaller shift: push right past hit OR push down past hit
+                            const pushRightX = hit.x + hit.w + FOLDER_GAP;
+                            const pushDownY = hit.y + hit.h + FOLDER_GAP;
+                            const dx = pushRightX - x;
+                            const dy = pushDownY - y;
+                            if (dx <= dy && !overlapsAny(pushRightX, y, b.w, b.h)) {
+                                x = pushRightX;
+                            } else {
+                                y = pushDownY;
+                            }
+                            hit = overlapsAny(x, y, b.w, b.h);
+                        }
+                        b.x = x;
+                        b.y = y;
+                        placed.push(b);
+                        b.el.style.left = Math.round(b.x) + 'px';
+                        b.el.style.top = Math.round(b.y) + 'px';
+                        b.el.style.visibility = 'visible';
+                    }
+
+                    updateCanvasSize();
+                }
+
+                // In-place overlap resolver: keeps the clicked folder anchored at its EXACT (x, y)
+                // so expanding a file or class NEVER teleports or jumps the canvas!
+                function resolveOverlapsAroundAnchor(layer, anchorFolder) {
+                    const FOLDER_GAP = 40;
+                    const folders = Array.from(layer.children).filter(el => el.classList && el.classList.contains('folder-container'));
+                    if (folders.length <= 1) {
+                        updateCanvasSize();
+                        return;
+                    }
+
+                    const boxes = folders.map(f => ({
+                        el: f,
+                        x: f.offsetLeft,
+                        y: f.offsetTop,
+                        w: Math.max(f.offsetWidth || 390, 260),
+                        h: Math.max(f.offsetHeight || 160, 90),
+                        isAnchor: f === anchorFolder
+                    }));
+
+                    // Cascade downward only for folders colliding with the expanded anchor (or with a pushed folder)
+                    const queue = anchorFolder ? boxes.filter(b => b.isAnchor) : [boxes[0]];
+                    let guard = 0;
+                    while (queue.length > 0 && guard < 200) {
+                        const src = queue.shift();
+                        guard++;
+                        for (const other of boxes) {
+                            if (other === src || other.isAnchor) continue;
+                            const horizOverlap = src.x < other.x + other.w + FOLDER_GAP && src.x + src.w + FOLDER_GAP > other.x;
+                            const vertOverlap = src.y < other.y + other.h + FOLDER_GAP && src.y + src.h + FOLDER_GAP > other.y;
+                            if (horizOverlap && vertOverlap) {
+                                const minTop = src.y + src.h + FOLDER_GAP;
+                                if (other.y < minTop) {
+                                    other.y = minTop;
+                                    other.el.style.top = Math.round(other.y) + 'px';
+                                    queue.push(other);
+                                }
+                            }
+                        }
+                    }
 
                     updateCanvasSize();
                 }
@@ -2746,9 +4018,38 @@ function renderFileGroup(file, position, episodeIndex) {
                             initialize(!isInitialized ? false : true);
                             break;
                         }
+                        case 'episodeLoadProgress': {
+                            const { index, stage, done, total, elapsedMs } = message.payload || {};
+                            if (typeof index !== 'number' || index !== loadingEpisodeIndex) { break; }
+                            const stageEl = document.getElementById('ep-load-stage');
+                            const barEl = document.getElementById('ep-load-bar');
+                            const metaEl = document.getElementById('ep-load-meta');
+                            const stageNames = {
+                                replay: i18n.loadingEpisodeReplay,
+                                parse: i18n.loadingEpisodeParse,
+                                enrich: i18n.loadingEpisodeEnrich
+                            };
+                            const baseLabel = stageNames[stage] || (${JSON.stringify(vscode.l10n.t("Loading episode…"))});
+                            const countTxt = (typeof done === 'number' && typeof total === 'number' && total > 1) ? \` (\${done}/\${total})\` : '';
+                            if (stageEl) stageEl.textContent = baseLabel + countTxt;
+                            if (barEl && typeof done === 'number' && typeof total === 'number' && total > 0) {
+                                let pct = 15;
+                                if (stage === 'replay') pct = 10 + Math.round((done / total) * 55);
+                                else if (stage === 'parse') pct = 70 + Math.round((done / total) * 15);
+                                else if (stage === 'enrich') pct = 85 + Math.round((done / total) * 15);
+                                barEl.style.width = Math.max(10, Math.min(100, pct)) + '%';
+                            }
+                            if (metaEl && typeof elapsedMs === 'number') {
+                                metaEl.textContent = (elapsedMs / 1000).toFixed(1) + (${JSON.stringify(vscode.l10n.t(" s"))});
+                            }
+                            break;
+                        }
                         case 'episodeData': {
                             const { index, files, entities } = message.payload || {};
                             if (typeof index !== 'number' || !episodes[index]) { break; }
+                            if (loadingEpisodeIndex === index) {
+                                hideEpisodeLoadingOverlay();
+                            }
                             episodes[index].files = files || [];
                             episodes[index].entities = entities || [];
                             loadedEpisodes.add(index);
@@ -3092,12 +4393,19 @@ function renderFileGroup(file, position, episodeIndex) {
 
                     const welcomeScreen = document.getElementById('welcome-screen');
                     const welcomeBtn = document.getElementById('welcome-first-episode-btn');
+                    const welcomeResumeBtn = document.getElementById('welcome-resume-btn');
                     if (welcomeBtn) {
                         const hasEpisodes = mapNodes.some(n => n.type === 'EPISODE_START');
                         welcomeBtn.style.display = hasEpisodes ? '' : 'none';
                     }
+                    if (welcomeResumeBtn) {
+                        const resumeIdx = findSavedResumeNodeIndex();
+                        welcomeResumeBtn.classList.toggle('hidden', resumeIdx === -1);
+                    }
 
                     if (episodeIndex === -1) {
+                        hideEpisodeLoadingOverlay();
+                        clearCallFlowCanvas();
                         panzoomInstances.forEach(inst => { try { inst.pause(); } catch {} });
                         document.querySelectorAll('.canvas-layer').forEach(l => l.classList.remove('active'));
                         if (welcomeScreen) {
@@ -3111,19 +4419,22 @@ function renderFileGroup(file, position, episodeIndex) {
                     if (welcomeScreen) {
                         welcomeScreen.classList.add('hidden');
                     }
+                    if (loadedEpisodes.has(episodeIndex)) {
+                        hideEpisodeLoadingOverlay();
+                    }
                 
                     saveCameraState(currentEpisodeIndex);
                     document.querySelectorAll('.canvas-layer').forEach(l => l.classList.remove('active'));
                     
                     const newActiveLayer = document.getElementById(\`layer-\${episodeIndex}\`);
                     if (newActiveLayer) {
+                        newActiveLayer.classList.add('active');
                         if (!newActiveLayer.dataset.rendered) {
                              // данные эпизода ещё едут: пометку «нарисован» ставим только после отрисовки
                              if (renderLayerContent(episodeIndex)) {
                                  newActiveLayer.dataset.rendered = "true";
                              }
                         }
-                        newActiveLayer.classList.add('active');
                     }
                     activatePanzoomForEpisode(episodeIndex);
                     
@@ -3153,7 +4464,13 @@ function renderFileGroup(file, position, episodeIndex) {
                     if (!layer || typeof panzoom === 'undefined') { return null; }
 
                     instance = panzoom(layer, {
-                        maxZoom: 1, minZoom: 0.1,
+                        maxZoom: 2.5, minZoom: 0.03,
+                        smoothScroll: false,
+                        beforeMouseDown: (e) => {
+                            // Let our dedicated RMB drag handler pan on button === 2 without panzoom interfering
+                            if (e.button === 2) return true;
+                            return false;
+                        },
                         filterTarget: (e) => { return e.target.closest('.no-pan'); },
                         beforeWheel: (e) => {
                             if ((e.altKey || e.ctrlKey) && e.target && e.target.closest) {
@@ -3187,11 +4504,31 @@ function renderFileGroup(file, position, episodeIndex) {
                         instance.moveTo(0, 0);
                     }
 
-                    instance.on('pan', () => {
+                    instance.on('transform', () => {
+                        if (cachedFlowArrowGeometry.length > 0) {
+                            schedulePaintCallFlowCanvas();
+                        }
+                    });
+                    instance.on('panend', () => {
                         saveCameraState(index);
+                        schedulePersistCamera(index);
+                        if (cachedFlowArrowGeometry.length > 0) {
+                            schedulePaintCallFlowCanvas();
+                        }
                     });
                     instance.on('zoom', () => {
+                        const tr = instance.getTransform();
+                        if (tr) updateZoomIndicator(tr.scale);
+                        if (cachedFlowArrowGeometry.length > 0) {
+                            schedulePaintCallFlowCanvas();
+                        }
+                    });
+                    instance.on('zoomend', () => {
                         saveCameraState(index);
+                        schedulePersistCamera(index);
+                        if (cachedFlowArrowGeometry.length > 0) {
+                            schedulePaintCallFlowCanvas();
+                        }
                     });
 
                     panzoomInstances.set(index, instance);
@@ -3224,7 +4561,25 @@ function renderFileGroup(file, position, episodeIndex) {
                     const container = document.getElementById('main-canvas-container');
                     if (!instance || !layer || !container) return false;
 
-                    const items = layer.querySelectorAll('.folder-container, .file-group');
+                    const isOverlayFlow = Boolean(activeFlowTarget && activeFlowGraph && flowMode === 'overlay');
+                    let items = null;
+                    if (isOverlayFlow) {
+                        const flowEntities = layer.querySelectorAll('.entity-item.flow-target, .entity-item.flow-caller, .entity-item.flow-callee, .entity-item.flow-both');
+                        if (flowEntities && flowEntities.length > 0) {
+                            items = flowEntities;
+                        } else {
+                            const flowFiles = layer.querySelectorAll('.file-group:not(.flow-dimmed)');
+                            if (flowFiles && flowFiles.length > 0) {
+                                items = flowFiles;
+                            } else {
+                                const flowFolders = layer.querySelectorAll('.folder-container:not(.flow-dimmed)');
+                                if (flowFolders && flowFolders.length > 0) items = flowFolders;
+                            }
+                        }
+                    }
+                    if (!items || items.length === 0) {
+                        items = layer.querySelectorAll('.flow-isolate-stage, .folder-container, .file-group');
+                    }
                     if (!items || items.length === 0) return false;
 
                     const containerRect = container.getBoundingClientRect();
@@ -3248,22 +4603,44 @@ function renderFileGroup(file, position, episodeIndex) {
                         if (y2 > maxY) maxY = y2;
                     });
 
+                    // Fallback to all layer items if every flow entity happened to be inside a collapsed container
+                    if ((!isFinite(minX) || !isFinite(maxX)) && isOverlayFlow) {
+                        const fallbackItems = layer.querySelectorAll('.folder-container:not(.flow-dimmed), .folder-container, .file-group');
+                        fallbackItems.forEach(el => {
+                            const r = el.getBoundingClientRect();
+                            if (r.width === 0 && r.height === 0) return;
+                            const x1 = (r.left - layerRect.left) / curScale;
+                            const y1 = (r.top - layerRect.top) / curScale;
+                            const x2 = (r.right - layerRect.left) / curScale;
+                            const y2 = (r.bottom - layerRect.top) / curScale;
+                            if (x1 < minX) minX = x1;
+                            if (y1 < minY) minY = y1;
+                            if (x2 > maxX) maxX = x2;
+                            if (y2 > maxY) maxY = y2;
+                        });
+                    }
+
                     if (!isFinite(minX) || !isFinite(maxX)) return false;
 
                     const contentW = Math.max(1, maxX - minX);
                     const contentH = Math.max(1, maxY - minY);
-                    const pad = 48;
+                    const padX = isOverlayFlow ? 84 : 48;
+                    const padTop = isOverlayFlow ? 96 : 48;
+                    const padBottom = isOverlayFlow ? 56 : 48;
+                    const availW = Math.max(100, containerRect.width - padX * 2);
+                    const availH = Math.max(100, containerRect.height - padTop - padBottom);
                     const fitScale = Math.min(
                         1.0,
-                        Math.max(0.35, Math.min((containerRect.width - pad * 2) / contentW, (containerRect.height - pad * 2) / contentH))
+                        Math.max(0.03, Math.min(availW / contentW, availH / contentH))
                     );
 
-                    const targetX = (containerRect.width - contentW * fitScale) / 2 - minX * fitScale;
-                    const targetY = (containerRect.height - contentH * fitScale) / 2 - minY * fitScale;
+                    const targetX = padX + (availW - contentW * fitScale) / 2 - minX * fitScale;
+                    const targetY = padTop + (availH - contentH * fitScale) / 2 - minY * fitScale;
 
                     instance.zoomAbs(0, 0, fitScale);
                     instance.moveTo(targetX, targetY);
                     saveCameraState(index);
+                    updateZoomIndicator(fitScale);
                     return true;
                 }
 
@@ -3274,8 +4651,9 @@ function renderFileGroup(file, position, episodeIndex) {
 
                     const savedState = cameraStates.get(index);
                     if (savedState) {
-                        instance.zoomAbs(savedState.x, savedState.y, savedState.scale);
+                        instance.zoomAbs(0, 0, savedState.scale);
                         instance.moveTo(savedState.x, savedState.y);
+                        updateZoomIndicator(savedState.scale);
                     } else {
                         fitLayerToContent(index);
                     }
@@ -3400,14 +4778,14 @@ function renderFileGroup(file, position, episodeIndex) {
                     focusedEntityElement = element;
 
                     const filePath = element.closest('.file-group')?.dataset.filePath;
-                    const entityIndex = parseInt(element.dataset.originalIndex, 10);
+                    const entityPath = element.dataset.entityPath || element.dataset.originalIndex;
 
-                    if (!filePath || isNaN(entityIndex)) return;
+                    if (!filePath || !entityPath) return;
                     
                     const fileState = getVisibleFileState(filePath, currentEpisodeIndex);
+                    const entity = resolveEntityByPath(fileState, entityPath);
                     
-                    if (fileState && fileState.entities && fileState.entities[entityIndex]) {
-                        const entity = fileState.entities[entityIndex];
+                    if (entity) {
                         let codeBlock = element.querySelector('.entity-content code');
                         
                         let isNewBlock = false;
@@ -3429,11 +4807,23 @@ function renderFileGroup(file, position, episodeIndex) {
                             codeBlock.innerHTML = highlighted.value;
                             
                             if (isNewBlock) {
-                                document.querySelectorAll('pre code').forEach((block) => {
-                                    hljs.highlightElement(block);
-                                });
+                                try { hljs.highlightElement(codeBlock); } catch {}
+                            }
+                            if (activeFlowGraph) {
+                                const info = activeFlowGraph.nodes && activeFlowGraph.nodes[element.dataset.flowKey];
+                                if (info && (info.role === 'caller' || info.role === 'both')) {
+                                    highlightSearchMatches(element, info.viaSymbol || activeFlowGraph.targetName, true, 'search-match-highlight');
+                                } else if (info && info.role === 'target') {
+                                    activeFlowGraph.callees.filter(c => c.depth === 1).slice(0, 12).forEach(c => {
+                                        if (c.name) highlightSearchMatches(element, c.name, true, 'flow-callee-highlight');
+                                    });
+                                }
                             }
                         }
+                    }
+                    if (activeFlowTarget && activeFlowGraph) {
+                        const activeLayer = document.querySelector('.canvas-layer.active');
+                        if (activeLayer) requestAnimationFrame(() => drawCallFlowArrows(activeLayer));
                     }
                 }
 
@@ -3443,9 +4833,9 @@ function renderFileGroup(file, position, episodeIndex) {
 
                     const fileGroup = element.closest('.file-group');
                     const filePath = fileGroup?.dataset.filePath;
-                    const entityIndex = parseInt(element.dataset.originalIndex, 10);
+                    const entityPath = element.dataset.entityPath || element.dataset.originalIndex;
 
-                    if (!filePath || isNaN(entityIndex)) return;
+                    if (!filePath || !entityPath) return;
                     
                     const fileSettings = fileSpecificSettings.get(filePath) || {};
                     const normalizedPath = filePath.replace(/\\\\/g, '/');
@@ -3455,11 +4845,32 @@ function renderFileGroup(file, position, episodeIndex) {
                     const displayMode = fileSettings.displayMode || folderSettings.displayMode || globalDisplayMode;
                     
                     const fileState = getVisibleFileState(filePath, currentEpisodeIndex);
-                    if (!fileState || !fileState.entities || !fileState.entities[entityIndex]) return;
+                    const entity = resolveEntityByPath(fileState, entityPath);
+                    if (!entity) return;
                     
-                    const entity = fileState.entities[entityIndex];
                     const language = getLanguageClass(filePath);
                     let codeBlock = element.querySelector('.entity-content code');
+
+                    if (activeFlowGraph && element.dataset.flowKey) {
+                        const info = activeFlowGraph.nodes && activeFlowGraph.nodes[element.dataset.flowKey];
+                        if (info && codeBlock) {
+                            const snippet = info.role === 'target'
+                                ? (entity.content || '')
+                                : extractFocusedSnippet(entity.content || '', info.viaSymbol || activeFlowGraph.targetName, 9);
+                            const highlighted = hljs.highlight(snippet, { language: language, ignoreIllegals: true });
+                            codeBlock.innerHTML = highlighted.value;
+                            if (info.role === 'caller' || info.role === 'both') {
+                                highlightSearchMatches(element, info.viaSymbol || activeFlowGraph.targetName, true, 'search-match-highlight');
+                            } else if (info.role === 'target') {
+                                activeFlowGraph.callees.filter(c => c.depth === 1).slice(0, 12).forEach(c => {
+                                    if (c.name) highlightSearchMatches(element, c.name, true, 'flow-callee-highlight');
+                                });
+                            }
+                            const activeLayer = document.querySelector('.canvas-layer.active');
+                            if (activeLayer) requestAnimationFrame(() => drawCallFlowArrows(activeLayer));
+                            return;
+                        }
+                    }
 
                     if (displayMode === 'elements' || displayMode === 'title') {
                         if (globalDefocusBehavior === 'header') {
@@ -3470,7 +4881,7 @@ function renderFileGroup(file, position, episodeIndex) {
                             return;
                         } else {
                             if (!codeBlock) return;
-                            const contentToShow = formatContent(entity.content, 100);
+                            const contentToShow = truncateRaw(entity.content, 100);
                             const highlighted = hljs.highlight(contentToShow, { language: language, ignoreIllegals: true });
                             codeBlock.innerHTML = highlighted.value;
                         }
@@ -3478,7 +4889,7 @@ function renderFileGroup(file, position, episodeIndex) {
                         if (!codeBlock) return;
                         let contentToShow = '';
                         if (displayMode === 'preview') {
-                            contentToShow = formatContent(entity.content, 100);
+                            contentToShow = truncateRaw(entity.content, 100);
                         } else {
                             contentToShow = entity.content || '';
                         }
@@ -3603,34 +5014,871 @@ function renderFileGroup(file, position, episodeIndex) {
                     }, 100);
                 }
 
-                function highlightSearchMatches(entityItem, searchQuery) {
-                    if (!searchQuery || !entityItem) return;
-                    
-                    const headerLabel = entityItem.querySelector('.entity-label');
-                    if (headerLabel) {
-                        const originalHtml = headerLabel.innerHTML;
-                        const searchRegex = new RegExp(escapeRegex(searchQuery), 'gi');
-                        const highlightedHtml = originalHtml.replace(searchRegex, match => {
-                            return \`<span class="search-match-highlight">\${escapeHtml(match)}</span>\`;
-                        });
-                        headerLabel.innerHTML = highlightedHtml;
-                    }
-                    
-                    const contentElements = entityItem.querySelectorAll('.entity-content code, .entity-content');
-                    contentElements.forEach(element => {
-                        if (!element.dataset.originalHtml) {
-                            element.dataset.originalHtml = element.innerHTML;
+                function highlightTextNodes(rootEl, searchQuery, exactIdentifier = true, cssClass = 'search-match-highlight') {
+                    if (!rootEl || !searchQuery) return;
+                    const q = String(searchQuery);
+                    if (!q) return;
+                    const isIdentChar = (c) => !!c && /[A-Za-z0-9_$]/.test(c);
+                    const qLower = q.toLowerCase();
+                    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
+                    const textNodes = [];
+                    let cur;
+                    while ((cur = walker.nextNode())) {
+                        if (cur.nodeValue && cur.nodeValue.toLowerCase().includes(qLower)) {
+                            textNodes.push(cur);
                         }
-                        
-                        const originalHtml = element.dataset.originalHtml;
-                        const searchRegex = new RegExp(escapeRegex(searchQuery), 'gi');
-                        
-                        const highlightedHtml = originalHtml.replace(searchRegex, match => {
-                            return \`<span class="search-match-highlight">\${match}</span>\`;
-                        });
-                        
-                        element.innerHTML = highlightedHtml;
+                    }
+                    for (const node of textNodes) {
+                        const text = node.nodeValue || '';
+                        const lower = text.toLowerCase();
+                        let pos = 0;
+                        let idx;
+                        let matchedAny = false;
+                        const frag = document.createDocumentFragment();
+                        while ((idx = lower.indexOf(qLower, pos)) !== -1) {
+                            const prevChar = idx > 0 ? text[idx - 1] : '';
+                            const nextChar = idx + q.length < text.length ? text[idx + q.length] : '';
+                            if (exactIdentifier && (isIdentChar(prevChar) || isIdentChar(nextChar))) {
+                                frag.appendChild(document.createTextNode(text.slice(pos, idx + q.length)));
+                                pos = idx + q.length;
+                                continue;
+                            }
+                            matchedAny = true;
+                            if (idx > pos) {
+                                frag.appendChild(document.createTextNode(text.slice(pos, idx)));
+                            }
+                            const span = document.createElement('span');
+                            span.className = cssClass;
+                            span.textContent = text.slice(idx, idx + q.length);
+                            frag.appendChild(span);
+                            pos = idx + q.length;
+                        }
+                        if (matchedAny) {
+                            if (pos < text.length) {
+                                frag.appendChild(document.createTextNode(text.slice(pos)));
+                            }
+                            if (node.parentNode) {
+                                node.parentNode.replaceChild(frag, node);
+                            }
+                        }
+                    }
+                }
+
+                function highlightSearchMatches(entityItem, searchQuery, exactIdentifier = true, cssClass = 'search-match-highlight') {
+                    if (!searchQuery || !entityItem) return;
+                    const headerLabel = entityItem.querySelector('.entity-name-text, .entity-label');
+                    if (headerLabel) {
+                        highlightTextNodes(headerLabel, searchQuery, exactIdentifier, cssClass);
+                    }
+                    const contentElements = entityItem.querySelectorAll('.entity-content code');
+                    contentElements.forEach(element => {
+                        highlightTextNodes(element, searchQuery, exactIdentifier, cssClass);
                     });
+                }
+
+                // --- Interactive Call & Dependency Flow Controller ---
+                function findEntityPathByNameInFile(file, targetName) {
+                    if (!file || !Array.isArray(file.entities)) return null;
+                    for (let i = 0; i < file.entities.length; i++) {
+                        const e = file.entities[i];
+                        if (String(e.label || '').split('(')[0].trim() === targetName) {
+                            return String(i);
+                        }
+                        if (Array.isArray(e.children)) {
+                            for (let c = 0; c < e.children.length; c++) {
+                                if (String(e.children[c].label || '').split('(')[0].trim() === targetName) {
+                                    return \`\${i}.\${c}\`;
+                                }
+                            }
+                        }
+                    }
+                    return null;
+                }
+
+                function recomputeCallFlowForEpisode(episodeIndex) {
+                    const ep = episodes[episodeIndex];
+                    if (!ep || !Array.isArray(ep.files) || !activeFlowTarget) {
+                        activeFlowGraph = null;
+                        return null;
+                    }
+                    let targetFilePath = activeFlowTarget.filePath;
+                    let targetEntityPath = String(activeFlowTarget.entityPath ?? activeFlowTarget.entityIndex ?? '');
+
+                    const checkTarget = (fp, epPath) => {
+                        const f = ep.files.find(x => x.filePath === fp);
+                        return resolveEntityByPath(f, epPath) ? { fp, epPath } : null;
+                    };
+                    let resolved = checkTarget(targetFilePath, targetEntityPath);
+                    if (!resolved && activeFlowTarget.name) {
+                        const sameFile = ep.files.find(x => x.filePath === targetFilePath);
+                        const sameFilePath = findEntityPathByNameInFile(sameFile, activeFlowTarget.name);
+                        if (sameFilePath) resolved = { fp: sameFile.filePath, epPath: sameFilePath };
+                        if (!resolved) {
+                            for (const f of ep.files) {
+                                const p = findEntityPathByNameInFile(f, activeFlowTarget.name);
+                                if (p) { resolved = { fp: f.filePath, epPath: p }; break; }
+                            }
+                        }
+                    }
+                    if (!resolved) {
+                        activeFlowGraph = null;
+                        return null;
+                    }
+                    activeFlowTarget.filePath = resolved.fp;
+                    activeFlowTarget.entityPath = resolved.epPath;
+                    activeFlowGraph = buildCallFlowGraph(ep.files, resolved.fp, resolved.epPath, {
+                        direction: flowDirection,
+                        maxDepth: flowDepth
+                    });
+                    if (activeFlowGraph) {
+                        activeFlowTarget.name = activeFlowGraph.targetName;
+                    }
+                    return activeFlowGraph;
+                }
+
+                function activateCallFlow(filePath, entityPath, pushHistory = true) {
+                    const ep = episodes[currentEpisodeIndex];
+                    if (!ep || !Array.isArray(ep.files)) return;
+                    const file = ep.files.find(f => f.filePath === filePath);
+                    const pathStr = String(entityPath);
+                    const entity = resolveEntityByPath(file, pathStr);
+                    if (!entity) return;
+
+                    const sameTarget = activeFlowTarget
+                        && activeFlowTarget.filePath === filePath
+                        && String(activeFlowTarget.entityPath) === pathStr;
+                    if (sameTarget && pushHistory) {
+                        clearCallFlow();
+                        return;
+                    }
+
+                    if (pushHistory && activeFlowTarget) {
+                        flowHistory.push({ ...activeFlowTarget });
+                        if (flowHistory.length > 30) flowHistory.shift();
+                    }
+
+                    const cleanName = String(entity.label || '').split('(')[0].trim();
+                    activeFlowTarget = { filePath, entityPath: pathStr, name: cleanName };
+                    currentFocusLabel = cleanName;
+                    recomputeCallFlowForEpisode(currentEpisodeIndex);
+
+                    const layer = document.getElementById(\`layer-\${currentEpisodeIndex}\`);
+                    if (layer) {
+                        layer.dataset.rendered = '';
+                        cameraStates.delete(currentEpisodeIndex);
+                        autoFittedLayers.delete(currentEpisodeIndex);
+                        renderLayerContent(currentEpisodeIndex);
+                        layer.dataset.rendered = 'true';
+                    }
+                    renderCallFlowBar();
+                }
+
+                function clearCallFlow() {
+                    activeFlowTarget = null;
+                    activeFlowGraph = null;
+                    flowHistory = [];
+                    currentFocusLabel = null;
+                    focusedEntities = [];
+                    clearCallFlowCanvas();
+                    const bar = document.getElementById('call-flow-bar');
+                    if (bar) bar.classList.add('hidden');
+                    const searchInput = document.getElementById('search-input');
+                    if (searchInput) searchInput.value = '';
+                    const layer = document.getElementById(\`layer-\${currentEpisodeIndex}\`);
+                    if (layer) {
+                        layer.dataset.rendered = '';
+                        cameraStates.delete(currentEpisodeIndex);
+                        autoFittedLayers.delete(currentEpisodeIndex);
+                        renderLayerContent(currentEpisodeIndex);
+                        layer.dataset.rendered = 'true';
+                    }
+                }
+
+                function computeFlowBarBounds(bar) {
+                    const container = document.getElementById('main-canvas-container');
+                    const containerW = (container && container.clientWidth) || window.innerWidth || 900;
+                    const containerH = (container && container.clientHeight) || window.innerHeight || 600;
+                    const sections = Array.from(bar.querySelectorAll('.flow-bar-section'));
+                    const cs = getComputedStyle(bar);
+                    const chrome = (parseFloat(cs.paddingLeft) || 10)
+                        + (parseFloat(cs.paddingRight) || 15)
+                        + (parseFloat(cs.borderLeftWidth) || 1)
+                        + (parseFloat(cs.borderRightWidth) || 1);
+                    const colGap = 8;
+
+                    let maxSectionW = 240;
+                    let totalSingleRowW = chrome;
+                    sections.forEach((sec, idx) => {
+                        const w = Math.ceil(sec.getBoundingClientRect().width);
+                        if (w > maxSectionW) maxSectionW = w;
+                        totalSingleRowW += w + (idx > 0 ? colGap : 0);
+                    });
+
+                    // Narrowest = exact 3-row width (each of the 3 sections on its own row);
+                    // Widest = exact 1-row width (all 3 sections in one row, zero dead space).
+                    const minW = Math.min(Math.ceil(maxSectionW + chrome + 4), Math.max(200, containerW - 16));
+                    const naturalMaxW = Math.ceil(totalSingleRowW + 4);
+                    const maxW = Math.max(minW, Math.min(naturalMaxW, containerW - 16));
+                    return { minW, maxW, naturalMaxW, containerW, containerH };
+                }
+
+                function applyFlowBarGeometry(bar) {
+                    if (!bar || bar.classList.contains('hidden')) return;
+                    const { minW, maxW, containerW, containerH } = computeFlowBarBounds(bar);
+                    const targetW = (flowBarLayout && typeof flowBarLayout.width === 'number')
+                        ? Math.max(minW, Math.min(maxW, Math.round(flowBarLayout.width)))
+                        : maxW;
+                    bar.style.width = targetW + 'px';
+
+                    const barW = bar.offsetWidth || targetW;
+                    const barH = bar.offsetHeight || 42;
+                    let left = (flowBarLayout && typeof flowBarLayout.x === 'number')
+                        ? Math.round(flowBarLayout.x)
+                        : Math.round((containerW - barW) / 2);
+                    let top = (flowBarLayout && typeof flowBarLayout.y === 'number')
+                        ? Math.round(flowBarLayout.y)
+                        : 12;
+
+                    left = Math.max(8, Math.min(Math.max(8, containerW - barW - 8), left));
+                    top = Math.max(8, Math.min(Math.max(8, containerH - barH - 8), top));
+                    bar.style.left = left + 'px';
+                    bar.style.top = top + 'px';
+                }
+
+                function ensureFlowBarInteractive(bar) {
+                    if (!bar || bar.dataset.interactiveInit === 'true') return;
+                    bar.dataset.interactiveInit = 'true';
+
+                    bar.addEventListener('dblclick', (e) => {
+                        const handle = e.target && e.target.closest ? e.target.closest('.flow-bar-resize-handle') : null;
+                        if (!handle) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const { minW, maxW, containerW, containerH } = computeFlowBarBounds(bar);
+                        const curW = bar.offsetWidth || maxW;
+                        const nextW = (curW - minW) > (maxW - curW) ? minW : maxW;
+                        bar.style.width = nextW + 'px';
+                        const barW = bar.offsetWidth || nextW;
+                        const barH = bar.offsetHeight || 42;
+                        const left = Math.max(8, Math.min(Math.max(8, containerW - barW - 8), bar.offsetLeft));
+                        const top = Math.max(8, Math.min(Math.max(8, containerH - barH - 8), bar.offsetTop));
+                        bar.style.left = left + 'px';
+                        bar.style.top = top + 'px';
+                        flowBarLayout = { x: left, y: top, width: nextW };
+                        persistSettingPatch({ flowBarLayout });
+                    });
+
+                    bar.addEventListener('mousedown', (e) => {
+                        if (e.button !== 0) return;
+                        if (e.target && e.target.closest && e.target.closest('button')) return;
+
+                        const resizeHandle = e.target && e.target.closest ? e.target.closest('.flow-bar-resize-handle') : null;
+                        e.preventDefault();
+                        e.stopPropagation();
+
+                        const bounds = computeFlowBarBounds(bar);
+                        const startX = e.clientX;
+                        const startY = e.clientY;
+                        const startLeft = bar.offsetLeft;
+                        const startTop = bar.offsetTop;
+                        const startWidth = bar.offsetWidth || bounds.maxW;
+
+                        if (resizeHandle) {
+                            const isWest = resizeHandle.classList.contains('resize-w');
+                            bar.classList.add('resizing');
+                            document.body.style.cursor = 'ew-resize';
+
+                            const onResizeMove = (ev) => {
+                                if ((ev.buttons & 1) === 0) {
+                                    onResizeEnd();
+                                    return;
+                                }
+                                const dx = ev.clientX - startX;
+                                if (isWest) {
+                                    const rightEdge = startLeft + startWidth;
+                                    const maxLeftW = Math.min(bounds.maxW, rightEdge - 8);
+                                    const nextW = Math.max(bounds.minW, Math.min(maxLeftW, Math.round(startWidth - dx)));
+                                    const nextLeft = Math.max(8, rightEdge - nextW);
+                                    bar.style.width = nextW + 'px';
+                                    bar.style.left = nextLeft + 'px';
+                                } else {
+                                    const maxRightW = Math.min(bounds.maxW, bounds.containerW - startLeft - 8);
+                                    const nextW = Math.max(bounds.minW, Math.min(Math.max(bounds.minW, maxRightW), Math.round(startWidth + dx)));
+                                    bar.style.width = nextW + 'px';
+                                    if (startLeft + nextW > bounds.containerW - 8) {
+                                        bar.style.left = Math.max(8, bounds.containerW - nextW - 8) + 'px';
+                                    }
+                                }
+                                const barH = bar.offsetHeight || 42;
+                                if (bar.offsetTop + barH > bounds.containerH - 8) {
+                                    bar.style.top = Math.max(8, bounds.containerH - barH - 8) + 'px';
+                                }
+                            };
+
+                            const onResizeEnd = () => {
+                                bar.classList.remove('resizing');
+                                document.body.style.cursor = '';
+                                flowBarLayout = { x: bar.offsetLeft, y: bar.offsetTop, width: bar.offsetWidth };
+                                persistSettingPatch({ flowBarLayout });
+                                document.removeEventListener('mousemove', onResizeMove);
+                                document.removeEventListener('mouseup', onResizeEnd);
+                                window.removeEventListener('blur', onResizeEnd);
+                            };
+
+                            document.addEventListener('mousemove', onResizeMove);
+                            document.addEventListener('mouseup', onResizeEnd);
+                            window.addEventListener('blur', onResizeEnd);
+                            return;
+                        }
+
+                        // Drag move
+                        bar.classList.add('dragging');
+                        document.body.style.cursor = 'grabbing';
+
+                        const onDragMove = (ev) => {
+                            if ((ev.buttons & 1) === 0) {
+                                onDragEnd();
+                                return;
+                            }
+                            const barW = bar.offsetWidth || startWidth;
+                            const barH = bar.offsetHeight || 42;
+                            const nextLeft = Math.max(8, Math.min(Math.max(8, bounds.containerW - barW - 8), Math.round(startLeft + (ev.clientX - startX))));
+                            const nextTop = Math.max(8, Math.min(Math.max(8, bounds.containerH - barH - 8), Math.round(startTop + (ev.clientY - startY))));
+                            bar.style.left = nextLeft + 'px';
+                            bar.style.top = nextTop + 'px';
+                        };
+
+                        const onDragEnd = () => {
+                            bar.classList.remove('dragging');
+                            document.body.style.cursor = '';
+                            flowBarLayout = {
+                                x: bar.offsetLeft,
+                                y: bar.offsetTop,
+                                width: (flowBarLayout && typeof flowBarLayout.width === 'number') ? flowBarLayout.width : null
+                            };
+                            persistSettingPatch({ flowBarLayout });
+                            document.removeEventListener('mousemove', onDragMove);
+                            document.removeEventListener('mouseup', onDragEnd);
+                            window.removeEventListener('blur', onDragEnd);
+                        };
+
+                        document.addEventListener('mousemove', onDragMove);
+                        document.addEventListener('mouseup', onDragEnd);
+                        window.addEventListener('blur', onDragEnd);
+                    });
+                }
+
+                function renderCallFlowBar() {
+                    const bar = document.getElementById('call-flow-bar');
+                    if (!bar) return;
+                    if (!activeFlowTarget) {
+                        bar.classList.add('hidden');
+                        return;
+                    }
+                    bar.classList.remove('hidden');
+                    ensureFlowBarInteractive(bar);
+                    const callersCnt = activeFlowGraph ? activeFlowGraph.callers.length : 0;
+                    const calleesCnt = activeFlowGraph ? activeFlowGraph.callees.length : 0;
+                    const targetTitle = activeFlowTarget.name || '';
+                    bar.innerHTML = \`
+                        <div class="flow-bar-resize-handle resize-w"></div>
+                        <div class="flow-bar-inner">
+                            <div class="flow-bar-section flow-bar-section-info">
+                                <span class="flow-bar-drag-handle" aria-hidden="true">⋮⋮</span>
+                                <button type="button" class="flow-bar-btn" id="flow-back-btn" \${flowHistory.length === 0 ? 'disabled' : ''}>← \${i18n.flowBack}</button>
+                                <span class="flow-bar-title" title="\${escapeAttr(targetTitle)}">◎ \${escapeHtml(targetTitle)}</span>
+                                <span class="flow-bar-stats">\${callersCnt} \${i18n.flowCallers.toLowerCase()} · \${calleesCnt} \${i18n.flowCallees.toLowerCase()}</span>
+                            </div>
+                            <div class="flow-bar-section flow-bar-section-mode">
+                                <div class="flow-pill-group">
+                                    <button type="button" class="flow-pill-btn \${flowMode === 'overlay' ? 'active' : ''}" data-flow-mode="overlay">\${i18n.flowOverlay}</button>
+                                    <button type="button" class="flow-pill-btn \${flowMode === 'isolate' ? 'active' : ''}" data-flow-mode="isolate">\${i18n.flowIsolate}</button>
+                                </div>
+                                <div class="flow-pill-group">
+                                    <button type="button" class="flow-pill-btn \${flowDirection === 'both' ? 'active' : ''}" data-flow-dir="both">\${i18n.flowBoth}</button>
+                                    <button type="button" class="flow-pill-btn \${flowDirection === 'callers' ? 'active' : ''}" data-flow-dir="callers">\${i18n.flowCallers}</button>
+                                    <button type="button" class="flow-pill-btn \${flowDirection === 'callees' ? 'active' : ''}" data-flow-dir="callees">\${i18n.flowCallees}</button>
+                                </div>
+                            </div>
+                            <div class="flow-bar-section flow-bar-section-depth">
+                                <div class="flow-pill-group">
+                                    <button type="button" class="flow-pill-btn \${flowDepth === 1 ? 'active' : ''}" data-flow-depth="1">\${i18n.flowDepth1}</button>
+                                    <button type="button" class="flow-pill-btn \${flowDepth === 2 ? 'active' : ''}" data-flow-depth="2">\${i18n.flowDepth2}</button>
+                                    <button type="button" class="flow-pill-btn \${flowDepth === 3 ? 'active' : ''}" data-flow-depth="3">\${i18n.flowDepthChain}</button>
+                                </div>
+                                <button type="button" class="flow-bar-btn" id="flow-clear-btn">✕ \${i18n.flowClear}</button>
+                            </div>
+                        </div>
+                        <div class="flow-bar-resize-handle resize-e"></div>
+                    \`;
+                    applyFlowBarGeometry(bar);
+
+                    const backBtn = bar.querySelector('#flow-back-btn');
+                    if (backBtn) {
+                        backBtn.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            const prev = flowHistory.pop();
+                            if (prev) activateCallFlow(prev.filePath, prev.entityPath ?? prev.entityIndex, false);
+                        });
+                    }
+                    const clearBtn = bar.querySelector('#flow-clear-btn');
+                    if (clearBtn) {
+                        clearBtn.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            clearCallFlow();
+                        });
+                    }
+                    bar.querySelectorAll('[data-flow-mode]').forEach(btn => {
+                        btn.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            flowMode = btn.dataset.flowMode;
+                            persistSettingPatch({ flowMode });
+                            const layer = document.getElementById(\`layer-\${currentEpisodeIndex}\`);
+                            if (layer) {
+                                cameraStates.delete(currentEpisodeIndex);
+                                autoFittedLayers.delete(currentEpisodeIndex);
+                                renderLayerContent(currentEpisodeIndex);
+                            }
+                            renderCallFlowBar();
+                        });
+                    });
+                    bar.querySelectorAll('[data-flow-dir]').forEach(btn => {
+                        btn.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            flowDirection = btn.dataset.flowDir;
+                            persistSettingPatch({ flowDirection });
+                            recomputeCallFlowForEpisode(currentEpisodeIndex);
+                            const layer = document.getElementById(\`layer-\${currentEpisodeIndex}\`);
+                            if (layer) {
+                                cameraStates.delete(currentEpisodeIndex);
+                                autoFittedLayers.delete(currentEpisodeIndex);
+                                renderLayerContent(currentEpisodeIndex);
+                            }
+                            renderCallFlowBar();
+                        });
+                    });
+                    bar.querySelectorAll('[data-flow-depth]').forEach(btn => {
+                        btn.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            flowDepth = parseInt(btn.dataset.flowDepth, 10) || 1;
+                            persistSettingPatch({ flowDepth });
+                            recomputeCallFlowForEpisode(currentEpisodeIndex);
+                            const layer = document.getElementById(\`layer-\${currentEpisodeIndex}\`);
+                            if (layer) {
+                                cameraStates.delete(currentEpisodeIndex);
+                                autoFittedLayers.delete(currentEpisodeIndex);
+                                renderLayerContent(currentEpisodeIndex);
+                            }
+                            renderCallFlowBar();
+                        });
+                    });
+                }
+
+                function applyCallFlowOverlay(layer) {
+                    if (!layer || !activeFlowGraph) return;
+                    const nodesMap = activeFlowGraph.nodes || {};
+                    const normFp = (p) => String(p || '').replace(/\\\\/g, '/');
+                    const involvedFiles = new Set((activeFlowGraph.filePaths || []).map(normFp));
+
+                    layer.querySelectorAll('.folder-container').forEach(folderEl => {
+                        const hasInvolved = Array.from(folderEl.querySelectorAll('.file-group')).some(fg => involvedFiles.has(normFp(fg.dataset.filePath)));
+                        folderEl.classList.toggle('flow-dimmed', !hasInvolved);
+                    });
+
+                    layer.querySelectorAll('.file-group').forEach(fg => {
+                        const fp = fg.dataset.filePath;
+                        const isInvolved = involvedFiles.has(normFp(fp));
+                        fg.classList.toggle('flow-dimmed', !isInvolved);
+                        if (isInvolved && fg.classList.contains('display-title-only')) {
+                            fg.classList.remove('display-title-only');
+                            const ec = fg.querySelector('.entities-container');
+                            if (ec) ec.style.display = '';
+                        }
+                    });
+
+                    layer.querySelectorAll('.entity-item').forEach(item => {
+                        const fg = item.closest('.file-group');
+                        const fp = fg ? fg.dataset.filePath : '';
+                        const entPath = item.dataset.entityPath || item.dataset.originalIndex;
+                        const nodeKey = \`\${fp}::\${entPath}\`;
+                        const info = nodesMap[nodeKey];
+                        item.classList.remove('faded-out', 'flow-target', 'flow-caller', 'flow-callee', 'flow-both');
+                        item.querySelectorAll('.flow-role-badge').forEach(b => b.remove());
+                        const focusBtn = item.querySelector('.entity-focus-btn');
+                        if (focusBtn) {
+                            focusBtn.classList.remove('active');
+                            focusBtn.style.color = '';
+                        }
+
+                        if (!info) {
+                            item.classList.add('faded-out');
+                            return;
+                        }
+
+                        // Ensure enclosing class container is expanded & un-dimmed
+                        const enclosingClass = item.closest('.class-container');
+                        if (enclosingClass) {
+                            enclosingClass.classList.remove('class-collapsed', 'faded-out');
+                        }
+
+                        item.classList.add(\`flow-\${info.role}\`);
+                        item.dataset.flowKey = nodeKey;
+                        if (info.role === 'target' && focusBtn) {
+                            focusBtn.classList.add('active');
+                            focusBtn.style.color = '#FFC700';
+                        }
+
+                        const labelContainer = item.querySelector('.entity-label-container');
+                        if (labelContainer) {
+                            const badge = document.createElement('span');
+                            badge.className = \`flow-role-badge role-\${info.role}\`;
+                            if (info.role === 'target') badge.textContent = '◎ Focus';
+                            else if (info.role === 'caller') badge.textContent = info.depth > 1 ? \`← L\${info.depth}\` : '← Caller';
+                            else if (info.role === 'callee') badge.textContent = info.order ? \`#\${info.order} →\` : \`→ L\${info.depth}\`;
+                            else badge.textContent = info.order ? \`⇄ #\${info.order}\` : '⇄';
+                            labelContainer.appendChild(badge);
+                        }
+
+                        // Ensure caller cards show the exact line calling targetName (even in elements/title mode!)
+                        const fileState = getVisibleFileState(fp, currentEpisodeIndex);
+                        const entityObj = resolveEntityByPath(fileState, entPath);
+                        if (entityObj && (info.role === 'caller' || info.role === 'both')) {
+                            const matchSym = info.viaSymbol || activeFlowGraph.targetName;
+                            const snippet = extractFocusedSnippet(entityObj.content || '', matchSym, 8);
+                            let codeEl = item.querySelector('.entity-content code');
+                            if (!codeEl && snippet) {
+                                const pre = document.createElement('pre');
+                                pre.className = 'entity-content no-pan';
+                                codeEl = document.createElement('code');
+                                codeEl.className = 'language-' + getLanguageClass(fp);
+                                pre.appendChild(codeEl);
+                                const diffEl = item.querySelector('.diff-view');
+                                if (diffEl) item.insertBefore(pre, diffEl);
+                                else item.appendChild(pre);
+                            }
+                            if (codeEl && snippet) {
+                                try {
+                                    codeEl.innerHTML = window.hljs
+                                        ? hljs.highlight(snippet, { language: getLanguageClass(fp), ignoreIllegals: true }).value
+                                        : escapeHtml(snippet);
+                                } catch { codeEl.textContent = snippet; }
+                            }
+                            highlightSearchMatches(item, matchSym, true, 'search-match-highlight');
+                        } else if (info.role === 'target') {
+                            activeFlowGraph.callees.filter(c => c.depth === 1).slice(0, 12).forEach(c => {
+                                if (c.name) highlightSearchMatches(item, c.name, true, 'flow-callee-highlight');
+                            });
+                        }
+                    });
+                }
+
+                function renderCallFlowIsolate(layer, episodeIndex) {
+                    const ep = episodes[episodeIndex];
+                    if (!ep || !activeFlowGraph) return;
+
+                    const renderFlowCard = (nodeInfo, isTarget) => {
+                        const file = ep.files.find(f => f.filePath === nodeInfo.filePath);
+                        const entPath = nodeInfo.entityPath ?? String(nodeInfo.entityIndex);
+                        const entity = resolveEntityByPath(file, entPath);
+                        if (!entity) return '';
+                        const langClass = getLanguageClass(nodeInfo.filePath);
+                        const matchSym = nodeInfo.viaSymbol || activeFlowGraph.targetName;
+                        const snippetContent = isTarget
+                            ? (entity.content || '')
+                            : extractFocusedSnippet(entity.content || '', matchSym, 9);
+                        const entityForCard = {
+                            ...entity,
+                            type: entity.type === 'classe' ? 'class' : entity.type,
+                            label: nodeInfo.parentClassName ? \`\${nodeInfo.parentClassName}.\${entity.label}\` : entity.label,
+                            content: snippetContent
+                        };
+                        const badgeText = nodeInfo.role === 'target'
+                            ? '◎ Focus'
+                            : nodeInfo.role === 'caller'
+                                ? (nodeInfo.depth > 1 ? \`← L\${nodeInfo.depth}\` : '← Caller')
+                                : nodeInfo.role === 'callee'
+                                    ? (nodeInfo.order ? \`#\${nodeInfo.order} →\` : \`→ L\${nodeInfo.depth}\`)
+                                    : (nodeInfo.order ? \`⇄ #\${nodeInfo.order}\` : '⇄');
+                        return \`
+                            <div class="flow-isolate-card file-group" data-file-path="\${escapeAttr(nodeInfo.filePath)}" style="position: relative; width: 100% !important;">
+                                <div class="flow-isolate-filepath" title="\${escapeAttr(nodeInfo.filePath)}">\${escapeHtml(nodeInfo.filePath)} <span class="flow-role-badge role-\${nodeInfo.role}">\${badgeText}</span></div>
+                                <div class="entity-item flow-\${nodeInfo.role}" data-original-index="\${escapeAttr(entPath)}" data-entity-path="\${escapeAttr(entPath)}" data-flow-key="\${escapeAttr(nodeInfo.key)}" data-entity-signature="\${escapeAttr(entity.signature || entity.label)}" data-entity-label="\${escapeAttr(entity.label)}">
+                                    \${renderEntityContent(entityForCard, 'full', langClass)}
+                                </div>
+                            </div>
+                        \`;
+                    };
+
+                    const targetNode = activeFlowGraph.nodes[activeFlowGraph.targetKey];
+                    const callersHtml = activeFlowGraph.callers.length > 0
+                        ? activeFlowGraph.callers.map(c => renderFlowCard(c, false)).join('')
+                        : \`<div class="flow-empty-note">\${i18n.flowNoCallers}</div>\`;
+                    const targetHtml = targetNode ? renderFlowCard(targetNode, true) : '';
+                    const calleesHtml = activeFlowGraph.callees.length > 0
+                        ? activeFlowGraph.callees.map(c => renderFlowCard(c, false)).join('')
+                        : \`<div class="flow-empty-note">\${i18n.flowNoCallees}</div>\`;
+
+                    const showCallersCol = flowDirection === 'both' || flowDirection === 'callers';
+                    const showCalleesCol = flowDirection === 'both' || flowDirection === 'callees';
+
+                    layer.innerHTML = \`
+                        <div class="flow-isolate-stage">
+                            \${showCallersCol ? \`<div class="flow-column"><div class="flow-column-header col-callers">← \${i18n.flowCallers} (\${activeFlowGraph.callers.length})</div>\${callersHtml}</div>\` : ''}
+                            <div class="flow-column"><div class="flow-column-header col-target">◎ \${i18n.flowTargetCol}</div>\${targetHtml}</div>
+                            \${showCalleesCol ? \`<div class="flow-column"><div class="flow-column-header col-callees">→ \${i18n.flowCallees} (\${activeFlowGraph.callees.length})</div>\${calleesHtml}</div>\` : ''}
+                        </div>
+                    \`;
+
+                    layer.querySelectorAll('pre code').forEach(block => {
+                        try { if (window.hljs) hljs.highlightElement(block); } catch {}
+                    });
+
+                    // Highlight exact target symbol inside callers & direct project callees inside target
+                    layer.querySelectorAll('.entity-item.flow-caller, .entity-item.flow-both').forEach(el => {
+                        const info = activeFlowGraph.nodes[el.dataset.flowKey];
+                        const sym = (info && info.viaSymbol) || activeFlowGraph.targetName;
+                        highlightSearchMatches(el, sym, true, 'search-match-highlight');
+                    });
+                    const targetEl = layer.querySelector('.entity-item.flow-target');
+                    if (targetEl) {
+                        const fb = targetEl.querySelector('.entity-focus-btn');
+                        if (fb) { fb.classList.add('active'); fb.style.color = '#FFC700'; }
+                        activeFlowGraph.callees.filter(c => c.depth === 1).slice(0, 12).forEach(c => {
+                            if (c.name) highlightSearchMatches(targetEl, c.name, true, 'flow-callee-highlight');
+                        });
+                    }
+
+                    requestAnimationFrame(() => {
+                        drawCallFlowArrows(layer);
+                        fitLayerToContent(episodeIndex);
+                        autoFittedLayers.add(episodeIndex);
+                        requestAnimationFrame(() => drawCallFlowArrows(layer));
+                    });
+                }
+
+                function getBoxRelativeToLayer(el, layer) {
+                    if (!el || !layer) return null;
+                    let x = 0;
+                    let y = 0;
+                    let cur = el;
+                    let steps = 0;
+                    while (cur && cur !== layer && steps < 40) {
+                        x += cur.offsetLeft || 0;
+                        y += cur.offsetTop || 0;
+                        if (cur.offsetParent && cur.offsetParent !== layer) {
+                            x -= cur.offsetParent.scrollLeft || 0;
+                            y -= cur.offsetParent.scrollTop || 0;
+                        }
+                        cur = cur.offsetParent;
+                        steps++;
+                    }
+                    if (cur !== layer) return null;
+                    const w = el.offsetWidth || 0;
+                    const h = el.offsetHeight || 0;
+                    if (w === 0 && h === 0) return null;
+                    return {
+                        left: x,
+                        right: x + w,
+                        top: y,
+                        bottom: y + h,
+                        cx: x + w / 2,
+                        cy: y + h / 2
+                    };
+                }
+
+                let cachedFlowArrowGeometry = [];
+                let flowCanvasRafId = null;
+
+                function clearCallFlowCanvas() {
+                    cachedFlowArrowGeometry = [];
+                    if (flowCanvasRafId) {
+                        cancelAnimationFrame(flowCanvasRafId);
+                        flowCanvasRafId = null;
+                    }
+                    const cvs = document.getElementById('call-flow-canvas');
+                    if (cvs) {
+                        const ctx = cvs.getContext('2d');
+                        if (ctx) {
+                            ctx.setTransform(1, 0, 0, 1, 0, 0);
+                            ctx.clearRect(0, 0, cvs.width, cvs.height);
+                        }
+                    }
+                }
+
+                function schedulePaintCallFlowCanvas() {
+                    if (flowCanvasRafId) return;
+                    flowCanvasRafId = requestAnimationFrame(() => {
+                        flowCanvasRafId = null;
+                        paintCallFlowCanvas();
+                    });
+                }
+
+                function paintCallFlowCanvas() {
+                    const cvs = document.getElementById('call-flow-canvas');
+                    const container = document.getElementById('main-canvas-container');
+                    if (!cvs || !container) return;
+
+                    const w = container.clientWidth || 0;
+                    const h = container.clientHeight || 0;
+                    if (w <= 0 || h <= 0) return;
+
+                    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                    const targetW = Math.round(w * dpr);
+                    const targetH = Math.round(h * dpr);
+                    if (cvs.width !== targetW || cvs.height !== targetH) {
+                        cvs.width = targetW;
+                        cvs.height = targetH;
+                    }
+
+                    const ctx = cvs.getContext('2d');
+                    if (!ctx) return;
+                    ctx.setTransform(1, 0, 0, 1, 0, 0);
+                    ctx.clearRect(0, 0, cvs.width, cvs.height);
+
+                    if (!activeFlowGraph || cachedFlowArrowGeometry.length === 0) return;
+                    const inst = panzoomInstances.get(currentEpisodeIndex);
+                    const tr = (inst && inst.getTransform && inst.getTransform()) || { x: 0, y: 0, scale: 1 };
+                    const scale = tr.scale || 1;
+                    const tx = tr.x || 0;
+                    const ty = tr.y || 0;
+
+                    // Viewport bounds in layer-local coordinates for fast off-screen culling
+                    const vpMinX = (-tx) / scale - 160;
+                    const vpMinY = (-ty) / scale - 160;
+                    const vpMaxX = (w - tx) / scale + 160;
+                    const vpMaxY = (h - ty) / scale + 160;
+
+                    ctx.setTransform(dpr * scale, 0, 0, dpr * scale, dpr * tx, dpr * ty);
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+
+                    const invScale = 1 / Math.max(scale, 0.03);
+                    const strokeW = Math.min(28, Math.max(1.6, 2.2 / Math.sqrt(Math.max(scale, 0.05))));
+                    const headLen = Math.min(72, Math.max(9, 11 / Math.sqrt(Math.max(scale, 0.05))));
+                    const badgeR = Math.min(48, Math.max(9, 10 / Math.sqrt(Math.max(scale, 0.05))));
+
+                    for (let i = 0; i < cachedFlowArrowGeometry.length; i++) {
+                        const e = cachedFlowArrowGeometry[i];
+                        if (e.maxX < vpMinX || e.minX > vpMaxX || e.maxY < vpMinY || e.minY > vpMaxY) {
+                            continue;
+                        }
+
+                        ctx.save();
+                        ctx.strokeStyle = e.color;
+                        ctx.globalAlpha = 0.88;
+                        ctx.lineWidth = strokeW;
+                        if (e.dashed) {
+                            const dash = Math.min(48, Math.max(5, 6 * invScale * Math.sqrt(scale)));
+                            ctx.setLineDash([dash, dash * 0.75]);
+                        }
+                        ctx.beginPath();
+                        ctx.moveTo(e.x1, e.y1);
+                        ctx.bezierCurveTo(e.c1x, e.c1y, e.c2x, e.c2y, e.x2, e.y2);
+                        ctx.stroke();
+
+                        // Crisp directional arrowhead triangle at (x2, y2) tangent to Bezier end
+                        const angle = Math.atan2(e.y2 - e.c2y, e.x2 - e.c2x);
+                        ctx.setLineDash([]);
+                        ctx.fillStyle = e.color;
+                        ctx.globalAlpha = 0.95;
+                        ctx.beginPath();
+                        ctx.moveTo(e.x2, e.y2);
+                        ctx.lineTo(e.x2 - headLen * Math.cos(angle - 0.42), e.y2 - headLen * Math.sin(angle - 0.42));
+                        ctx.lineTo(e.x2 - headLen * Math.cos(angle + 0.42), e.y2 - headLen * Math.sin(angle + 0.42));
+                        ctx.closePath();
+                        ctx.fill();
+
+                        // Call sequence badge (#1, #2, #3...)
+                        if (e.order) {
+                            ctx.fillStyle = '#161b22';
+                            ctx.strokeStyle = e.color;
+                            ctx.lineWidth = Math.max(1.2, strokeW * 0.7);
+                            ctx.beginPath();
+                            ctx.arc(e.mx, e.my, badgeR, 0, Math.PI * 2);
+                            ctx.fill();
+                            ctx.stroke();
+
+                            ctx.fillStyle = e.color;
+                            ctx.font = \`700 \${Math.round(badgeR * 1.1)}px sans-serif\`;
+                            ctx.textAlign = 'center';
+                            ctx.textBaseline = 'middle';
+                            ctx.fillText(String(e.order), e.mx, e.my + badgeR * 0.06);
+                        }
+                        ctx.restore();
+                    }
+                }
+
+                function drawCallFlowArrows(layer) {
+                    if (!layer || !activeFlowGraph || !Array.isArray(activeFlowGraph.edges) || activeFlowGraph.edges.length === 0) {
+                        clearCallFlowCanvas();
+                        return;
+                    }
+
+                    const getNodeBox = (key) => {
+                        const el = layer.querySelector(\`.entity-item[data-flow-key="\${escapeAttr(key)}"]\`);
+                        if (!el) return null;
+                        let box = getBoxRelativeToLayer(el, layer);
+                        if (!box) {
+                            const fallback = el.closest('.class-container') || el.closest('.file-group');
+                            box = getBoxRelativeToLayer(fallback, layer);
+                        }
+                        return box;
+                    };
+
+                    const edgesOut = [];
+                    for (const edge of activeFlowGraph.edges) {
+                        if (edgesOut.length >= 200) break;
+                        const fromBox = getNodeBox(edge.fromKey);
+                        const toBox = getNodeBox(edge.toKey);
+                        if (!fromBox || !toBox) continue;
+
+                        const isCallerEdge = edge.role === 'caller';
+                        const color = isCallerEdge ? '#58a6ff' : '#3fb950';
+
+                        let x1, y1, x2, y2, c1x, c1y, c2x, c2y;
+                        const sameColumn = Math.abs(fromBox.cx - toBox.cx) < 120;
+                        if (sameColumn) {
+                            x1 = fromBox.right + 4;
+                            y1 = fromBox.cy;
+                            x2 = toBox.right + 4;
+                            y2 = toBox.cy;
+                            const bulge = Math.min(180, 48 + Math.abs(y2 - y1) * 0.22);
+                            c1x = x1 + bulge; c1y = y1;
+                            c2x = x2 + bulge; c2y = y2;
+                        } else if (fromBox.cx < toBox.cx) {
+                            x1 = fromBox.right + 4;
+                            y1 = fromBox.cy;
+                            x2 = toBox.left - 4;
+                            y2 = toBox.cy;
+                            const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
+                            c1x = x1 + dx; c1y = y1;
+                            c2x = x2 - dx; c2y = y2;
+                        } else {
+                            x1 = fromBox.left - 4;
+                            y1 = fromBox.cy;
+                            x2 = toBox.right + 4;
+                            y2 = toBox.cy;
+                            const dx = Math.max(40, Math.abs(x2 - x1) * 0.45);
+                            c1x = x1 - dx; c1y = y1;
+                            c2x = x2 + dx; c2y = y2;
+                        }
+
+                        const mx = 0.125 * x1 + 0.375 * c1x + 0.375 * c2x + 0.125 * x2;
+                        const my = 0.125 * y1 + 0.375 * c1y + 0.375 * c2y + 0.125 * y2;
+                        edgesOut.push({
+                            x1, y1, c1x, c1y, c2x, c2y, x2, y2, mx, my,
+                            minX: Math.min(x1, x2, c1x, c2x),
+                            maxX: Math.max(x1, x2, c1x, c2x),
+                            minY: Math.min(y1, y2, c1y, c2y),
+                            maxY: Math.max(y1, y2, c1y, c2y),
+                            color,
+                            dashed: edge.kind === 'ref',
+                            order: edge.order || 0
+                        });
+                    }
+
+                    cachedFlowArrowGeometry = edgesOut;
+                    paintCallFlowCanvas();
                 }
 
 
@@ -3644,6 +5892,101 @@ function renderFileGroup(file, position, episodeIndex) {
                     fileGroup.querySelectorAll('.entity-item').forEach(entityItem => {
                         highlightSearchMatches(entityItem, searchQuery);
                     });
+                }
+
+                function buildFolderFilesHtmlForPath(folderPath, episodeIndex) {
+                    const currentEpisode = episodes[episodeIndex];
+                    if (!currentEpisode || !Array.isArray(currentEpisode.files)) return '';
+                    const matchingFiles = [];
+                    for (const f of currentEpisode.files) {
+                        const norm = f.filePath.replace(/\\\\/g, '/');
+                        const lastSlash = norm.lastIndexOf('/');
+                        const fpFolder = lastSlash > -1 ? norm.substring(0, lastSlash) : '.';
+                        if (fpFolder === folderPath) {
+                            matchingFiles.push(resolveSlimFile(f, episodeIndex));
+                        }
+                    }
+                    if (matchingFiles.length === 0) return '';
+                    const visibleFiles = new Map(matchingFiles.map(f => [f.filePath, f]));
+                    const folderSettings = folderSpecificSettings.get(folderPath) || {};
+                    const sortedFilePaths = sortFiles(matchingFiles.map(f => f.filePath), visibleFiles, episodeIndex, folderSettings.sortMode || globalSortMode);
+                    const fileCount = sortedFilePaths.length;
+                    const folderCols = fileCount <= 3 ? 1 : fileCount <= 8 ? 2 : fileCount <= 18 ? 3 : 4;
+                    const colBuckets = Array.from({ length: folderCols }, () => '');
+                    let colIdx = 0;
+                    for (const fp of sortedFilePaths) {
+                        const file = visibleFiles.get(fp);
+                        if (!file) continue;
+                        const isInherited = currentEpisode.files.find(x => x.filePath === fp) === undefined;
+                        const fileToRender = isInherited ? { ...file, changeType: 'unchanged' } : file;
+                        colBuckets[colIdx % folderCols] += renderFileGroup(fileToRender, { x: 0, y: 0 }, episodeIndex);
+                        colIdx++;
+                    }
+                    return colBuckets
+                        .filter(b => b.length > 0)
+                        .map(b => \`<div class="files-column">\${b}</div>\`)
+                        .join('');
+                }
+
+                function highlightCodeBlocksChunked(rootEl) {
+                    if (!rootEl || !window.hljs) return;
+                    const blocks = Array.from(rootEl.querySelectorAll('pre code'));
+                    if (blocks.length === 0) return;
+                    const CHUNK = 12;
+                    let idx = 0;
+                    const step = () => {
+                        if (!rootEl.isConnected) return;
+                        const end = Math.min(idx + CHUNK, blocks.length);
+                        for (let i = idx; i < end; i++) {
+                            try { hljs.highlightElement(blocks[i]); } catch {}
+                        }
+                        idx = end;
+                        if (idx < blocks.length) requestAnimationFrame(step);
+                    };
+                    requestAnimationFrame(step);
+                }
+
+                // Instant in-place folder collapse/expand (< 1ms): never rebuilds or re-highlights other folders!
+                function applyFolderCollapseInPlace(folderEl, shouldCollapse) {
+                    if (!folderEl) return;
+                    const folderPath = folderEl.dataset.folderPath;
+                    if (!folderPath) return;
+                    const contentEl = folderEl.querySelector('.folder-content');
+                    const chevronBtn = folderEl.querySelector('.folder-collapse-btn');
+                    if (!contentEl) return;
+
+                    const currentlyCollapsed = folderEl.classList.contains('folder-collapsed');
+                    if (currentlyCollapsed === shouldCollapse) return;
+
+                    if (shouldCollapse) {
+                        const existingFiles = contentEl.querySelector('.files-section');
+                        if (existingFiles) existingFiles.remove();
+                        if (!contentEl.querySelector('.folder-collapsed-summary')) {
+                            const fileCount = parseInt(folderEl.dataset.fileCount || '0', 10);
+                            const changedCount = parseInt(folderEl.dataset.changedCount || '0', 10);
+                            const summary = document.createElement('div');
+                            summary.className = 'folder-collapsed-summary no-pan';
+                            summary.dataset.folderPath = folderPath;
+                            const span = document.createElement('span');
+                            span.textContent = \`\${fileCount} \${i18n.filesShort}\${changedCount > 0 ? \` · \${changedCount} \${i18n.changedShort}\` : ''}\`;
+                            summary.appendChild(span);
+                            contentEl.appendChild(summary);
+                        }
+                        folderEl.classList.add('folder-collapsed');
+                        if (chevronBtn) chevronBtn.textContent = '▸';
+                    } else {
+                        const existingSummary = contentEl.querySelector('.folder-collapsed-summary');
+                        if (existingSummary) existingSummary.remove();
+                        if (!contentEl.querySelector('.files-section')) {
+                            const filesSection = document.createElement('div');
+                            filesSection.className = 'files-section';
+                            filesSection.innerHTML = buildFolderFilesHtmlForPath(folderPath, currentEpisodeIndex);
+                            contentEl.appendChild(filesSection);
+                            highlightCodeBlocksChunked(filesSection);
+                        }
+                        folderEl.classList.remove('folder-collapsed');
+                        if (chevronBtn) chevronBtn.textContent = '▾';
+                    }
                 }
 
                 function handleMainCanvasClick(e) {
@@ -3683,10 +6026,19 @@ function renderFileGroup(file, position, episodeIndex) {
                                 tempDiv.innerHTML = newHtml;
                                 const newFileGroup = tempDiv.firstElementChild;
 
+                                const anchorFolder = fileGroup.closest('.folder-container');
                                 fileGroup.replaceWith(newFileGroup);
                                 
                                 newFileGroup.querySelectorAll('pre code').forEach(block => hljs.highlightElement(block));
-                                updateCanvasSize();
+                                const activeLayer = document.querySelector('.canvas-layer.active');
+                                if (activeLayer && globalLayoutMode === 'folder') {
+                                    resolveOverlapsAroundAnchor(activeLayer, anchorFolder);
+                                    if (activeFlowTarget && activeFlowGraph && flowMode === 'overlay') {
+                                        requestAnimationFrame(() => drawCallFlowArrows(activeLayer));
+                                    }
+                                } else {
+                                    updateCanvasSize();
+                                }
                             }
                             return;
                         }
@@ -3698,15 +6050,15 @@ function renderFileGroup(file, position, episodeIndex) {
                         const fileGroup = entityItem.closest('.file-group');
                         const filePath = fileGroup?.dataset.filePath;
                         
-                        const entityIndex = parseInt(entityItem.dataset.originalIndex, 10);
+                        const entityPath = entityItem.dataset.entityPath || entityItem.dataset.originalIndex;
                         const fileState = getVisibleFileState(filePath, currentEpisodeIndex);
+                        const entity = resolveEntityByPath(fileState, entityPath);
                         
-                        if (fileState && fileState.entities) {
-                            const entity = fileState.entities[entityIndex];
+                        if (entity) {
                             const diffView = entityItem.querySelector('.diff-view');
                             const contentView = entityItem.querySelector('.entity-content');
                             
-                            if (diffView.style.display === 'none') {
+                            if (diffView && diffView.style.display === 'none') {
                                 diffView.innerHTML = '<span style="color: var(--vscode-descriptionForeground); font-size: 11px;">' + i18n.loadingDiff + '</span>';
                                 diffView.style.display = 'block';
                                 if (contentView) contentView.style.display = 'none';
@@ -3728,9 +6080,36 @@ function renderFileGroup(file, position, episodeIndex) {
                                         diffView.innerHTML = '<span style="color: var(--vscode-errorForeground); font-size: 11px;">' + i18n.errorLoadingDiff + '</span>';
                                     }
                                 });
-                            } else {
+                            } else if (diffView) {
                                 diffView.style.display = 'none';
                                 if (contentView) contentView.style.display = 'block';
+                            }
+                        }
+                        return;
+                    }
+
+                    const classCollapseTrigger = e.target.closest('.class-header-row, .class-collapse-btn, .class-collapsed-summary');
+                    if (classCollapseTrigger) {
+                        e.stopPropagation();
+                        const classKey = classCollapseTrigger.dataset.classKey || classCollapseTrigger.closest('.class-container')?.dataset.classKey;
+                        const classContainer = classCollapseTrigger.closest('.class-container');
+                        if (classKey && classContainer) {
+                            const nowCollapsed = !classContainer.classList.contains('class-collapsed');
+                            classContainer.classList.toggle('class-collapsed', nowCollapsed);
+                            const btn = classContainer.querySelector('.class-collapse-btn');
+                            if (btn) btn.textContent = nowCollapsed ? '▸' : '▾';
+                            if (nowCollapsed) collapsedClasses.add(classKey);
+                            else collapsedClasses.delete(classKey);
+                            persistSettingPatch({ collapsedClasses: Array.from(collapsedClasses) });
+                            const activeLayer = document.querySelector('.canvas-layer.active');
+                            const anchorFolder = classContainer.closest('.folder-container');
+                            if (activeLayer && globalLayoutMode === 'folder') {
+                                resolveOverlapsAroundAnchor(activeLayer, anchorFolder);
+                                if (activeFlowTarget && activeFlowGraph && flowMode === 'overlay') {
+                                    requestAnimationFrame(() => drawCallFlowArrows(activeLayer));
+                                }
+                            } else {
+                                updateCanvasSize();
                             }
                         }
                         return;
@@ -3745,6 +6124,31 @@ function renderFileGroup(file, position, episodeIndex) {
                         return;
                     }
 
+                    const collapseTrigger = e.target.closest('.folder-collapse-btn, .folder-collapsed-summary');
+                    if (collapseTrigger) {
+                        e.stopPropagation();
+                        const folderEl = collapseTrigger.closest('.folder-container');
+                        const folderPath = collapseTrigger.dataset.folderPath || folderEl?.dataset.folderPath;
+                        if (folderPath && folderEl) {
+                            const willCollapse = !folderEl.classList.contains('folder-collapsed');
+                            if (willCollapse) collapsedFolders.add(folderPath);
+                            else collapsedFolders.delete(folderPath);
+                            applyFolderCollapseInPlace(folderEl, willCollapse);
+                            updateCollapseAllButtonLabel();
+                            persistSettingPatch({ collapsedFolders: Array.from(collapsedFolders) });
+                            updateCanvasSize();
+                            if (activeFlowTarget && activeFlowGraph && flowMode === 'overlay') {
+                                const activeLayer = document.querySelector('.canvas-layer.active');
+                                if (activeLayer) {
+                                    applyCallFlowOverlay(activeLayer);
+                                    spreadOverlappingFoldersForOverlay(activeLayer);
+                                    requestAnimationFrame(() => drawCallFlowArrows(activeLayer));
+                                }
+                            }
+                        }
+                        return;
+                    }
+
                 const focusBtn = e.target.closest('.entity-focus-btn');
                 if (focusBtn) {
                     e.stopPropagation();
@@ -3753,39 +6157,9 @@ function renderFileGroup(file, position, episodeIndex) {
                     
                     if (entityItem && fileGroup) {
                         const filePath = fileGroup.dataset.filePath;
-                        const entityIndex = parseInt(entityItem.dataset.originalIndex, 10);
-                        const fileState = getVisibleFileState(filePath, currentEpisodeIndex);
-                        
-                        if (fileState && fileState.entities && fileState.entities[entityIndex]) {
-                            const entity = fileState.entities[entityIndex];
-                            
-                            let searchQuery = entity.label;
-                            if (entity.type === 'function') {
-                                searchQuery = entity.label.split('(')[0].trim();
-                            }
-                            
-                            const searchInput = document.getElementById('search-input');
-                            
-                            if (currentFocusLabel === searchQuery) {
-                                searchInput.value = '';
-                                focusedEntities = [];
-                                currentFocusLabel = null;
-                                document.querySelectorAll('.entity-focus-btn.active').forEach(b => {
-                                    b.classList.remove('active');
-                                    b.style.color = '';
-                                });
-                                applyFocusMode();
-                            } else {
-                                currentFocusLabel = searchQuery;
-                                searchInput.value = searchQuery;
-                                document.querySelectorAll('.entity-focus-btn.active').forEach(b => {
-                                    b.classList.remove('active');
-                                    b.style.color = '';
-                                });
-                                focusBtn.classList.add('active');
-                                focusBtn.style.color = '#FFC700';
-                                searchInCurrentEpisode(searchQuery);
-                            }
+                        const entityPath = entityItem.dataset.entityPath || entityItem.dataset.originalIndex;
+                        if (filePath && entityPath !== undefined && entityPath !== '') {
+                            activateCallFlow(filePath, entityPath, true);
                         }
                     }
                     return;
@@ -3821,30 +6195,29 @@ function renderFileGroup(file, position, episodeIndex) {
                         
                         if (action === 'copy-element-content' && element && fileGroup) {
                             const filePath = fileGroup.dataset.filePath;
-                            const entityIndex = parseInt(element.dataset.originalIndex, 10);
+                            const entityPath = element.dataset.entityPath || element.dataset.originalIndex;
                             const fileState = getVisibleFileState(filePath, currentEpisodeIndex);
+                            const entity = resolveEntityByPath(fileState, entityPath);
                             
-                            if (fileState && fileState.entities && fileState.entities[entityIndex]) {
-                                const content = fileState.entities[entityIndex].content || '';
+                            if (entity) {
+                                const content = entity.content || '';
                                 navigator.clipboard.writeText(content);
                             }
                         } else if (action === 'open-at-element' && element && fileGroup) {
                             const filePath = fileGroup.dataset.filePath;
-                            const entityIndex = parseInt(element.dataset.originalIndex, 10);
+                            const entityPath = element.dataset.entityPath || element.dataset.originalIndex;
                             const fileState = getVisibleFileState(filePath, currentEpisodeIndex);
+                            const entity = resolveEntityByPath(fileState, entityPath);
 
-                            if (fileState && fileState.entities && fileState.entities[entityIndex]) {
-                                const entity = fileState.entities[entityIndex];
-                                if (typeof entity.startLine === 'number') {
-                                    vscode.postMessage({
-                                        command: 'chronex:evolutionMap.openFileAtLine',
-                                        payload: {
-                                            filePath: filePath,
-                                            lineNumber: entity.startLine,
-                                            episodeIndex: currentEpisodeIndex 
-                                        }
-                                    });
-                                }
+                            if (entity && typeof entity.startLine === 'number') {
+                                vscode.postMessage({
+                                    command: 'chronex:evolutionMap.openFileAtLine',
+                                    payload: {
+                                        filePath: filePath,
+                                        lineNumber: entity.startLine,
+                                        episodeIndex: currentEpisodeIndex 
+                                    }
+                                });
                             }
                         } else if (action === 'collect-versions' && element && fileGroup) {
                             const filePath = fileGroup.dataset.filePath;
@@ -3990,6 +6363,7 @@ function renderFileGroup(file, position, episodeIndex) {
                             } else {
                                 fileSpecificSettings.delete(filePath);
                             }
+                            persistSettingPatch({ fileSpecificSettings: Object.fromEntries(fileSpecificSettings) });
 
                             const fileData = getVisibleFileState(filePath, currentEpisodeIndex);
                             
@@ -4004,10 +6378,19 @@ function renderFileGroup(file, position, episodeIndex) {
                                 tempDiv.innerHTML = newHtml;
                                 const newFileGroup = tempDiv.firstElementChild;
 
+                                const anchorFolder = fileGroup.closest('.folder-container');
                                 fileGroup.replaceWith(newFileGroup);
                                 
                                 newFileGroup.querySelectorAll('pre code').forEach(block => hljs.highlightElement(block));
-                                updateCanvasSize();
+                                const activeLayer = document.querySelector('.canvas-layer.active');
+                                if (activeLayer && globalLayoutMode === 'folder') {
+                                    resolveOverlapsAroundAnchor(activeLayer, anchorFolder);
+                                    if (activeFlowTarget && activeFlowGraph && flowMode === 'overlay') {
+                                        requestAnimationFrame(() => drawCallFlowArrows(activeLayer));
+                                    }
+                                } else {
+                                    updateCanvasSize();
+                                }
                             }
                         } else if (folderContainer) {
                             const folderPath = folderContainer.dataset.folderPath;
@@ -4030,6 +6413,7 @@ function renderFileGroup(file, position, episodeIndex) {
                             } else {
                                 folderSpecificSettings.delete(folderPath);
                             }
+                            persistSettingPatch({ folderSpecificSettings: Object.fromEntries(folderSpecificSettings) });
                             
                             renderLayerContent(currentEpisodeIndex);
                         }
@@ -4110,12 +6494,25 @@ function renderFileGroup(file, position, episodeIndex) {
 
                         element.classList.add('folder-dragging');
                         document.body.style.cursor = 'grabbing';
+                        let arrowRafPending = false;
 
                         function onDragMove(moveEvent) {
+                            if ((moveEvent.buttons & 1) === 0) {
+                                onDragEnd();
+                                return;
+                            }
                             const dx = (moveEvent.clientX - startX) / transform.scale;
                             const dy = (moveEvent.clientY - startY) / transform.scale;
-                            element.style.left = \`\${elementStartX + dx}px\`;
-                            element.style.top = \`\${elementStartY + dy}px\`;
+                            element.style.left = \`\${Math.round(elementStartX + dx)}px\`;
+                            element.style.top = \`\${Math.round(elementStartY + dy)}px\`;
+                            if (activeFlowTarget && activeFlowGraph && flowMode === 'overlay' && !arrowRafPending) {
+                                arrowRafPending = true;
+                                requestAnimationFrame(() => {
+                                    arrowRafPending = false;
+                                    const activeLayer = document.querySelector('.canvas-layer.active');
+                                    if (activeLayer) drawCallFlowArrows(activeLayer);
+                                });
+                            }
                         }
 
                         function onDragEnd() {
@@ -4124,16 +6521,24 @@ function renderFileGroup(file, position, episodeIndex) {
                             document.body.style.cursor = '';
 
                             const path = element.dataset.folderPath;
-                            folderPositions.set(path, { x: element.offsetLeft, y: element.offsetTop });
+                            const epMap = getEpisodeFolderMap(currentEpisodeIndex);
+                            epMap[path] = { x: element.offsetLeft, y: element.offsetTop };
+                            persistEpisodeFolderPositions();
 
                             updateCanvasSize();
+                            if (activeFlowTarget && activeFlowGraph && flowMode === 'overlay') {
+                                const activeLayer = document.querySelector('.canvas-layer.active');
+                                if (activeLayer) drawCallFlowArrows(activeLayer);
+                            }
 
                             document.removeEventListener('mousemove', onDragMove);
                             document.removeEventListener('mouseup', onDragEnd);
+                            window.removeEventListener('blur', onDragEnd);
                         }
 
                         document.addEventListener('mousemove', onDragMove);
                         document.addEventListener('mouseup', onDragEnd);
+                        window.addEventListener('blur', onDragEnd);
                     } catch (error) {
                         console.error('Error during folder drag:', error);
                         panzoom.resume();
@@ -4188,6 +6593,13 @@ function renderFileGroup(file, position, episodeIndex) {
                         let rmbPanning = false;
                         let rmbLastX = 0;
                         let rmbLastY = 0;
+                        const stopRmbPan = () => {
+                            if (!rmbPanning) return;
+                            rmbPanning = false;
+                            canvasPanHost.style.cursor = '';
+                            saveCameraState(currentEpisodeIndex);
+                            schedulePersistCamera(currentEpisodeIndex);
+                        };
                         canvasPanHost.addEventListener('mousedown', (e) => {
                             if (e.button !== 2) return;
                             if (e.target && e.target.closest && e.target.closest('.no-pan')) return;
@@ -4199,6 +6611,10 @@ function renderFileGroup(file, position, episodeIndex) {
                         });
                         window.addEventListener('mousemove', (e) => {
                             if (!rmbPanning) return;
+                            if ((e.buttons & 2) === 0) {
+                                stopRmbPan();
+                                return;
+                            }
                             const dx = e.clientX - rmbLastX;
                             const dy = e.clientY - rmbLastY;
                             rmbLastX = e.clientX;
@@ -4206,15 +6622,17 @@ function renderFileGroup(file, position, episodeIndex) {
                             const inst = ensurePanzoom(currentEpisodeIndex);
                             if (inst && (dx !== 0 || dy !== 0)) {
                                 inst.moveBy(dx, dy, false);
-                                saveCameraState(currentEpisodeIndex);
+                                if (cachedFlowArrowGeometry.length > 0) {
+                                    schedulePaintCallFlowCanvas();
+                                }
                             }
                         });
                         window.addEventListener('mouseup', (e) => {
                             if (rmbPanning && e.button === 2) {
-                                rmbPanning = false;
-                                canvasPanHost.style.cursor = '';
+                                stopRmbPan();
                             }
                         });
+                        window.addEventListener('blur', stopRmbPan);
                     }
 
                     const sponsorBtn = document.getElementById('sponsor-btn');
@@ -4250,35 +6668,109 @@ function renderFileGroup(file, position, episodeIndex) {
 
                     const filesModeBtn = document.getElementById('files-mode-btn');
                     if (filesModeBtn) {
+                        updateFilesModeLabel();
                         filesModeBtn.addEventListener('click', () => {
                             showOnlyChanges = !showOnlyChanges;
+                            persistSettingPatch({ showOnlyChanges });
                             updateFilesModeLabel();
                             reloadCurrentEpisode();
                         });
                     }
 
+                    const foldersCollapseBtn = document.getElementById('folders-collapse-btn');
+                    if (foldersCollapseBtn) {
+                        foldersCollapseBtn.addEventListener('click', () => {
+                            const activeLayer = document.querySelector('.canvas-layer.active');
+                            const folders = activeLayer ? Array.from(activeLayer.children).filter(el => el.classList && el.classList.contains('folder-container')) : [];
+                            if (folders.length === 0) return;
+                            const allCollapsed = folders.every(f => f.classList.contains('folder-collapsed'));
+                            const willCollapse = !allCollapsed;
+                            folders.forEach(f => {
+                                const fp = f.dataset.folderPath;
+                                if (!fp) return;
+                                if (willCollapse) collapsedFolders.add(fp);
+                                else collapsedFolders.delete(fp);
+                                applyFolderCollapseInPlace(f, willCollapse);
+                            });
+                            updateCollapseAllButtonLabel();
+                            persistSettingPatch({ collapsedFolders: Array.from(collapsedFolders) });
+                            updateCanvasSize();
+                            if (activeFlowTarget && activeFlowGraph && flowMode === 'overlay') {
+                                applyCallFlowOverlay(activeLayer);
+                                spreadOverlappingFoldersForOverlay(activeLayer);
+                                requestAnimationFrame(() => drawCallFlowArrows(activeLayer));
+                            }
+                        });
+                    }
+
+                    const zoomByFactor = (factor) => {
+                        const inst = ensurePanzoom(currentEpisodeIndex);
+                        const container = document.getElementById('main-canvas-container');
+                        if (!inst || !container) return;
+                        const rect = container.getBoundingClientRect();
+                        const cx = rect.width / 2;
+                        const cy = rect.height / 2;
+                        const cur = inst.getTransform();
+                        const nextScale = Math.max(0.03, Math.min(2.5, (cur.scale || 1) * factor));
+                        inst.zoomAbs(cx, cy, nextScale);
+                        saveCameraState(currentEpisodeIndex);
+                        updateZoomIndicator(nextScale);
+                        schedulePersistCamera(currentEpisodeIndex);
+                    };
+
+                    const zoomInBtn = document.getElementById('zoom-in');
+                    if (zoomInBtn) zoomInBtn.addEventListener('click', () => zoomByFactor(1.25));
+                    const zoomOutBtn = document.getElementById('zoom-out');
+                    if (zoomOutBtn) zoomOutBtn.addEventListener('click', () => zoomByFactor(0.75));
+                    const fitViewBtn = document.getElementById('fit-view');
+                    if (fitViewBtn) {
+                        fitViewBtn.addEventListener('click', () => {
+                            fitLayerToContent(currentEpisodeIndex);
+                            autoFittedLayers.add(currentEpisodeIndex);
+                            schedulePersistCamera(currentEpisodeIndex);
+                        });
+                    }
+
+                    document.addEventListener('keydown', (e) => {
+                        if (e.key === 'Escape' && activeFlowTarget) {
+                            clearCallFlow();
+                        }
+                    });
+
                     document.getElementById('nav-up-btn').addEventListener('click', () => setActiveNode(activeNodeIndex - 1));
                     document.getElementById('nav-down-btn').addEventListener('click', () => setActiveNode(activeNodeIndex + 1));
+                    const navCenterBtn = document.getElementById('nav-center-btn');
+                    if (navCenterBtn) navCenterBtn.addEventListener('click', () => centerNavigatorOnNode(activeNodeIndex, true));
+                    const navZoomInBtn = document.getElementById('nav-zoom-in-btn');
+                    if (navZoomInBtn) navZoomInBtn.addEventListener('click', () => zoomNavigatorBy(1.2));
+                    const navZoomOutBtn = document.getElementById('nav-zoom-out-btn');
+                    if (navZoomOutBtn) navZoomOutBtn.addEventListener('click', () => zoomNavigatorBy(0.83));
+                    const navZoomPct = document.getElementById('nav-zoom-percent');
+                    if (navZoomPct) navZoomPct.addEventListener('click', () => resetNavigatorZoom());
+                    setupNavigatorCanvasInteractions();
+
                     document.getElementById('nav-toggle-btn').addEventListener('click', () => {
                         const panel = document.getElementById('navigator-panel');
-                        const navContent = document.getElementById('navigator-content');
                         panel.classList.toggle('collapsed');
-
-                        if (panel.classList.contains('collapsed')) {
-                            if (activeTrackId && trackColumns.has(activeTrackId)) {
-                                const collapsedWidth = 80;
-                                const containerMargin = 30;
-
-                                const activeTrackX = trackColumns.get(activeTrackId) * TRACK_WIDTH;
-                                const absoluteTrackX = containerMargin + activeTrackX;
-
-                                navContent.scrollLeft = absoluteTrackX - (collapsedWidth / 2);
-                            }
-                        }
-                        setTimeout(updateCanvasSize, 250);
+                        setTimeout(() => {
+                            centerNavigatorOnNode(activeNodeIndex, false);
+                            updateCanvasSize();
+                        }, 250);
                     });
                     
                     document.getElementById('reset-view').addEventListener('click', () => {
+                        const epKey = getEpisodeLayoutKey(currentEpisodeIndex);
+                        episodeFolderPositions.delete(epKey);
+                        folderPositions.clear();
+                        persistSettingPatch({
+                            folderPositions: {},
+                            episodeFolderPositions: Object.fromEntries(episodeFolderPositions),
+                            lastCamera: null,
+                            lastCameraEpisodeIndex: null
+                        });
+                        if (globalLayoutMode === 'folder') {
+                            renderLayerContent(currentEpisodeIndex);
+                        }
                         resetView();
                     });
                     
@@ -4460,6 +6952,21 @@ function renderFileGroup(file, position, episodeIndex) {
                         });
                     }
 
+                    const welcomeResumeBtn = document.getElementById('welcome-resume-btn');
+                    if (welcomeResumeBtn) {
+                        welcomeResumeBtn.addEventListener('click', (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            const resumeIdx = findSavedResumeNodeIndex();
+                            if (resumeIdx !== -1) {
+                                if (savedSettings.lastCamera && typeof savedSettings.lastCameraEpisodeIndex === 'number') {
+                                    restoredSavedCameraForEpisode = savedSettings.lastCameraEpisodeIndex;
+                                }
+                                setActiveNode(resumeIdx);
+                            }
+                        });
+                    }
+
                     const searchInput = document.getElementById('search-input');
                     if (searchInput) {
                         searchInput.addEventListener('keydown', (e) => {
@@ -4483,6 +6990,10 @@ function renderFileGroup(file, position, episodeIndex) {
                         resizeTimeout = setTimeout(() => {
                             updateCanvasSize();
                             restoreCameraState(currentEpisodeIndex);
+                            const flowBar = document.getElementById('call-flow-bar');
+                            if (flowBar && !flowBar.classList.contains('hidden')) {
+                                applyFlowBarGeometry(flowBar);
+                            }
                         }, 250);
                     });
                 }
@@ -4533,7 +7044,7 @@ function renderFileGroup(file, position, episodeIndex) {
                     const container = document.getElementById('metro-map-container');
                     if (!container || !mapNodes.length) return;
 
-                    const mapHeight = (mapNodes.length - 1) * PADDING_Y + 100;
+                    const mapHeight = (mapNodes.length - 1) * PADDING_Y + 140;
                     container.style.height = \`\${mapHeight}px\`;
 
                     const nodeYPosition = new Map();
@@ -4634,6 +7145,7 @@ function renderFileGroup(file, position, episodeIndex) {
 
                     let html = '';
                     let lastRenderedDate = null;
+                    const trackYRanges = [];
 
                     for (const [trackId, column] of trackColumns.entries()) {
                         const trackNodes = nodesByTrack.get(trackId) || [];
@@ -4646,6 +7158,7 @@ function renderFileGroup(file, position, episodeIndex) {
                         const height = endY - startY;
 
                         if (height >= 0) {
+                             trackYRanges.push({ col: column, startY, endY });
                              html += \`<div class="track-line-container" style="left: \${posX}px; top: \${startY}px; height: \${height}px; --track-color: \${trackColorVar};"></div>\`;
                         }
                     }
@@ -4722,19 +7235,39 @@ function renderFileGroup(file, position, episodeIndex) {
                             }
                             
                             const nodeIconOffset = 15;
+                            // Clear any parallel track lines running to the right of this node at the same vertical row
+                            let maxActiveColAtRow = column;
+                            for (let ri = 0; ri < trackYRanges.length; ri++) {
+                                const tr = trackYRanges[ri];
+                                if (posY >= tr.startY - 4 && posY <= tr.endY + 4 && tr.col > maxActiveColAtRow) {
+                                    maxActiveColAtRow = tr.col;
+                                }
+                            }
+                            const leaderW = Math.max(24, (maxActiveColAtRow - column) * TRACK_WIDTH + 24);
                             html += \`
-                                <div class="timestamp-container" style="top: \${posY}px; left: \${posX + nodeIconOffset}px; right: 20px;">
-                                    <div class="timestamp-line"></div>
+                                <div class="timestamp-container" style="top: \${posY}px; left: \${posX + nodeIconOffset}px;">
+                                    <div class="timestamp-line" style="width: \${leaderW}px;"></div>
                                     <div class="timestamp-text">\${displayStr}</div>
                                 </div>
                             \`;
                         }
                     });
 
+                    let maxCol = 0;
+                    for (const col of trackColumns.values()) { if (col > maxCol) maxCol = col; }
+                    navMapWidth = Math.max(320, (maxCol + 1) * TRACK_WIDTH + 280);
+                    navMapHeight = mapHeight;
+                    container.style.width = \`\${navMapWidth}px\`;
                     container.innerHTML = html;
+                    applyNavTransform(false);
                     
                     container.querySelectorAll('.metro-node').forEach(nodeEl => {
                         nodeEl.addEventListener('click', (e) => {
+                            if (navJustDragged) {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                return;
+                            }
                             e.preventDefault();
                             e.stopPropagation();
                             const nodeIndex = parseInt(nodeEl.dataset.nodeIndex, 10);
@@ -4750,24 +7283,219 @@ function renderFileGroup(file, position, episodeIndex) {
                     });
                 }
 
+                // --- Interactive Pannable & Zoomable Navigator Canvas ---
+                const navView = { x: 30, y: 0, scale: 1 };
+                let navMapWidth = 360;
+                let navMapHeight = 600;
+                let navJustDragged = false;
+                let navCanvasListenersBound = false;
+
+                function clampNavView() {
+                    const host = document.getElementById('navigator-content');
+                    if (!host) return;
+                    const vw = host.clientWidth || 300;
+                    const vh = host.clientHeight || 400;
+                    const scaledW = navMapWidth * navView.scale;
+                    const scaledH = navMapHeight * navView.scale;
+                    const minX = Math.min(30, vw - scaledW - 24);
+                    const maxX = Math.max(36, vw * 0.65);
+                    const minY = Math.min(0, vh - scaledH - 40);
+                    const maxY = Math.max(40, vh * 0.35);
+                    navView.x = Math.max(minX, Math.min(maxX, navView.x));
+                    navView.y = Math.max(minY, Math.min(maxY, navView.y));
+                }
+
+                function applyNavTransform(smooth = false) {
+                    const metro = document.getElementById('metro-map-container');
+                    if (!metro) return;
+                    clampNavView();
+                    metro.classList.toggle('nav-smooth', !!smooth);
+                    metro.style.transform = \`translate3d(\${Math.round(navView.x)}px, \${Math.round(navView.y)}px, 0) scale(\${navView.scale})\`;
+                    const pctEl = document.getElementById('nav-zoom-percent');
+                    if (pctEl) pctEl.textContent = Math.round(navView.scale * 100) + '%';
+                }
+
+                function centerNavigatorOnNode(index, smooth = true) {
+                    const host = document.getElementById('navigator-content');
+                    if (!host || !mapNodes || index < 0 || index >= mapNodes.length) return;
+                    const node = mapNodes[index];
+                    const col = trackColumns.get(node.trackId) || 0;
+                    const nodeX = col * TRACK_WIDTH;
+                    const nodeY = (index * PADDING_Y) + 50;
+                    const vw = host.clientWidth || 300;
+                    const vh = host.clientHeight || 400;
+                    // Place node around ~20% from left (or centered if collapsed) so timestamp to its right stays readable
+                    const panel = document.getElementById('navigator-panel');
+                    const targetScreenX = (panel && panel.classList.contains('collapsed')) ? (vw * 0.5) : Math.min(72, vw * 0.22);
+                    navView.x = targetScreenX - nodeX * navView.scale;
+                    navView.y = (vh * 0.45) - nodeY * navView.scale;
+                    applyNavTransform(smooth);
+                }
+
+                function autoSlideNavXToVisibleBranch() {
+                    const host = document.getElementById('navigator-content');
+                    if (!host || !mapNodes || mapNodes.length === 0) return;
+                    const vw = host.clientWidth || 300;
+                    const vh = host.clientHeight || 400;
+                    const topY = (-navView.y) / navView.scale;
+                    const botY = (vh - navView.y) / navView.scale;
+
+                    let minNodeX = Infinity;
+                    let maxNodeX = -Infinity;
+                    let count = 0;
+                    for (let i = 0; i < mapNodes.length; i++) {
+                        const y = (i * PADDING_Y) + 50;
+                        if (y < topY - PADDING_Y || y > botY + PADDING_Y) continue;
+                        const x = (trackColumns.get(mapNodes[i].trackId) || 0) * TRACK_WIDTH;
+                        if (x < minNodeX) minNodeX = x;
+                        if (x > maxNodeX) maxNodeX = x;
+                        count++;
+                    }
+                    if (count === 0 || !isFinite(minNodeX)) return;
+
+                    // If the visible branch drifted off to the right or left, gently glide it into view!
+                    const screenMinX = minNodeX * navView.scale + navView.x;
+                    const screenMaxX = maxNodeX * navView.scale + navView.x;
+                    const desiredLeft = Math.min(56, vw * 0.2);
+                    if (screenMinX > vw - 120 || screenMaxX < 20) {
+                        const targetX = desiredLeft - minNodeX * navView.scale;
+                        navView.x += (targetX - navView.x) * 0.35;
+                    }
+                }
+
+                function zoomNavigatorBy(factor, clientX, clientY) {
+                    const host = document.getElementById('navigator-content');
+                    if (!host) return;
+                    const rect = host.getBoundingClientRect();
+                    const px = (typeof clientX === 'number' ? clientX - rect.left : rect.width / 2);
+                    const py = (typeof clientY === 'number' ? clientY - rect.top : rect.height / 2);
+                    const prevScale = navView.scale;
+                    const nextScale = Math.max(0.35, Math.min(1.6, Number((prevScale * factor).toFixed(3))));
+                    if (nextScale === prevScale) return;
+                    const worldX = (px - navView.x) / prevScale;
+                    const worldY = (py - navView.y) / prevScale;
+                    navView.scale = nextScale;
+                    navView.x = px - worldX * nextScale;
+                    navView.y = py - worldY * nextScale;
+                    applyNavTransform(false);
+                }
+
+                function resetNavigatorZoom() {
+                    navView.scale = 1;
+                    centerNavigatorOnNode(activeNodeIndex, true);
+                }
+
+                function setupNavigatorCanvasInteractions() {
+                    if (navCanvasListenersBound) return;
+                    const host = document.getElementById('navigator-content');
+                    if (!host) return;
+                    navCanvasListenersBound = true;
+
+                    let dragging = false;
+                    let dragButton = -1;
+                    let startX = 0;
+                    let startY = 0;
+                    let lastX = 0;
+                    let lastY = 0;
+                    let moved = false;
+
+                    const stopDrag = () => {
+                        if (!dragging) return;
+                        dragging = false;
+                        dragButton = -1;
+                        host.classList.remove('nav-panning');
+                        if (moved) {
+                            navJustDragged = true;
+                            setTimeout(() => { navJustDragged = false; }, 60);
+                        }
+                    };
+
+                    host.addEventListener('mousedown', (e) => {
+                        if (e.button !== 0 && e.button !== 2) return;
+                        dragging = true;
+                        dragButton = e.button;
+                        moved = false;
+                        startX = lastX = e.clientX;
+                        startY = lastY = e.clientY;
+                    });
+
+                    window.addEventListener('mousemove', (e) => {
+                        if (!dragging) return;
+                        const mask = dragButton === 2 ? 2 : 1;
+                        if ((e.buttons & mask) === 0) {
+                            stopDrag();
+                            return;
+                        }
+                        const dx = e.clientX - lastX;
+                        const dy = e.clientY - lastY;
+                        if (!moved && (Math.abs(e.clientX - startX) > 4 || Math.abs(e.clientY - startY) > 4)) {
+                            moved = true;
+                            host.classList.add('nav-panning');
+                        }
+                        if (moved) {
+                            lastX = e.clientX;
+                            lastY = e.clientY;
+                            navView.x += dx;
+                            navView.y += dy;
+                            applyNavTransform(false);
+                        }
+                    });
+
+                    window.addEventListener('mouseup', () => stopDrag());
+                    window.addEventListener('blur', () => stopDrag());
+
+                    host.addEventListener('wheel', (e) => {
+                        e.preventDefault();
+                        const dy = e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY;
+                        const dx = e.deltaMode === 1 ? e.deltaX * 32 : e.deltaX;
+                        if (e.ctrlKey) {
+                            const factor = dy < 0 ? 1.12 : 0.89;
+                            zoomNavigatorBy(factor, e.clientX, e.clientY);
+                        } else if (e.shiftKey) {
+                            navView.x -= dy;
+                            applyNavTransform(false);
+                        } else {
+                            navView.y -= dy;
+                            if (dx) navView.x -= dx;
+                            autoSlideNavXToVisibleBranch();
+                            applyNavTransform(false);
+                        }
+                    }, { passive: false });
+                }
+
+                function getNodePersistenceKey(node) {
+                    if (!node) return null;
+                    const epId = node.data && typeof node.data.episodeId === 'number' ? node.data.episodeId : '';
+                    return \`\${node.trackId || ''}:\${node.type || ''}:\${epId}:\${node.timestamp || ''}\`;
+                }
+
+                function findSavedResumeNodeIndex() {
+                    if (!savedSettings.lastActiveNodeKey || !Array.isArray(mapNodes)) return -1;
+                    const idx = mapNodes.findIndex(n =>
+                        (n.type === 'EPISODE_START' || n.type === 'CHECKPOINT')
+                        && getNodePersistenceKey(n) === savedSettings.lastActiveNodeKey
+                    );
+                    return idx;
+                }
+
                 function setActiveNode(index, scroll = true) {
                     if (index < 0 || index >= mapNodes.length) return;
                     activeNodeIndex = index;
+                    const targetNode = mapNodes[index];
+                    if (targetNode && (targetNode.type === 'EPISODE_START' || targetNode.type === 'CHECKPOINT')) {
+                        const persistNodeKey = getNodePersistenceKey(targetNode);
+                        if (persistNodeKey) {
+                            savedSettings.lastActiveNodeKey = persistNodeKey;
+                            persistSettingPatch({ lastActiveNodeKey: persistNodeKey });
+                        }
+                    }
                     
                     document.querySelectorAll('.metro-node').forEach((nodeEl) => {
                         nodeEl.classList.toggle('active', parseInt(nodeEl.dataset.nodeIndex, 10) === index);
                     });
                     
                     if (scroll) {
-                        const activeNodeElement = document.querySelector(\`.metro-node[data-node-index="\${index}"]\`);
-                        const container = document.getElementById('navigator-content');
-                        if (activeNodeElement && container) {
-                            const targetTop = activeNodeElement.offsetTop - (container.clientHeight / 2) + (activeNodeElement.clientHeight / 2);                            
-                            container.scrollTo({
-                                top: targetTop,
-                                behavior: 'smooth'
-                            });
-                        }
+                        centerNavigatorOnNode(index, true);
                     }
 
                     const activeNode = mapNodes[index];
@@ -4939,7 +7667,20 @@ function renderFileGroup(file, position, episodeIndex) {
                     renderNavigator(); 
                     
                     if (!isRefresh) {
-                        const startIndex = globalInitialEpisode === 'end' && mapNodes.length > 0 ? mapNodes.length - 1 : 0;                        
+                        const rootTrackIndex = mapNodes.findIndex(n => n.type === 'TRACK_START' && !n.parentId);
+                        const welcomeStartIndex = rootTrackIndex !== -1 ? rootTrackIndex : 0;
+                        let startIndex = welcomeStartIndex;
+                        if (globalInitialEpisode === 'end' && mapNodes.length > 0) {
+                            startIndex = mapNodes.length - 1;
+                        } else if (globalInitialEpisode === 'resume') {
+                            const foundIdx = findSavedResumeNodeIndex();
+                            if (foundIdx !== -1) {
+                                startIndex = foundIdx;
+                                if (savedSettings.lastCamera && typeof savedSettings.lastCameraEpisodeIndex === 'number') {
+                                    restoredSavedCameraForEpisode = savedSettings.lastCameraEpisodeIndex;
+                                }
+                            }
+                        }
                         if (!isInitialized) {
                             setupEventListeners();
                             setupResizer();
@@ -4973,7 +7714,7 @@ function renderFileGroup(file, position, episodeIndex) {
                     if (showAddedCheckbox) showAddedCheckbox.checked = globalShowAddedAsFull;
                     const showModifiedCheckbox = document.getElementById('setting-show-modified');
                     if (showModifiedCheckbox) showModifiedCheckbox.checked = globalShowModifiedAsFull;
-                    resetView();                    
+                    updateFilesModeLabel();
                 }
 
                 document.addEventListener('DOMContentLoaded', () => {

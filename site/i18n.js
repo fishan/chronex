@@ -1498,4 +1498,92 @@ window.CHRONEX_CURRENCY = {
       Object.assign(window.CHRONEX_I18N[lang], playbookTitles[lang]);
     }
   }
+
+  const v013Updates = {
+    en: {
+      card3Title: "🗺️ Visual Evolution Map & Call Flow",
+      card3Desc: "Watch files, collapsible classes, and functions evolve on a Skyline Masonry canvas. Trace Call & Dependency Flow in Overlay or 3-column Isolate mode with GPU arrows, pan/zoom the Metro Navigator, and collect every version of any function.",
+      aiModeDesc: "Enabled by default once tracking starts (toggleable via the robot icon). Edits written by agents on disk are batched into commits marked source: \"ai\" with zero \"modified outside of VS Code\" dialogs — while your own typing stays untouched.",
+      gif3Desc: "AI Mode is enabled by default to automatically capture edits made by external AI agents on disk without dialogs, then inspect every episode visually on the upgraded Evolution Map with collapsible classes and instant startup.",
+      gif7Title: "Evolution Map — Interactive Call & Dependency Flow",
+      gif7Desc: "Click ◎ on any function or method to auto-zoom onto linked callers and callees with numbered curved arrows, switch to a clean 3-column Isolate Flow stage, trace multi-hop chains, and drag or resize the Focus Bar between 3 rows and 1 row."
+    },
+    ru: {
+      card3Title: "🗺️ Карта Эволюции и Фокус связей",
+      card3Desc: "Наблюдайте эволюцию файлов, сворачиваемых классов и функций на Skyline Masonry холсте. Исследуйте граф вызовов в Overlay или 3-колоночном Isolate Flow со стрелками на GPU, двигайте холст навигации и собирайте все версии любой функции.",
+      aiModeDesc: "Включён по умолчанию при старте отслеживания (переключается кнопкой робота). Правки агентов на диске автоматически собираются в коммиты source: \"ai\" без диалогов «файл изменён вне VS Code», не мешая вашей работе.",
+      gif3Desc: "AI Mode работает по умолчанию, автоматически фиксируя правки внешних ИИ-агентов на диске без диалогов, а обновлённая Карта Эволюции с мгновенным стартом и сворачиваемыми классами наглядно показывает каждый эпизод.",
+      gif7Title: "Карта Эволюции — Интерактивный фокус вызовов и связей",
+      gif7Desc: "Нажмите ◎ у любой функции или метода — Overlay приблизит связанные элементы с пронумерованными стрелками, переключитесь на 3-колоночный Isolate Flow, раскройте цепочки вызовов и перетаскивайте или меняйте ширину панели фокуса (3 ↔ 1 строка)."
+    },
+    zh: {
+      card3Title: "🗺️ 可视化演化图与调用流聚焦",
+      card3Desc: "在 Skyline 瀑布流画布上直观查看文件、可折叠类与函数的演进。支持叠加与三列隔离两种调用流模式、GPU 曲线箭头、可拖放缩放的地铁导航画布，并可汇总任意函数的全部历史版本。",
+      aiModeDesc: "开启追踪后默认启用（可点击机器人图标切换）。AI 代理在磁盘上的修改会自动批量提交并标记为 source: \"ai\"，零弹窗打扰，同时不影响你的正常编辑。",
+      gif3Desc: "AI 模式默认开启，自动捕获外部 AI 代理直接写入磁盘的修改且无弹窗，并在全新升级的演化图中以秒开速度与可折叠类视图直观审查每个阶段。",
+      gif7Title: "演化图 — 交互式调用与依赖流聚焦",
+      gif7Desc: "点击任意函数或方法的 ◎ 即可自动缩放聚焦关联调用关系并绘制带序号的曲线箭头，切换至清爽三列隔离流、展开多跳调用链，并自由拖动与调整焦点控制栏宽度（3 行 ↔ 1 行）。"
+    },
+    ja: {
+      card3Title: "🗺️ 進化マップ & 呼び出しフロー",
+      card3Desc: "Skyline Masonry キャンバス上でファイル・折りたたみクラス・関数の進化を可視化。オーバーレイ / 3列分離の呼び出しフロー、GPU 矢印、パン＆ズーム対応ナビゲータ、関数の全バージョン収集に対応。",
+      aiModeDesc: "トラッキング開始時から標準でオン（ロボットアイコンで切替可能）。エージェントのディスク編集をダイアログなしで source: \"ai\" として自動コミットし、通常編集には干渉しません。",
+      gif3Desc: "AI モードは標準で有効になっており、外部 AI エージェントのディスク変更をダイアログなしで自動記録。高速起動と折りたたみクラスを備えた進化マップで各エピソードを直感的に確認できます。",
+      gif7Title: "進化マップ — インタラクティブ呼び出し・依存フロー",
+      gif7Desc: "関数やメソッドの ◎ をクリックすると関連要素へ自動ズームして番号付き矢印を表示。3列の分離フローへの切替、多段チェーン追跡、3行↔1行の幅変更＆ドラッグ可能な操作バーを備えています。"
+    },
+    hi: {
+      card3Title: "🗺️ विज़ुअल इवोल्यूशन मैप और कॉल फ़्लो",
+      card3Desc: "Skyline Masonry कैनवास पर फ़ाइलों, कोलैप्सिबल क्लास और फ़ंक्शंस का विकास देखें। GPU तीरों के साथ Overlay या 3-कॉलम Isolate कॉल फ़्लो, पैन/ज़ूम नेविगेटर और किसी भी फ़ंक्शन के सभी संस्करण एक जगह पाएँ।",
+      aiModeDesc: "ट्रैकिंग शुरू होते ही डिफ़ॉल्ट रूप से चालू (रोबोट आइकन से टॉगल करें)। डिस्क पर एजेंट के बदलाव बिना किसी पॉपअप के source: \"ai\" कमिट में सेव होते हैं।",
+      gif3Desc: "AI मोड डिफ़ॉल्ट रूप से सक्रिय रहता है और बाहरी AI एजेंट्स के डिस्क बदलाव बिना डायलॉग ऑटो-रिकॉर्ड करता है, जिन्हें आप तेज़ इवोल्यूशन मैप और कोलैप्सिबल क्लास के साथ देख सकते हैं।",
+      gif7Title: "इवोल्यूशन मैप — इंटरएक्टिव कॉल और डिपेंडेंसी फ़्लो",
+      gif7Desc: "किसी भी फ़ंक्शन या मेथड पर ◎ क्लिक करें — Overlay संबंधित कॉल पर ऑटो-ज़ूम कर क्रमबद्ध तीर दिखाता है; 3-कॉलम Isolate Flow और Chain गहराई पर स्विच करें तथा फ़ोकस बार को ड्रैग व रीसाइज़ करें (3 ↔ 1 पंक्ति)।"
+    },
+    fr: {
+      card3Title: "🗺️ Carte d'Évolution & Flux d'appels",
+      card3Desc: "Observez l'évolution des fichiers, classes repliables et fonctions sur un canevas Skyline Masonry. Tracez les flux d'appels en mode Superposition ou Isolé 3 colonnes avec flèches GPU et navigateur interactif.",
+      aiModeDesc: "Activé par défaut dès le suivi démarré (désactivable via l'icône robot). Les écritures disque des agents sont groupées en commits source: \"ai\" sans fenêtres modales, tout en préservant votre édition normale.",
+      gif3Desc: "Le Mode IA est actif par défaut pour capturer automatiquement les modifications disque des agents IA sans boîte de dialogue, puis inspectez chaque épisode sur la Carte d'Évolution rapide à classes repliables.",
+      gif7Title: "Carte d'Évolution — Flux d'appels & dépendances interactif",
+      gif7Desc: "Cliquez sur ◎ sur n'importe quelle fonction pour zoomer sur ses appelants et appelés avec flèches numérotées, passez en vue Isolée 3 colonnes, explorez les chaînes multi-sauts et déplacez/redimensionnez la barre focus (3 ↔ 1 ligne)."
+    },
+    de: {
+      card3Title: "🗺️ Evolutionskarte & Aufruffluss",
+      card3Desc: "Verfolge Dateien, klappbare Klassen und Funktionen auf einer Skyline-Masonry-Leinwand. Analysiere Aufrufflüsse im Overlay- oder 3-Spalten-Isoliert-Modus mit GPU-Pfeilen und zoombarem Metro-Navigator.",
+      aiModeDesc: "Standardmäßig aktiv, sobald die Aufzeichnung läuft (über das Roboter-Symbol umschaltbar). Dateiänderungen von KI-Agenten werden ohne Dialoge als source: \"ai\" erfasst, während dein eigenes Tippen unberührt bleibt.",
+      gif3Desc: "Der KI-Modus ist standardmäßig aktiv und erfasst Änderungen externer KI-Agenten auf der Festplatte ohne Dialoge — anschließend prüfst du jede Episode auf der blitzschnellen Evolutionskarte mit klappbaren Klassen.",
+      gif7Title: "Evolutionskarte — Interaktiver Aufruf- & Abhängigkeitsfluss",
+      gif7Desc: "Klicke auf ◎ bei jeder Funktion, um automatisch auf verknüpfte Aufrufer und Aufgerufene mit nummerierten Pfeilen zu zoomen, wechsle in die 3-Spalten-Ansicht, folge Ketten und ziehe/skaliere die Fokus-Leiste (3 ↔ 1 Zeile)."
+    },
+    es: {
+      card3Title: "🗺️ Mapa de Evolución y Flujo de llamadas",
+      card3Desc: "Observa archivos, clases plegables y funciones en un lienzo Skyline Masonry. Traza flujos de llamadas en modo Superposición o Aislado de 3 columnas con flechas GPU y navegador Metro interactivo.",
+      aiModeDesc: "Activo por defecto al iniciar el seguimiento (alternable con el icono del robot). Las ediciones en disco de agentes IA se agrupan en commits source: \"ai\" sin diálogos molestos.",
+      gif3Desc: "El Modo IA viene activado por defecto para registrar automáticamente los cambios en disco de agentes IA sin diálogos, y revisar cada episodio en el Mapa de Evolución instantáneo con clases plegables.",
+      gif7Title: "Mapa de Evolución — Flujo interactivo de llamadas y dependencias",
+      gif7Desc: "Pulsa ◎ en cualquier función o método para enfocar automáticamente sus llamadas con flechas numeradas, cambia a Flujo aislado de 3 columnas, recorre cadenas y arrastra o redimensiona la barra de foco (3 ↔ 1 fila)."
+    },
+    pt: {
+      card3Title: "🗺️ Mapa de Evolução e Fluxo de Chamadas",
+      card3Desc: "Acompanhe arquivos, classes recolhíveis e funções em um canvas Skyline Masonry. Trace o fluxo de chamadas em Sobreposição ou Fluxo Isolado em 3 colunas com setas GPU e navegador Metro interativo.",
+      aiModeDesc: "Ativado por padrão ao iniciar o rastreamento (alternável pelo ícone do robô). Edições de agentes no disco viram commits source: \"ai\" sem diálogos intrusivos, sem interferir na sua edição.",
+      gif3Desc: "O Modo IA vem ativo por padrão para registrar automaticamente alterações em disco feitas por agentes de IA sem diálogos e inspecionar cada episódio no Mapa de Evolução rápido com classes recolhíveis.",
+      gif7Title: "Mapa de Evolução — Fluxo Interativo de Chamadas e Dependências",
+      gif7Desc: "Clique em ◎ em qualquer função ou método para dar zoom automático nos vínculos com setas numeradas, alterne para Fluxo Isolado em 3 colunas, explore cadeias e arraste ou redimensione a barra de foco (3 ↔ 1 linha)."
+    },
+    it: {
+      card3Title: "🗺️ Mappa di Evoluzione e Flusso Chiamate",
+      card3Desc: "Osserva file, classi comprimibili e funzioni su un canvas Skyline Masonry. Traccia il flusso chiamate in Sovrapposizione o Flusso Isolato a 3 colonne con frecce GPU e navigatore Metro interattivo.",
+      aiModeDesc: "Attiva di default all'avvio del tracciamento (disattivabile dall'icona robot). Le modifiche su disco degli agenti IA diventano commit source: \"ai\" senza finestre modali, lasciando intatto il tuo lavoro.",
+      gif3Desc: "La Modalità IA è attiva di default per catturare automaticamente le modifiche su disco degli agenti IA senza dialoghi, da esplorare subito sulla Mappa di Evoluzione istantanea con classi comprimibili.",
+      gif7Title: "Mappa di Evoluzione — Flusso interattivo chiamate e dipendenze",
+      gif7Desc: "Clicca ◎ su una funzione o metodo per inquadrare automaticamente i collegamenti con frecce numerate, passa al Flusso Isolato a 3 colonne, segui le catene e trascina o ridimensiona la barra focus (3 ↔ 1 riga)."
+    }
+  };
+  for (const lang of Object.keys(v013Updates)) {
+    if (window.CHRONEX_I18N[lang]) {
+      Object.assign(window.CHRONEX_I18N[lang], v013Updates[lang]);
+    }
+  }
 })();

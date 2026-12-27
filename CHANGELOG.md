@@ -2,6 +2,30 @@
 
 All notable changes to the "Chronex" extension will be documented in this file.
 
+## [0.1.3] - 2026-12-27
+
+### Added
+- **Interactive Call & Dependency Flow in Evolution Map (`callGraph.ts`, `EvolutionMapManager.ts`)**:
+  - Click **`◎`** on any function, class, or method to trace exact AST-resolved callers and callees (including nested class methods, with built-in/stdlib/comment/docstring/`.txt` filtering and zero class-hub multi-hop explosion).
+  - **Overlay Mode**: Automatically zooms strictly onto focused elements, auto-expands only flow-involved folders while keeping unrelated folders collapsed, temporarily spreads any overlapping folders (`48px` clearance) without mutating saved user positions, draws GPU-accelerated viewport `<canvas>` Bezier arrows with numbered call-sequence badges (`#1`, `#2`, `#3`…), and cleanly restores original folder positions and collapsed states on **Exit Flow**.
+  - **Isolate Flow Mode**: Clean 3-column `← Callers` → `◎ Focus Target` → `Callees →` stage with focused call-site snippets, gold target highlighting, green callee highlighting, and clickable readable card expansion (`720px` `white-space: pre`).
+  - **Direction, Depth & Draggable/Resizable Focus Control Bar**: Switch between **Both / Callers / Callees**, **1 hop / 2 hops / Chain**, and drag or horizontally resize the floating Focus Bar smoothly between compact **3-row** mode and single-line **1-row** mode (double-click handle to toggle; position and width persist across sessions).
+- **Skyline Masonry Folder Packing, Persistent Per-Episode Layout & Collapsible Classes (`EvolutionMapManager.ts`, `ParserService.ts`, `HistoryService.ts`)**:
+  - Compact 2D Skyline Masonry folder placement + multi-column `.files-column` layout inside large folders.
+  - Per-episode persistent folder positions (`episodeFolderPositions`) so collapsing/expanding folders never re-shuffles the canvas; instant `<5 ms` in-place folder collapse/expand (`applyFolderCollapseInPlace`) and zero-jump in-place file/class expansion (`resolveOverlapsAroundAnchor`).
+  - Pure folder-like collapsible `.class-container` headers with member counts, per-method diff status (`added`/`modified`/`deleted`/`renamed`), and zero duplicate `__init__` rendering.
+- **Interactive Metro Navigator Canvas (`EvolutionMapManager.ts`)**:
+  - Pan and zoom the left track/episode metro graph via mouse drag, wheel scroll with automatic horizontal glide along deep branches, `−`/`100%`/`+`/`◎` controls, parallel-track-safe timestamp leaders, and a localized control legend across all 10 languages.
+- **Instant Welcome Screen & Resume Last Viewed**: Opening Evolution Map renders instantly (<200 ms, zero blocking episode replay on open) with a **Resume Last Viewed** button restoring the last viewed episode and camera transform.
+
+### Performance
+- **20× Faster Episode Loading (`HistoryService.ts`)**: Skipped redundant intermediate reconstructions before overlapping legacy episodes and cached validated chunk paths in `readChunk()` — reducing heavy episode load times from ~120 s down to ~5 s, accompanied by live stage progress (`replay` / `parse` / `enrich`).
+- **Lag-Free Panning with Call Flow Arrows**: Replaced DOM `<svg>` overlays with a viewport-culled DPR-aware HTML5 `<canvas>` overlay (`#call-flow-canvas`).
+
+### Changed
+- **AI Mode Enabled by Default (`package.json`, `ChronicleService.ts`)**: `chronex.aiMode.enabled` now defaults to `true` so edits made by external AI coding agents are captured automatically out of the box.
+- **`.chronex` Excluded by Default (`utils.ts`, `ChronicleService.ts`, `disk-reader.ts`, `EvolutionMapManager.ts`, `package.json`)**: Added `isChronexInternalPath()` ensuring `.chronex`, `.chronicles`, and `.workshop` are always excluded from tracking, MCP untracked file scans, and Evolution Map display.
+
 ## [0.0.14] - 2026-12-24
 
 ### Security

@@ -51,6 +51,8 @@ export class HistoryService {
     private episodesCacheDir!: string;
     private episodesIndexPath!: string;
     private episodesIndex: IEpisodesIndex = {};
+    private safeDeltasDirCache: string | null | undefined = undefined;
+    private validatedChunkPathCache: Map<string, string | null> = new Map();
 
     constructor() {
         const workspaceFolders = vscode.workspace.workspaceFolders;
@@ -70,6 +72,8 @@ export class HistoryService {
         this.episodesDir = path.join(this.chroniclesDir, 'episodes');
         this.episodesCacheDir = path.join(this.episodesDir, 'cache');
         this.episodesIndexPath = path.join(this.episodesDir, 'episodes_index.json');
+        this.safeDeltasDirCache = undefined;
+        this.validatedChunkPathCache.clear();
 
         this.loadEpisodesIndex();
     }
@@ -1174,15 +1178,28 @@ export class HistoryService {
             console.error(`[READ_CHUNK_DEBUG] Deltas directory is not set.`);
             return null;
         }
-        const safeDeltasDir = this.chroniclesDir ? resolveSafeSubpath(this.chroniclesDir, 'deltas') : this.deltasDir;
+        if (this.safeDeltasDirCache === undefined) {
+            this.safeDeltasDirCache = this.chroniclesDir ? resolveSafeSubpath(this.chroniclesDir, 'deltas') : this.deltasDir;
+        }
+        const safeDeltasDir = this.safeDeltasDirCache;
         if (!safeDeltasDir) {
             console.error(`[Chronex] Unsafe deltas directory escapes chronicles root.`);
             return null;
         }
         const chunkFileName = `${String(chunkNum).padStart(4, '0')}.chunk`;
-        const chunkPath = resolveSafeSubpath(safeDeltasDir, relativePath, chunkFileName);
-        if (!chunkPath || !fs.existsSync(chunkPath)) {
-            console.error(`Chunk file not found or outside deltas root: ${relativePath}/${chunkFileName}`);
+        const cacheKey = `${relativePath}\0${chunkFileName}`;
+        let chunkPath: string | null;
+        if (this.validatedChunkPathCache.has(cacheKey)) {
+            chunkPath = this.validatedChunkPathCache.get(cacheKey)!;
+        } else {
+            const resolved = resolveSafeSubpath(safeDeltasDir, relativePath, chunkFileName);
+            chunkPath = (resolved && fs.existsSync(resolved)) ? resolved : null;
+            this.validatedChunkPathCache.set(cacheKey, chunkPath);
+            if (!chunkPath) {
+                console.error(`Chunk file not found or outside deltas root: ${relativePath}/${chunkFileName}`);
+            }
+        }
+        if (!chunkPath) {
             return null;
         }
         const chunkBuffer = Buffer.alloc(length);
@@ -1655,9 +1672,112 @@ export class HistoryService {
 
             let processedEntities: ICodeEntity[] = [];
 
+            const cloneWithChangeType = (entity: ICodeEntity, ct: ICodeEntity['changeType']): ICodeEntity => ({
+                ...entity,
+                changeType: ct,
+                children: Array.isArray(entity.children) ? entity.children.map(ch => cloneWithChangeType(ch, ct)) : []
+            });
+
+            const diffEntityLists = (listBefore: ICodeEntity[], listAfter: ICodeEntity[]): ICodeEntity[] => {
+                const beforeMap = new Map<string, ICodeEntity[]>();
+                listBefore.forEach(e => {
+                    if (!beforeMap.has(e.signature)) { beforeMap.set(e.signature, []); }
+                    beforeMap.get(e.signature)!.push(e);
+                });
+
+                const out: ICodeEntity[] = [];
+                const addedCandidates: ICodeEntity[] = [];
+
+                for (const rawAfter of listAfter) {
+                    const entityAfter: ICodeEntity = {
+                        ...rawAfter,
+                        children: Array.isArray(rawAfter.children) ? [...rawAfter.children] : []
+                    };
+                    const candidates = beforeMap.get(entityAfter.signature);
+                    const entityBefore = (candidates && candidates.length > 0) ? candidates.shift() : undefined;
+
+                    if (!entityBefore) {
+                        addedCandidates.push(entityAfter);
+                    } else {
+                        const contentA = this._normalizeEntityContent(entityBefore.content);
+                        const contentB = this._normalizeEntityContent(entityAfter.content);
+
+                        if (contentA !== contentB) {
+                            entityAfter.changeType = 'modified';
+                            entityAfter.contentBefore = entityBefore.content;
+                            if ((entityBefore.children && entityBefore.children.length > 0) || (entityAfter.children && entityAfter.children.length > 0)) {
+                                entityAfter.children = diffEntityLists(entityBefore.children || [], entityAfter.children || []);
+                            }
+                        } else {
+                            entityAfter.changeType = 'unchanged';
+                            if (entityAfter.children && entityAfter.children.length > 0) {
+                                entityAfter.children = entityAfter.children.map(ch => cloneWithChangeType(ch, 'unchanged'));
+                            }
+                        }
+                        out.push(entityAfter);
+                    }
+                }
+
+                const deletedCandidates: ICodeEntity[] = [];
+                for (const remainingList of beforeMap.values()) {
+                    deletedCandidates.push(...remainingList);
+                }
+
+                const actuallyAdded: ICodeEntity[] = [];
+                for (const addedEntity of addedCandidates) {
+                    let bestMatch: ICodeEntity | null = null;
+                    let bestScore = 0;
+                    let bestMatchIndex = -1;
+
+                    for (let i = 0; i < deletedCandidates.length; i++) {
+                        const deletedEntity = deletedCandidates[i];
+                        if (addedEntity.type !== deletedEntity.type) { continue; }
+                        const normAdded = this._normalizeEntityContent(addedEntity.content);
+                        const normDeleted = this._normalizeEntityContent(deletedEntity.content);
+                        const maxLen = Math.max(normAdded.length, normDeleted.length);
+                        const minLen = Math.min(normAdded.length, normDeleted.length);
+                        if (maxLen > 0 && (maxLen - minLen) / maxLen > 0.5) {
+                            continue;
+                        }
+                        const contentSim = this._calculateSimilarity(normAdded, normDeleted);
+                        const nameDist = this._levenshteinDistance(addedEntity.label, deletedEntity.label);
+                        const maxNameLen = Math.max(addedEntity.label.length, deletedEntity.label.length);
+                        const nameSim = maxNameLen > 0 ? 1 - (nameDist / maxNameLen) : 1;
+                        let score = 0;
+                        if (contentSim > 0.9) { score = contentSim; }
+                        else if (nameSim > 0.7 && contentSim > 0.5) { score = (nameSim + contentSim) / 2; }
+
+                        if (score > 0.7 && score > bestScore) {
+                            bestScore = score;
+                            bestMatch = deletedEntity;
+                            bestMatchIndex = i;
+                        }
+                    }
+
+                    if (bestMatch && bestMatchIndex !== -1) {
+                        addedEntity.changeType = 'renamed' as any;
+                        addedEntity.contentBefore = bestMatch.content;
+                        if ((bestMatch.children && bestMatch.children.length > 0) || (addedEntity.children && addedEntity.children.length > 0)) {
+                            addedEntity.children = diffEntityLists(bestMatch.children || [], addedEntity.children || []);
+                        }
+                        out.push(addedEntity);
+                        deletedCandidates.splice(bestMatchIndex, 1);
+                    } else {
+                        actuallyAdded.push(cloneWithChangeType(addedEntity, 'added'));
+                    }
+                }
+                out.push(...actuallyAdded);
+                for (const entityBefore of deletedCandidates) {
+                    out.push(cloneWithChangeType(entityBefore, 'deleted'));
+                }
+
+                out.sort((a, b) => a.startLine - b.startLine);
+                return out;
+            };
+
             if (finalContent) {
                 if (changeType === 'unchanged' && fileEntitiesCache && fileEntitiesCache.has(filePath)) {
-                    processedEntities = fileEntitiesCache.get(filePath)!.map(entity => ({ ...entity, changeType: 'unchanged' as const }));
+                    processedEntities = fileEntitiesCache.get(filePath)!.map(entity => cloneWithChangeType(entity, 'unchanged'));
                 } else {
                     const entitiesAfter = this._getParsedEntitiesCached(finalContent, filePath);
                     if (fileEntitiesCache) {
@@ -1665,109 +1785,21 @@ export class HistoryService {
                     }
 
                     if (changeType === 'deleted') {
-                        processedEntities = entitiesAfter.map(entity => ({ ...entity, changeType: 'deleted' as const }));
+                        processedEntities = entitiesAfter.map(entity => cloneWithChangeType(entity, 'deleted'));
                     } else if (changeType === 'added' || changeType === 'restored') {
-                        processedEntities = entitiesAfter.map(entity => ({ ...entity, changeType: 'added' as const }));
+                        processedEntities = entitiesAfter.map(entity => cloneWithChangeType(entity, 'added'));
                     } else if (changeType === 'unchanged') {
-                        processedEntities = entitiesAfter.map(entity => ({ ...entity, changeType: 'unchanged' as const }));
+                        processedEntities = entitiesAfter.map(entity => cloneWithChangeType(entity, 'unchanged'));
                     } else {
                         const entitiesBeforeSourcePath = changeType === 'renamed' ? previousFilePath : filePath;
                         const entitiesBeforeContent = changeType === 'renamed'
                             ? stateBefore.get(entitiesBeforeSourcePath!) ?? null
                             : contentBeforeForCompare;
-                        
+
                         const entitiesBefore = entitiesBeforeContent ?
                             this._getParsedEntitiesCached(entitiesBeforeContent, entitiesBeforeSourcePath!) : [];
-                        
-                        // --- ИЗМЕНЕНИЕ: ИСПОЛЬЗУЕМ ТОПОЛОГИЮ (ОЧЕРЕДИ), А НЕ ПЕРЕЗАПИСЬ ---
-                        // Map хранит список (очередь) сущностей для каждой сигнатуры
-                        const beforeMap = new Map<string, ICodeEntity[]>();
-                        entitiesBefore.forEach(e => {
-                            if (!beforeMap.has(e.signature)) { beforeMap.set(e.signature, []); }
-                            beforeMap.get(e.signature)!.push(e);
-                        });
 
-                        const addedCandidates: ICodeEntity[] = [];
-                        
-                        for (const entityAfter of entitiesAfter) {
-                            const candidates = beforeMap.get(entityAfter.signature);
-                            
-                            // Берем первый попавшийся из очереди (FIFO) - сохраняем порядок
-                            const entityBefore = (candidates && candidates.length > 0) ? candidates.shift() : undefined;
-                            
-                            if (!entityBefore) {
-                                addedCandidates.push(entityAfter);
-                            } else {
-                                const contentA = this._normalizeEntityContent(entityBefore.content);
-                                const contentB = this._normalizeEntityContent(entityAfter.content);
-
-                                if (contentA !== contentB) {
-                                    entityAfter.changeType = 'modified';
-                                    entityAfter.contentBefore = entityBefore.content;
-                                } else {
-                                    entityAfter.changeType = 'unchanged';
-                                }
-                                processedEntities.push(entityAfter);
-                            }
-                        }
-
-                        // Всё, что осталось в мапе - это удаленные сущности
-                        const deletedCandidates: ICodeEntity[] = [];
-                        for (const remainingList of beforeMap.values()) {
-                            deletedCandidates.push(...remainingList);
-                        }
-
-                        const actuallyAdded: ICodeEntity[] = [];
-
-                        for (const addedEntity of addedCandidates) {
-                            let bestMatch: ICodeEntity | null = null;
-                            let bestScore = 0;
-                            let bestMatchIndex = -1;
-
-                            for (let i = 0; i < deletedCandidates.length; i++) {
-                                const deletedEntity = deletedCandidates[i];
-                                if (addedEntity.type !== deletedEntity.type) {continue;}
-                                const normAdded = this._normalizeEntityContent(addedEntity.content);
-                                const normDeleted = this._normalizeEntityContent(deletedEntity.content);
-                                const maxLen = Math.max(normAdded.length, normDeleted.length);
-                                const minLen = Math.min(normAdded.length, normDeleted.length);
-                                // If length difference exceeds 50%, similarity cannot exceed 0.5
-                                if (maxLen > 0 && (maxLen - minLen) / maxLen > 0.5) {
-                                    continue;
-                                }
-                                const contentSim = this._calculateSimilarity(normAdded, normDeleted);
-                                const nameDist = this._levenshteinDistance(addedEntity.label, deletedEntity.label);
-                                const maxNameLen = Math.max(addedEntity.label.length, deletedEntity.label.length);
-                                const nameSim = maxNameLen > 0 ? 1 - (nameDist / maxNameLen) : 1;
-                                let score = 0;
-                                if (contentSim > 0.9) {score = contentSim;}
-                                else if (nameSim > 0.7 && contentSim > 0.5) {score = (nameSim + contentSim) / 2;}
-
-                                if (score > 0.7 && score > bestScore) {
-                                    bestScore = score;
-                                    bestMatch = deletedEntity;
-                                    bestMatchIndex = i;
-                                }
-                            }
-
-                            if (bestMatch && bestMatchIndex !== -1) {
-                                addedEntity.changeType = 'renamed' as any; 
-                                addedEntity.contentBefore = bestMatch.content;                            
-                                processedEntities.push(addedEntity);
-                                deletedCandidates.splice(bestMatchIndex, 1); 
-                            } else {
-                                addedEntity.changeType = 'added';
-                                actuallyAdded.push(addedEntity);
-                            }
-                        }
-                        processedEntities.push(...actuallyAdded);                    
-                        for (const entityBefore of deletedCandidates) {
-                            entityBefore.changeType = 'deleted';
-                            processedEntities.push(entityBefore);
-                        }
-                        
-                        // Сортируем обратно по позиции в файле, чтобы порядок был правильным
-                        processedEntities.sort((a, b) => a.startLine - b.startLine);
+                        processedEntities = diffEntityLists(entitiesBefore, entitiesAfter);
                     }
                 }
             }
@@ -1809,6 +1841,8 @@ export class HistoryService {
 
     public clearBranchDeltaCache(): void {
         this.branchDeltaCache.clear();
+        this.safeDeltasDirCache = undefined;
+        this.validatedChunkPathCache.clear();
         // console.log('[HistoryService] In-memory branch delta cache cleared.');
     }
 
@@ -2275,7 +2309,11 @@ export class HistoryService {
     }
 
     /** Файлы одного эпизода с текстом и разбором. Состояние трека проигрывается с опорными снапшотами (keyframes). */
-    public async getEpisodeFiles(index: number, onlyChanges: boolean = true): Promise<IEpisodeFile[]> {
+    public async getEpisodeFiles(
+        index: number,
+        onlyChanges: boolean = true,
+        onProgress?: (stage: 'replay' | 'parse', done: number, total: number) => void
+    ): Promise<IEpisodeFile[]> {
         const manifest = this.manifestCache;
         const ep = manifest?.[index];
         if (!manifest || !ep) { return []; }
@@ -2293,6 +2331,8 @@ export class HistoryService {
         // Повторный запрос того же эпизода (например, переключение «только изменения» ↔ «все файлы»)
         const lastCached = this.lastEpisodeCache.get(ep.trackId);
         if (lastCached && lastCached.ordinal === ordinal) {
+            onProgress?.('parse', 0, Math.max(1, lastCached.stateAfter.size));
+            await new Promise(resolve => setImmediate(resolve));
             return this.processEpisodeFilesForTrack(
                 ep.trackId, lastCached.stateBefore, lastCached.stateAfter, lastCached.ops, ep.endTime, fileLastModifiedMap, undefined, undefined, onlyChanges
             );
@@ -2300,17 +2340,27 @@ export class HistoryService {
 
         let keyframes = this.replayKeyframes.get(ep.trackId);
         if (!keyframes) {
-            const track = tracks.find(t => t.id === ep.trackId);
-            const base = track && track.parentId
-                ? await this.reconstructTrackStateAtTime(track.parentId, track.createdAt)
-                : new Map<string, string>();
-            keyframes = [{ ordinal: -1, state: base }];
+            keyframes = [];
             this.replayKeyframes.set(ep.trackId, keyframes);
         }
 
+        const saveKeyframeIfMissing = (ord: number, st: Map<string, string>) => {
+            if (!keyframes!.some(kf => kf.ordinal === ord)) {
+                keyframes!.push({ ordinal: ord, state: new Map(st) });
+            }
+        };
+
+        const isOverlapEpisode = (ord: number): boolean => {
+            if (ord <= 0) { return false; }
+            const cur = trackEpisodes[ord];
+            const prev = trackEpisodes[ord - 1];
+            const rawMeta = this.rawEpisodeMetaByKey.get(`${cur.trackId}::${cur.sourceEpisodeId}`);
+            return Boolean(prev && rawMeta && rawMeta.startTime < prev.endTime);
+        };
+
         // Выбираем ближайший keyframe строго до целевого эпизода (или последний кэшированный, если он ближе)
-        let startOrdinal = keyframes[0].ordinal;
-        let startState = keyframes[0].state;
+        let startOrdinal = -2;
+        let startState: Map<string, string> | null = null;
         for (const kf of keyframes) {
             if (kf.ordinal < ordinal && kf.ordinal > startOrdinal) {
                 startOrdinal = kf.ordinal;
@@ -2322,24 +2372,49 @@ export class HistoryService {
             startState = lastCached.stateAfter;
         }
 
+        // Оптимизация: если между startOrdinal и ordinal есть перекрывающиеся legacy-эпизоды,
+        // каждый из которых всё равно полностью заменяет состояние через reconstructTrackStateAtTime,
+        // прыгаем сразу к ПОСЛЕДНЕМУ такому эпизоду (< ordinal) и реконструируем состояние ровно 1 раз
+        // (вместо 10+ полных реконструкций с самого начала трека!).
+        let lastOverlapBeforeTarget = -1;
+        const scanFloor = Math.max(1, startOrdinal + 1);
+        for (let k = ordinal - 1; k >= scanFloor; k--) {
+            if (isOverlapEpisode(k)) {
+                lastOverlapBeforeTarget = k;
+                break;
+            }
+        }
+
+        if (lastOverlapBeforeTarget >= 0) {
+            onProgress?.('replay', 0, Math.max(1, ordinal - lastOverlapBeforeTarget));
+            await new Promise(resolve => setImmediate(resolve));
+            const overlapItem = trackEpisodes[lastOverlapBeforeTarget];
+            const exactState = await this.reconstructTrackStateAtTime(overlapItem.trackId, overlapItem.endTime);
+            saveKeyframeIfMissing(lastOverlapBeforeTarget, exactState);
+            startOrdinal = lastOverlapBeforeTarget;
+            startState = exactState;
+        } else if (!startState) {
+            const track = tracks.find(t => t.id === ep.trackId);
+            const base = track && track.parentId
+                ? await this.reconstructTrackStateAtTime(track.parentId, track.createdAt)
+                : new Map<string, string>();
+            saveKeyframeIfMissing(-1, base);
+            startOrdinal = -1;
+            startState = base;
+        }
+
         const workingState = new Map(startState);
         let stateBefore: Map<string, string> = workingState;
         let stateAfter: Map<string, string> = workingState;
         let ops: IOperation[] = [];
 
-        const saveKeyframeIfMissing = (ord: number, st: Map<string, string>) => {
-            if (!keyframes!.some(kf => kf.ordinal === ord)) {
-                keyframes!.push({ ordinal: ord, state: new Map(st) });
-            }
-        };
+        const totalReplaySteps = Math.max(1, ordinal - startOrdinal);
+        onProgress?.('replay', 0, totalReplaySteps);
+        await new Promise(resolve => setImmediate(resolve));
 
         for (let k = startOrdinal + 1; k <= ordinal; k++) {
             const item = trackEpisodes[k];
-            const prevItem = k > 0 ? trackEpisodes[k - 1] : null;
-            const rawMeta = this.rawEpisodeMetaByKey.get(`${item.trackId}::${item.sourceEpisodeId}`);
-            // Если это старый сбойный кумулятивный эпизод (startTime < endTime предыдущего эпизода),
-            // его дельта считалась от начала трека и не ложится поверх prevItem — реконструируем точное состояние по endTime.
-            const isOverlappingLegacy = Boolean(prevItem && rawMeta && rawMeta.startTime < prevItem.endTime);
+            const isOverlappingLegacy = isOverlapEpisode(k);
 
             if (k === ordinal) {
                 if (k > 0) {
@@ -2358,23 +2433,23 @@ export class HistoryService {
                     saveKeyframeIfMissing(k, stateAfter);
                 }
             } else {
-                if (isOverlappingLegacy) {
-                    const exactState = await this.reconstructTrackStateAtTime(item.trackId, item.endTime);
-                    workingState.clear();
-                    for (const [p, c] of exactState.entries()) { workingState.set(p, c); }
-                } else {
-                    const delta = this._readDelta(item.trackId, item.sourceEpisodeId) || [];
-                    this._applyDeltaOperations(workingState, delta, true);
-                }
+                const delta = this._readDelta(item.trackId, item.sourceEpisodeId) || [];
+                this._applyDeltaOperations(workingState, delta, true);
                 if (k % HistoryService.REPLAY_KEYFRAME_INTERVAL === 0 || k === ordinal - 1) {
                     saveKeyframeIfMissing(k, workingState);
                 }
             }
-            // передышка: проигрывание длинного трека не должно держать поток расширения
-            if ((k - startOrdinal) % 10 === 0) { await new Promise(resolve => setImmediate(resolve)); }
+            const stepDone = k - startOrdinal;
+            if (stepDone % 10 === 0 || k === ordinal) {
+                onProgress?.('replay', stepDone, totalReplaySteps);
+                await new Promise(resolve => setImmediate(resolve));
+            }
         }
 
         this.lastEpisodeCache.set(ep.trackId, { ordinal, stateBefore, stateAfter, ops });
+
+        onProgress?.('parse', 0, Math.max(1, stateAfter.size));
+        await new Promise(resolve => setImmediate(resolve));
 
         return this.processEpisodeFilesForTrack(
             ep.trackId, stateBefore, stateAfter, ops, ep.endTime, fileLastModifiedMap, undefined, undefined, onlyChanges

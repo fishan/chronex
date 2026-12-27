@@ -347,6 +347,15 @@ function createDriver(page) {
         await sleep(opts.after || 260);
     }
 
+    async function smoothDrag(x1, y1, x2, y2, opts = {}) {
+        await smoothMove(x1, y1, opts.moveDuration || 360);
+        await sleep(60);
+        await page.mouse.down();
+        await smoothMove(x2, y2, opts.dragDuration || 520);
+        await page.mouse.up();
+        await sleep(opts.after || 320);
+    }
+
     async function clickLocator(locator, opts = {}) {
         await locator.waitFor({ state: 'visible', timeout: 15000 });
         const box = await locator.boundingBox();
@@ -434,7 +443,7 @@ function createDriver(page) {
         }
     }
 
-    return { setCaption, smoothMove, smoothClick, clickLocator, smoothType, runCommand, openFile, findWebviewFrame, clickInWebview, setPaneExpanded, dismissToasts };
+    return { setCaption, smoothMove, smoothClick, smoothDrag, clickLocator, smoothType, runCommand, openFile, findWebviewFrame, clickInWebview, setPaneExpanded, dismissToasts };
 }
 
 function writeFramesConcatList(frames, framesDir) {
@@ -482,7 +491,7 @@ function buildMp4FromFrames(frames, framesDir, mp4Path) {
         '-vf', 'fps=15,scale=1120:-2:flags=lanczos',
         '-c:v', 'libx264',
         '-pix_fmt', 'yuv420p',
-        '-crf', '23',
+        '-crf', '20',
         '-preset', 'medium',
         '-movflags', '+faststart',
         mp4Path
@@ -496,8 +505,11 @@ async function runScenario(name, scenarioDef, opts = {}) {
     const outPath = format === 'mp4'
         ? path.join(SITE_VIDEO_DIR, loc.siteLang, `${name}.mp4`)
         : path.join(OUT_DIR, `${name}.gif`);
+    const mp4AlsoPath = format === 'both'
+        ? path.join(SITE_VIDEO_DIR, loc.siteLang, `${name}.mp4`)
+        : null;
 
-    if (opts.skipExisting && fs.existsSync(outPath) && fs.statSync(outPath).size > 10000) {
+    if (opts.skipExisting && fs.existsSync(outPath) && fs.statSync(outPath).size > 10000 && (!mp4AlsoPath || (fs.existsSync(mp4AlsoPath) && fs.statSync(mp4AlsoPath).size > 10000))) {
         console.log(`[Record] SKIP existing (${loc.siteLang}/${name}.${format})`);
         return;
     }
@@ -617,11 +629,17 @@ async function runScenario(name, scenarioDef, opts = {}) {
 
     if (format === 'mp4') {
         buildMp4FromFrames(frames, framesDir, outPath);
+        const sizeKb = (fs.statSync(outPath).size / 1024).toFixed(0);
+        console.log(`[Record] SUCCESS [${loc.siteLang}]: ${outPath} (${sizeKb} KB)`);
+    } else if (format === 'both') {
+        buildGifFromFrames(frames, framesDir, outPath);
+        buildMp4FromFrames(frames, framesDir, mp4AlsoPath);
+        console.log(`[Record] SUCCESS [${loc.siteLang}]: ${outPath} (${(fs.statSync(outPath).size / 1024).toFixed(0)} KB) + ${mp4AlsoPath} (${(fs.statSync(mp4AlsoPath).size / 1024).toFixed(0)} KB)`);
     } else {
         buildGifFromFrames(frames, framesDir, outPath);
+        const sizeKb = (fs.statSync(outPath).size / 1024).toFixed(0);
+        console.log(`[Record] SUCCESS [${loc.siteLang}]: ${outPath} (${sizeKb} KB)`);
     }
-    const sizeKb = (fs.statSync(outPath).size / 1024).toFixed(0);
-    console.log(`[Record] SUCCESS [${loc.siteLang}]: ${outPath} (${sizeKb} KB)`);
 
     try { fs.rmSync(tmpRoot, { recursive: true, force: true }); } catch {}
 }
@@ -1049,21 +1067,64 @@ const SCENARIOS = {
             const startBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.chronicle.startTracking.title')).first();
             if (await startBtn.isVisible()) {
                 await startBtn.click();
-                await sleep(1400);
+                await sleep(1600);
             }
+
+            // Record baseline Episode 1 for BOTH src/app.ts & src/core/engine.ts so the AI edit creates Episode 2 (MODIFIED with real inline diffs!)
+            fs.writeFileSync(path.join(workspaceDir, 'src', 'app.ts'), [
+                "import { TimeEngine } from '@core/engine';",
+                "import { formatDuration } from '@utils/format';",
+                "",
+                "export function runSimulation(steps: number): string {",
+                "    const engine = new TimeEngine({ precision: 'ms' });",
+                "    const start = Date.now();",
+                "",
+                "    for (let i = 0; i < steps; i++) {",
+                "        engine.recordSnapshot(`step-${i}`, { value: i * 1.5 });",
+                "    }",
+                "",
+                "    const elapsed = Date.now() - start;",
+                "    return `Completed ${steps} snapshots in ${formatDuration(elapsed)}`;",
+                "}"
+            ].join('\n'), 'utf8');
+
+            fs.writeFileSync(path.join(workspaceDir, 'src', 'core', 'engine.ts'), [
+                "export interface EngineOptions {",
+                "    precision: 'ms' | 'sec';",
+                "}",
+                "",
+                "export class TimeEngine {",
+                "    private snapshots = new Map<string, unknown>();",
+                "",
+                "    constructor(private readonly options: EngineOptions) {}",
+                "",
+                "    public recordSnapshot(id: string, payload: unknown): void {",
+                "        this.snapshots.set(id, payload);",
+                "    }",
+                "",
+                "    public getSnapshotCount(): number {",
+                "        return this.snapshots.size;",
+                "    }",
+                "}"
+            ].join('\n'), 'utf8');
+            // Wait for AI debounce (400ms) + episodeEndDelay (800ms) so Episode 1 closes cleanly before recording starts
+            await sleep(2000);
+
+            // Open src/app.ts and WAIT until its code is visibly rendered in the editor (never blank!)
             await driver.openFile('src/app.ts');
-            await sleep(400);
-            await page.keyboard.press('End');
-            await page.keyboard.press('Space');
-            await page.keyboard.press('Backspace');
-            await page.keyboard.press('Control+s');
-            await sleep(1400);
+            try {
+                await page.locator('.view-lines', { hasText: 'runSimulation' }).first().waitFor({ state: 'visible', timeout: 10000 });
+            } catch {
+                await driver.openFile('src/app.ts');
+                await page.locator('.view-lines', { hasText: 'runSimulation' }).first().waitFor({ state: 'visible', timeout: 10000 });
+            }
+            await sleep(450);
             await driver.dismissToasts();
         },
         async run(page, driver, workspaceDir) {
             const { cap, nlsRe, nlsAttrSelector } = driver.loc;
             await driver.setCaption(cap('ai_intro'));
-            await sleep(450);
+            await sleep(600);
 
             await driver.setCaption(cap('ai_1'));
             const chrHeader = page.locator('.pane-header', { hasText: nlsRe('chronex.views.chronex.chronicle.name') }).first();
@@ -1072,12 +1133,22 @@ const SCENARIOS = {
                 await driver.smoothMove(chrBox.x + chrBox.width / 2, chrBox.y + chrBox.height / 2, 420);
                 await sleep(250);
             }
-            const aiBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.aiMode.enable.title')).first();
-            await driver.clickLocator(aiBtn, { duration: 380, after: 700 });
+            // AI Mode is enabled by default in v0.1.3+; click enable only if currently disabled, otherwise highlight active AI icon
+            const aiEnableBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.aiMode.enable.title')).first();
+            if (await aiEnableBtn.isVisible().catch(() => false)) {
+                await driver.clickLocator(aiEnableBtn, { duration: 380, after: 650 });
+            } else {
+                const aiActiveBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.aiMode.disable.title')).first();
+                if (await aiActiveBtn.isVisible().catch(() => false)) {
+                    const ab = await aiActiveBtn.boundingBox();
+                    if (ab) await driver.smoothMove(ab.x + ab.width / 2, ab.y + ab.height / 2, 380);
+                }
+                await sleep(650);
+            }
             await driver.dismissToasts();
 
             await driver.setCaption(cap('ai_2'));
-            await sleep(400);
+            await sleep(350);
             fs.writeFileSync(path.join(workspaceDir, 'src', 'app.ts'), [
                 "import { TimeEngine } from '@core/engine';",
                 "import { formatDuration } from '@utils/format';",
@@ -1119,8 +1190,8 @@ const SCENARIOS = {
                 "    }",
                 "}"
             ].join('\n'), 'utf8');
-            // Wait for AI debounce (400ms) + episodeEndDelay (800ms) without long dead air
-            await sleep(1700);
+            // Wait for AI debounce (400ms) + episodeEndDelay (800ms) + visible live editor update
+            await sleep(2000);
 
             await driver.setCaption(cap('ai_3'));
             if (chrBox) {
@@ -1128,69 +1199,303 @@ const SCENARIOS = {
                 await sleep(180);
             }
             const mapBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.showEvolutionMap.title')).first();
-            await driver.clickLocator(mapBtn, { duration: 350, after: 1100 });
+            await driver.clickLocator(mapBtn, { duration: 350, after: 1200 });
 
             const { frame: evoFrame } = await driver.findWebviewFrame('#metro-map-container, #main-canvas', 15000);
             await sleep(500);
 
-            // Wait until at least 2 metro-nodes exist (Track started + actual AI episode); click refresh if needed
-            let nodeCount = 0;
-            const epDeadline = Date.now() + 8000;
+            // Wait until Episode 2 (MODIFIED) exists in the metro navigator; click refresh if needed
+            let epCount = 0;
+            const epDeadline = Date.now() + 10000;
             while (Date.now() < epDeadline) {
-                nodeCount = await evoFrame.locator('.metro-node').count();
-                if (nodeCount >= 2) break;
+                epCount = await evoFrame.locator('.metro-node.EPISODE_START').count();
+                if (epCount >= 2) break;
                 const refBtn = evoFrame.locator('#refresh-btn').first();
-                if (await refBtn.isVisible()) {
+                if (await refBtn.isVisible().catch(() => false)) {
                     await refBtn.click().catch(() => {});
                 }
-                await sleep(600);
+                await sleep(650);
             }
 
-            if (nodeCount > 0) {
-                const lastNode = evoFrame.locator('.metro-node').nth(nodeCount - 1);
-                const lastBox = await lastNode.boundingBox();
+            if (epCount > 0) {
+                const lastEp = evoFrame.locator('.metro-node.EPISODE_START').nth(epCount - 1);
+                const lastBox = await lastEp.boundingBox();
                 if (lastBox) {
-                    await driver.smoothClick(lastBox.x + lastBox.width / 2, lastBox.y + lastBox.height / 2, { duration: 420, after: 1000 });
+                    await driver.smoothClick(lastBox.x + lastBox.width / 2, lastBox.y + lastBox.height / 2, { duration: 420, after: 1100 });
                 }
             }
 
-            // Wait explicitly for auto-centered file cards to render, then click their headers to reveal parsed AST elements
-            const fileTitles = evoFrame.locator('#main-canvas .file-group .file-title');
+            // Expand both modified file cards to reveal collapsible TimeEngine class + modified runSimulation with diff icon
+            const fileTitles = evoFrame.locator('.canvas-layer.active .file-group .file-title');
             try {
-                await fileTitles.first().waitFor({ state: 'visible', timeout: 6000 });
+                await fileTitles.first().waitFor({ state: 'visible', timeout: 8000 });
                 await sleep(450);
                 const count = Math.min(2, await fileTitles.count());
                 for (let i = 0; i < count; i++) {
                     const box = await fileTitles.nth(i).boundingBox();
                     if (box) {
-                        await driver.smoothClick(box.x + Math.min(40, box.width / 2), box.y + box.height / 2, { duration: 480, after: 750 });
+                        await driver.smoothClick(box.x + Math.min(40, box.width / 2), box.y + box.height / 2, { duration: 450, after: 750 });
                     }
                 }
             } catch {}
 
-            // Instant check for diff button (no 3s stall if files are newly added)
-            if (await evoFrame.locator('.entity-diff-btn').count() > 0) {
-                try {
-                    await driver.clickInWebview('.entity-diff-btn', { duration: 400, after: 700, timeout: 2000 });
-                    const { locator: diffLoc } = await driver.findWebviewFrame('.diff-view', 2000);
-                    const diffBox = await diffLoc.boundingBox();
+            // Click the inline diff button on modified runSimulation / recordSnapshot to showcase crisp red/green inline diff!
+            const diffBtn = evoFrame.locator('.canvas-layer.active .entity-diff-btn').first();
+            if (await diffBtn.isVisible().catch(() => false)) {
+                const db = await diffBtn.boundingBox();
+                if (db) {
+                    await driver.setCaption(cap('ai_4'));
+                    await driver.smoothClick(db.x + db.width / 2, db.y + db.height / 2, { duration: 420, after: 1100 });
+                    const diffView = evoFrame.locator('.canvas-layer.active .diff-view').first();
+                    const diffBox = await diffView.boundingBox().catch(() => null);
                     if (diffBox) {
-                        await driver.setCaption(cap('ai_4'));
                         await driver.smoothMove(diffBox.x + diffBox.width / 2, diffBox.y + diffBox.height / 2, 320);
-                        await page.keyboard.down('Alt');
-                        await page.mouse.wheel(0, 140);
-                        await sleep(300);
-                        await page.mouse.wheel(0, -140);
-                        await page.keyboard.up('Alt');
-                        await sleep(500);
+                        await page.keyboard.down('Control');
+                        await page.mouse.wheel(0, 120);
+                        await sleep(350);
+                        await page.mouse.wheel(0, -120);
+                        await page.keyboard.up('Control');
+                        await sleep(600);
                     }
-                } catch {}
+                }
             }
 
             await driver.setCaption(cap('ai_done'));
-            await driver.smoothMove(720, 360, 500);
-            await driver.smoothMove(750, 360, 800);
-            await sleep(400);
+            await driver.smoothMove(720, 360, 480);
+            await sleep(700);
+        }
+    },
+
+    call_flow_focus: {
+        async setup(page, driver, workspaceDir) {
+            const { nlsRe, nlsAttrSelector } = driver.loc;
+            const chronexTab = page.locator('.activitybar .action-item a[aria-label*="Chronex"]').first();
+            await chronexTab.waitFor({ state: 'visible', timeout: 15000 });
+            await chronexTab.click();
+            await sleep(700);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.workshop.name'), false);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.name'), false);
+            await driver.setPaneExpanded(nlsRe('chronex.views.chronex.chronicle.name'), true);
+
+            const chrHeader = page.locator('.pane-header', { hasText: nlsRe('chronex.views.chronex.chronicle.name') }).first();
+            const chrBox = await chrHeader.boundingBox();
+            if (chrBox) {
+                await page.mouse.move(chrBox.x + chrBox.width / 2, chrBox.y + chrBox.height / 2);
+                await sleep(250);
+            }
+            const startBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.chronicle.startTracking.title')).first();
+            if (await startBtn.isVisible()) {
+                await startBtn.click();
+                await sleep(1600);
+            }
+
+            // Write ALL multi-folder files AFTER tracking starts so AI Mode captures every folder in Episode 1:
+            // bootstrapApp -> runSimulation -> (TimeEngine.recordSnapshot -> evictOldest), formatDuration, buildSummary
+            // plus unrelated analytics & docs folders to showcase collapsed folders staying collapsed in Overlay!
+            fs.writeFileSync(path.join(workspaceDir, 'src', 'utils', 'format.ts'), [
+                "export function formatDuration(ms: number): string {",
+                "    if (ms < 1000) {",
+                "        return `${ms}ms`;",
+                "    }",
+                "    return `${(ms / 1000).toFixed(2)}s`;",
+                "}",
+                "",
+                "export function buildSummary(steps: number, elapsedMs: number): string {",
+                "    return `Completed ${steps} snapshots in ${formatDuration(elapsedMs)}`;",
+                "}"
+            ].join('\n'), 'utf8');
+
+            fs.writeFileSync(path.join(workspaceDir, 'src', 'core', 'engine.ts'), [
+                "export interface EngineOptions {",
+                "    precision: 'ms' | 'sec';",
+                "    maxCacheSize?: number;",
+                "}",
+                "",
+                "export class TimeEngine {",
+                "    private snapshots = new Map<string, unknown>();",
+                "",
+                "    constructor(private readonly options: EngineOptions) {}",
+                "",
+                "    public recordSnapshot(id: string, payload: unknown): void {",
+                "        if (this.options.maxCacheSize && this.snapshots.size >= this.options.maxCacheSize) {",
+                "            this.evictOldest();",
+                "        }",
+                "        this.snapshots.set(id, payload);",
+                "    }",
+                "",
+                "    public evictOldest(): void {",
+                "        const firstKey = this.snapshots.keys().next().value;",
+                "        if (firstKey !== undefined) {",
+                "            this.snapshots.delete(firstKey);",
+                "        }",
+                "    }",
+                "",
+                "    public getSnapshotCount(): number {",
+                "        return this.snapshots.size;",
+                "    }",
+                "}"
+            ].join('\n'), 'utf8');
+
+            fs.writeFileSync(path.join(workspaceDir, 'src', 'app.ts'), [
+                "import { TimeEngine } from '@core/engine';",
+                "import { buildSummary, formatDuration } from '@utils/format';",
+                "",
+                "export function bootstrapApp(): string {",
+                "    return runSimulation(500);",
+                "}",
+                "",
+                "export function runSimulation(steps: number): string {",
+                "    const engine = new TimeEngine({ precision: 'ms', maxCacheSize: 1000 });",
+                "    const start = performance.now();",
+                "",
+                "    for (let i = 0; i < steps; i++) {",
+                "        engine.recordSnapshot(`step-${i}`, { value: i * 2.5, tracked: true });",
+                "    }",
+                "",
+                "    const elapsed = Math.round(performance.now() - start);",
+                "    const label = formatDuration(elapsed);",
+                "    return `${label} · ${buildSummary(steps, elapsed)}`;",
+                "}"
+            ].join('\n'), 'utf8');
+
+            fs.writeFileSync(path.join(workspaceDir, 'analytics', 'pipeline.py'), [
+                "def load_metrics(path: str) -> list:",
+                "    return [path]",
+                "",
+                "def summarize_batch(items: list) -> int:",
+                "    return len(items)"
+            ].join('\n'), 'utf8');
+
+            fs.writeFileSync(path.join(workspaceDir, 'docs', 'architecture.md'), [
+                "# Chronex Demo Architecture",
+                "",
+                "Tracks, Checkpoints, and Evolution Map Call Flow."
+            ].join('\n'), 'utf8');
+
+            await sleep(2000);
+
+            // Open Evolution Map & close sidebar for full widescreen Focus showcase
+            const mapBtn = chrHeader.locator(nlsAttrSelector('.actions-container a', 'chronex.command.chronex.showEvolutionMap.title')).first();
+            await mapBtn.click();
+            await sleep(1200);
+            await page.keyboard.press('Control+b');
+            await sleep(500);
+
+            const { frame: evoFrame } = await driver.findWebviewFrame('#metro-map-container, #main-canvas', 15000);
+            let nodeCount = 0;
+            const epDeadline = Date.now() + 9000;
+            while (Date.now() < epDeadline) {
+                nodeCount = await evoFrame.locator('.metro-node.EPISODE_START').count();
+                if (nodeCount >= 1) break;
+                const refBtn = evoFrame.locator('#refresh-btn').first();
+                if (await refBtn.isVisible().catch(() => false)) {
+                    await refBtn.click().catch(() => {});
+                }
+                await sleep(600);
+            }
+            if (nodeCount > 0) {
+                await evoFrame.locator('.metro-node.EPISODE_START').nth(nodeCount - 1).click();
+                await sleep(1000);
+            }
+
+            // Collapse non-flow folders (analytics, docs) AND one flow folder (src/utils) so Overlay shows:
+            // - unrelated collapsed folders stay collapsed & dimmed
+            // - flow-linked collapsed folder (src/utils) auto-expands cleanly with zero overlaps!
+            for (const folderName of ['analytics', 'docs', 'src/utils']) {
+                const collapseBtn = evoFrame.locator(`.canvas-layer.active .folder-container[data-folder-path="${folderName}"] .folder-collapse-btn`).first();
+                if (await collapseBtn.isVisible().catch(() => false)) {
+                    await collapseBtn.click().catch(() => {});
+                    await sleep(150);
+                }
+            }
+            // Expand src/app.ts card so runSimulation's ◎ Focus button is immediately visible
+            const appHeader = evoFrame.locator('.canvas-layer.active .file-group[data-file-path="src/app.ts"] .file-header').first();
+            if (await appHeader.isVisible().catch(() => false)) {
+                await appHeader.click().catch(() => {});
+                await sleep(450);
+            }
+            // Refit view cleanly
+            const fitBtn = evoFrame.locator('#fit-view').first();
+            if (await fitBtn.isVisible().catch(() => false)) {
+                await fitBtn.click().catch(() => {});
+                await sleep(450);
+            }
+            await driver.dismissToasts();
+        },
+        async run(page, driver) {
+            const { cap } = driver.loc;
+            const { frame: evoFrame } = await driver.findWebviewFrame('#main-canvas', 15000);
+
+            await driver.setCaption(cap('cf_intro'));
+            await sleep(900);
+
+            // 1. Click ◎ Focus Call Flow on runSimulation -> Overlay auto-zooms to flow elements across src, src/core & src/utils!
+            await driver.setCaption(cap('cf_1'));
+            const focusBtn = evoFrame.locator('.canvas-layer.active .entity-focus-btn[data-entity-label="runSimulation"]').first();
+            await focusBtn.waitFor({ state: 'visible', timeout: 8000 });
+            const fBox = await focusBtn.boundingBox();
+            if (fBox) {
+                await driver.smoothClick(fBox.x + fBox.width / 2, fBox.y + fBox.height / 2, { duration: 480, after: 1700 });
+            }
+
+            // 2. Switch to Isolate Flow -> clean 3-column Callers (bootstrapApp) -> Focus (runSimulation) -> Callees (recordSnapshot, formatDuration, buildSummary)
+            await driver.setCaption(cap('cf_2'));
+            const isoBtn = evoFrame.locator('#call-flow-bar [data-flow-mode="isolate"]').first();
+            await isoBtn.waitFor({ state: 'visible', timeout: 8000 });
+            const isoBox = await isoBtn.boundingBox();
+            if (isoBox) {
+                await driver.smoothClick(isoBox.x + isoBox.width / 2, isoBox.y + isoBox.height / 2, { duration: 450, after: 1500 });
+            }
+
+            // 3. Switch to Chain (depth 3 -> adds evictOldest L2!) & click a callee card to expand full highlighted code
+            await driver.setCaption(cap('cf_3'));
+            const chainBtn = evoFrame.locator('#call-flow-bar [data-flow-depth="3"]').first();
+            const chBox = await chainBtn.boundingBox();
+            if (chBox) {
+                await driver.smoothClick(chBox.x + chBox.width / 2, chBox.y + chBox.height / 2, { duration: 420, after: 1100 });
+            }
+            const calleeCard = evoFrame.locator('.canvas-layer.active .entity-item.flow-callee').first();
+            if (await calleeCard.isVisible().catch(() => false)) {
+                const cBox = await calleeCard.boundingBox();
+                if (cBox) {
+                    await driver.smoothClick(cBox.x + Math.min(80, cBox.width / 2), cBox.y + Math.min(28, cBox.height / 2), { duration: 420, after: 1200 });
+                    await driver.smoothClick(cBox.x + Math.min(80, cBox.width / 2), cBox.y + Math.min(28, cBox.height / 2), { duration: 280, after: 400 });
+                }
+            }
+
+            // 4. Switch back to Overlay, drag the Focus Bar & resize narrow (3 rows) <-> wide (1 row)
+            await driver.setCaption(cap('cf_4'));
+            const ovBtn = evoFrame.locator('#call-flow-bar [data-flow-mode="overlay"]').first();
+            const ovBox = await ovBtn.boundingBox();
+            if (ovBox) {
+                await driver.smoothClick(ovBox.x + ovBox.width / 2, ovBox.y + ovBox.height / 2, { duration: 420, after: 1200 });
+            }
+
+            const dragHandle = evoFrame.locator('#call-flow-bar .flow-bar-drag-handle').first();
+            const dBox = await dragHandle.boundingBox();
+            if (dBox) {
+                await driver.smoothDrag(dBox.x + dBox.width / 2, dBox.y + dBox.height / 2, Math.max(310, dBox.x - 40), dBox.y + 42, { moveDuration: 340, dragDuration: 480, after: 300 });
+            }
+
+            const eResize = evoFrame.locator('#call-flow-bar .flow-bar-resize-handle.resize-e').first();
+            const rBox = await eResize.boundingBox();
+            if (rBox) {
+                await driver.smoothDrag(rBox.x + rBox.width / 2, rBox.y + rBox.height / 2, rBox.x - 520, rBox.y + rBox.height / 2, { moveDuration: 300, dragDuration: 550, after: 700 });
+                const rBox2 = await eResize.boundingBox();
+                if (rBox2) {
+                    await driver.smoothMove(rBox2.x + rBox2.width / 2, rBox2.y + rBox2.height / 2, 260);
+                    await page.mouse.dblclick(rBox2.x + rBox2.width / 2, rBox2.y + rBox2.height / 2);
+                    await sleep(750);
+                }
+            }
+
+            // 5. Exit Flow -> clean restore to user's saved folder layout & collapsed states
+            await driver.setCaption(cap('cf_done'));
+            const clearBtn = evoFrame.locator('#flow-clear-btn').first();
+            const clBox = await clearBtn.boundingBox();
+            if (clBox) {
+                await driver.smoothClick(clBox.x + clBox.width / 2, clBox.y + clBox.height / 2, { duration: 420, after: 1200 });
+            }
         }
     },
 

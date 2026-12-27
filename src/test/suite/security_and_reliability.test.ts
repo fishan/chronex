@@ -12,7 +12,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { ChronexDiskReader } from '../../mcp/disk-reader';
-import { resolveSafeWorkspacePath, resolveSafeWorkshopNotePath, resolveSafeSubpath, writeFileAtomic, isSafeRegexPattern, safeRegexMatch, matchBuiltinParserRegex, precomputeCustomRuleMatches, BUILTIN_PARSER_REGEXES, getDisabledCustomRegexPatterns, withChroniclesLock, validateImportedTrackArchive, getProtectedControlPathReason, isSensitiveSecretPath, isUncOrNetworkPath, isTrustedExternalStorage, trustExternalStorage } from '../../utils';
+import { buildCallFlowGraph } from '../../webview/evolution-map/callGraph';
+import { resolveSafeWorkspacePath, resolveSafeWorkshopNotePath, resolveSafeSubpath, writeFileAtomic, isSafeRegexPattern, safeRegexMatch, matchBuiltinParserRegex, precomputeCustomRuleMatches, BUILTIN_PARSER_REGEXES, getDisabledCustomRegexPatterns, withChroniclesLock, validateImportedTrackArchive, getProtectedControlPathReason, isSensitiveSecretPath, isChronexInternalPath, isUncOrNetworkPath, isTrustedExternalStorage, trustExternalStorage } from '../../utils';
 
 function createTempChronexWorkspace(): { baseDir: string; workspaceRoot: string; outsideDir: string; chroniclesDir: string } {
     const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chronex-sec-test-'));
@@ -1413,5 +1414,218 @@ suite('Chronex Security & Reliability Suite', () => {
         // Core repo/storage control paths remain blocked even on track switch
         assert.ok(getProtectedControlPathReason('.git/hooks/pre-commit', { blockIdeConfig: false }) !== null);
         assert.ok(getProtectedControlPathReason('.chronicles/.chronexed', { blockIdeConfig: false }) !== null);
+    });
+
+    test('Evolution Map Call & Dependency Flow graph matches exact identifiers (ai != await), orders callees, and supports multi-hop + standalone serialization', () => {
+        const mockFiles = [
+            {
+                filePath: 'src/app.ts',
+                entities: [
+                    {
+                        label: 'ai',
+                        type: 'function',
+                        signature: 'function ai(input: string)',
+                        content: 'function ai(input: string) {\n  const parsed = parseInput(input);\n  // formatOutput is only a comment here\n  const note = "formatOutput(fake)";\n  return sendResult(parsed);\n}'
+                    },
+                    {
+                        label: 'parseInput',
+                        type: 'function',
+                        signature: 'function parseInput(s: string)',
+                        content: 'function parseInput(s: string) {\n  return cleanText(s);\n}'
+                    },
+                    {
+                        label: 'sendResult',
+                        type: 'function',
+                        signature: 'function sendResult(v: any)',
+                        content: 'function sendResult(v: any) {\n  return v;\n}'
+                    },
+                    {
+                        label: 'formatOutput',
+                        type: 'function',
+                        signature: 'function formatOutput(v: any)',
+                        content: 'function formatOutput(v: any) {\n  return String(v);\n}'
+                    },
+                    {
+                        label: 'cleanText',
+                        type: 'function',
+                        signature: 'function cleanText(s: string)',
+                        content: 'function cleanText(s: string) {\n  return s.trim();\n}'
+                    },
+                    {
+                        label: 'resumeSession',
+                        type: 'function',
+                        signature: 'async resumeSession()',
+                        // Contains "await", "chainsOf", "main" — MUST NOT match "ai"!
+                        content: 'async resumeSession() {\n  const st = await this.api("/api/status");\n  const chainsOf = "ai() inside string";\n  // ai() inside comment\n  return st;\n}'
+                    },
+                    {
+                        label: 'runAssistant',
+                        type: 'function',
+                        signature: 'async runAssistant()',
+                        content: 'async runAssistant() {\n  return await this.ai("hello");\n}'
+                    },
+                    {
+                        label: 'handleClick',
+                        type: 'function',
+                        signature: 'function handleClick()',
+                        content: 'function handleClick() {\n  return runAssistant();\n}'
+                    }
+                ]
+            }
+        ];
+
+        // 1-hop graph around `ai`
+        const g1 = buildCallFlowGraph(mockFiles, 'src/app.ts', 0, { direction: 'both', maxDepth: 1 });
+        assert.ok(g1 !== null);
+        assert.strictEqual(g1!.targetName, 'ai');
+
+        // Callers: ONLY `runAssistant`, NEVER `resumeSession` (which only has `await`, string, and comment!)
+        assert.deepStrictEqual(g1!.callers.map(c => c.name), ['runAssistant']);
+
+        // Callees: `parseInput` (#1) then `sendResult` (#2) in exact execution order; NEVER `formatOutput` (comment/string only)!
+        assert.deepStrictEqual(g1!.callees.map(c => ({ name: c.name, order: c.order })), [
+            { name: 'parseInput', order: 1 },
+            { name: 'sendResult', order: 2 }
+        ]);
+
+        // 2-hop graph finds `handleClick` (caller depth 2) and `cleanText` (callee depth 2)
+        const g2 = buildCallFlowGraph(mockFiles, 'src/app.ts', 0, { direction: 'both', maxDepth: 2 });
+        assert.ok(g2 !== null);
+        assert.deepStrictEqual(g2!.callers.map(c => c.name), ['runAssistant', 'handleClick']);
+        assert.deepStrictEqual(g2!.callees.map(c => c.name), ['parseInput', 'sendResult', 'cleanText']);
+
+        // Direction filter: callers only
+        const gCallers = buildCallFlowGraph(mockFiles, 'src/app.ts', 0, { direction: 'callers', maxDepth: 1 });
+        assert.strictEqual(gCallers!.callers.length, 1);
+        assert.strictEqual(gCallers!.callees.length, 0);
+
+        // Standalone `.toString()` serialization check (same way webview embeds it!)
+        const serializedFn = new Function(`return (${buildCallFlowGraph.toString()});`)();
+        const gSer = serializedFn(mockFiles, 'src/app.ts', 0, { direction: 'both', maxDepth: 1 });
+        assert.deepStrictEqual(gSer.callers.map((c: any) => c.name), ['runAssistant']);
+        assert.deepStrictEqual(gSer.callees.map((c: any) => c.name), ['parseInput', 'sendResult']);
+    });
+
+    test('Call Flow resolves nested class methods precisely without class-hub explosion, built-in noise, or .txt pollution', () => {
+        const pyFiles = [
+            {
+                filePath: 'core/holo_holder.py',
+                entities: [
+                    {
+                        label: 'join_open',
+                        type: 'function',
+                        startLine: 1,
+                        endLine: 6,
+                        content: 'def join_open(raw: bytes) -> tuple:\n    """Docstring mentioning _wire()"""\n    raw = bytes(raw or b"")\n    if len(raw) > 1:\n        return verify_light(raw)\n    return verify_answer(raw)'
+                    },
+                    {
+                        label: 'verify_light',
+                        type: 'function',
+                        startLine: 8,
+                        endLine: 9,
+                        content: 'def verify_light(raw: bytes):\n    return True'
+                    },
+                    {
+                        label: 'verify_answer',
+                        type: 'function',
+                        startLine: 11,
+                        endLine: 12,
+                        content: 'def verify_answer(raw: bytes):\n    return False'
+                    },
+                    {
+                        label: 'raw',
+                        type: 'variable',
+                        startLine: 14,
+                        endLine: 14,
+                        content: 'raw = b""'
+                    }
+                ]
+            },
+            {
+                filePath: 'core/p2p_bridge.py',
+                entities: [
+                    {
+                        label: 'P2PBridge',
+                        type: 'class',
+                        startLine: 1,
+                        endLine: 12,
+                        content: 'class P2PBridge:\n    def _crew_put(self, data):\n        return join_open(data)\n    def encode_container_body(vec):\n        return vec\n',
+                        children: [
+                            {
+                                label: '_crew_put',
+                                type: 'function',
+                                startLine: 2,
+                                endLine: 3,
+                                content: '    def _crew_put(self, data):\n        return join_open(data)'
+                            },
+                            {
+                                label: 'encode_container_body',
+                                type: 'function',
+                                startLine: 4,
+                                endLine: 5,
+                                content: '    def encode_container_body(vec):\n        return vec'
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                filePath: 'core/tests/backup2_test.py',
+                entities: [
+                    {
+                        label: '_wire',
+                        type: 'function',
+                        startLine: 1,
+                        endLine: 3,
+                        content: 'def _wire(vec):\n    return P2PBridge.encode_container_body(vec)'
+                    }
+                ]
+            },
+            {
+                filePath: 'conversation.txt',
+                entities: [
+                    {
+                        label: 'verify_light',
+                        type: 'function',
+                        startLine: 1,
+                        endLine: 2,
+                        content: 'verify_light() mentioned in plain text'
+                    }
+                ]
+            }
+        ];
+
+        const g3 = buildCallFlowGraph(pyFiles, 'core/holo_holder.py', '0', { direction: 'both', maxDepth: 3 });
+        assert.ok(g3 !== null);
+        // Only the exact method P2PBridge._crew_put calls join_open — NEVER class P2PBridge and NEVER _wire!
+        assert.deepStrictEqual(g3!.callers.map(c => c.label), ['P2PBridge._crew_put']);
+        // Only real project functions verify_light & verify_answer — NEVER bytes, raw, len, or conversation.txt!
+        assert.deepStrictEqual(g3!.callees.map(c => `${c.filePath}::${c.name}`), [
+            'core/holo_holder.py::verify_light',
+            'core/holo_holder.py::verify_answer'
+        ]);
+    });
+
+    test('Chronex internal metadata (.chronex, .chronicles, .workshop) is excluded from tracking by default', () => {
+        assert.strictEqual(isChronexInternalPath('.chronex'), true);
+        assert.strictEqual(isChronexInternalPath('sub/.chronex'), true);
+        assert.strictEqual(isChronexInternalPath('.chronicles/state.json'), true);
+        assert.strictEqual(isChronexInternalPath('.workshop/notes/todo.md'), true);
+        assert.strictEqual(isChronexInternalPath('src/app.ts'), false);
+
+        const env = createTempChronexWorkspace();
+        try {
+            fs.writeFileSync(path.join(env.workspaceRoot, '.chronex'), '{"workshop":[]}', 'utf8');
+            fs.writeFileSync(path.join(env.workspaceRoot, 'app.ts'), 'export const ok = 1;\n', 'utf8');
+
+            const res = ChronexDiskReader.trackFilesOnDisk(env.workspaceRoot, env.chroniclesDir, ['.chronex', 'app.ts']);
+            assert.deepStrictEqual(res.tracked, ['app.ts']);
+            assert.ok(res.skipped.some((s: { path: string }) => s.path === '.chronex'), '.chronex must be skipped');
+
+            const untracked = ChronexDiskReader.listUntrackedFilesOnDisk(env.workspaceRoot, env.chroniclesDir);
+            assert.ok(!untracked.untracked.some((f: { path: string }) => f.path === '.chronex'), '.chronex must not appear in untracked files');
+        } finally {
+            fs.rmSync(env.baseDir, { recursive: true, force: true });
+        }
     });
 });
