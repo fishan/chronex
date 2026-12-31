@@ -17,7 +17,7 @@ const CdiffOptions: CdiffOptions = {
 };
 import * as fs from 'fs';
 import * as path from 'path';
-import { resolveSafeWorkspacePath, resolveSafeWorkshopNotePath, resolveSafeSubpath, writeFileAtomic, readTrackableFile, isBuiltinParserRegex, matchBuiltinParserRegex, precomputeCustomRuleMatches, withChroniclesLock, getProtectedControlPathReason, isSensitiveSecretPath, isChronexInternalPath, isUncOrNetworkPath, isTrustedExternalStorage, MAX_TRACKED_FILE_BYTES } from '../utils';
+import { resolveSafeWorkspacePath, resolveSafeWorkshopNotePath, resolveSafeSubpath, writeFileAtomic, readTrackableFile, isBuiltinParserRegex, matchBuiltinParserRegex, precomputeCustomRuleMatches, analyzeSourceComments, withChroniclesLock, getProtectedControlPathReason, isSensitiveSecretPath, isChronexInternalPath, isUncOrNetworkPath, isTrustedExternalStorage, MAX_TRACKED_FILE_BYTES } from '../utils';
 
 const MAX_CHUNK_SIZE_BYTES = 1 * 1024 * 1024; // 1 MB chunk rotation threshold
 
@@ -484,6 +484,7 @@ export class ChronexDiskReader {
         const entityTypes = Object.keys(config);
         const allPatterns: string[] = [];
         for (const et of entityTypes) {
+            if (et === 'comments') { continue; }
             const group = config[et];
             if (!group || !Array.isArray(group.rules)) { continue; }
             for (const rule of group.rules) {
@@ -493,10 +494,13 @@ export class ChronexDiskReader {
             }
         }
         const effectiveDeadline = Date.now() + 500;
-        const customMatches = precomputeCustomRuleMatches(allPatterns, content.split('\n'));
+        const fullLines = content.split('\n');
+        const fullCommentInfo = analyzeSourceComments(fullLines, filePath);
+        const customMatches = precomputeCustomRuleMatches(allPatterns, fullCommentInfo.map(ci => ci.codeOnlyLine));
 
         const parseRange = (text: string, startLineNumber: number): IParsedEntity[] => {
             const lines = text.split('\n');
+            const rangeCommentInfo = startLineNumber === 1 ? fullCommentInfo : analyzeSourceComments(lines, filePath);
             const isIndentBased = filePath.endsWith('.py');
             const filePrefix = filePath ? `${filePath.replace(/[^a-zA-Z0-9]/g, '_')}_` : '';
             const entities: IParsedEntity[] = [];
@@ -556,16 +560,31 @@ export class ChronexDiskReader {
                 if (Date.now() > effectiveDeadline) {
                     break;
                 }
-                const line = lines[i].trimEnd();
-                if (line.length > 4096) {
+                const rawLine = lines[i].trimEnd();
+                if (rawLine.length > 4096) {
                     i++;
                     continue;
                 }
                 const currentLineNumber = startLineNumber + i;
                 const globalLineIdx = currentLineNumber - 1;
+                const cInfo = rangeCommentInfo[i];
+
+                // Never match code entities inside pure comment lines or let comments swallow code below them
+                if (cInfo && cInfo.isPureComment) {
+                    const endIdx = Math.max(i, Math.min(lines.length - 1, cInfo.commentBlockEnd));
+                    i = endIdx + 1;
+                    continue;
+                }
+
+                const line = cInfo ? cInfo.codeOnlyLine : rawLine;
+                if (!line.trim()) {
+                    i++;
+                    continue;
+                }
                 let entityFound = false;
 
                 for (const currentEntityType of entityTypes) {
+                    if (currentEntityType === 'comments') { continue; }
                     const group = config[currentEntityType];
                     if (!group || !Array.isArray(group.rules)) { continue; }
 
@@ -584,8 +603,15 @@ export class ChronexDiskReader {
 
                             if (['classes', 'functions'].includes(currentEntityType)) {
                                 if (!isIndentBased) {
-                                    for (let k = i; k < lines.length; k++) {
-                                        if (lines[k].includes('{')) {
+                                    const scanLimit = Math.min(lines.length, i + 8);
+                                    for (let k = i; k < scanLimit; k++) {
+                                        const scanCode = rangeCommentInfo[k] ? rangeCommentInfo[k].codeOnlyLine : lines[k];
+                                        const bracePos = scanCode.indexOf('{');
+                                        const semiPos = scanCode.indexOf(';');
+                                        if (semiPos !== -1 && (bracePos === -1 || semiPos < bracePos)) {
+                                            break;
+                                        }
+                                        if (bracePos !== -1) {
                                             openingBraceIndex = k;
                                             signatureEndIndex = k;
                                             closingIndex = findEntityEnd(k, 0);
@@ -606,7 +632,7 @@ export class ChronexDiskReader {
                             const newEntity: IParsedEntity = {
                                 id: `${filePrefix}${currentEntityType}_${label}_${currentLineNumber}`,
                                 label,
-                                type: currentEntityType.endsWith('s') ? currentEntityType.slice(0, -1) : currentEntityType,
+                                type: currentEntityType === 'classes' ? 'class' : (currentEntityType.endsWith('s') ? currentEntityType.slice(0, -1) : currentEntityType),
                                 signature: lines.slice(i, signatureEndIndex + 1).join('\n').trim(),
                                 content: entityContent,
                                 startLine: currentLineNumber,

@@ -1030,6 +1030,16 @@ export class HistoryService {
         return state;
     }
 
+    /** The most recent version that has content; for a deleted file, what it held right before deletion. */
+    public async getLastSavedVersion(trackId: string, relativePath: string): Promise<{ content: string; timestamp: number } | null> {
+        const history = await this.getFileHistory(trackId, relativePath);
+        for (let i = history.length - 1; i >= 0; i--) {
+            const { content, timestamp } = history[i];
+            if (content !== null) { return { content, timestamp }; }
+        }
+        return null;
+    }
+
     public async reconstructFileAtTime(trackId: string, relativePath: string, targetTime: number): Promise<string | null> {
         const fullHistory = await this.getFileHistory(trackId, relativePath);
         if (fullHistory.length === 0) {

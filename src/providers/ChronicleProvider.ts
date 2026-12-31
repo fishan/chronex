@@ -13,6 +13,7 @@ import { TrackService } from '../services/TrackService';
 import { HistoryService } from '../services/HistoryService';
 import { ChronicleService } from '../services/ChronicleService';
 import { ITrack, ICheckpoint, ChronicleTreeItem, ITrackFile, IPinnedTrack } from '../models/chronicle.models';
+import { normalizePath, resolveDeletedFileLocation } from '../utils';
 
 const SEARCH_ROOT_KEY = '@@SEARCH_ROOT@@';
 
@@ -148,6 +149,10 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
                 } else {
                     element.contextValue = 'trackfile-deleted-inactive';
                 }
+                const folder = path.posix.dirname(normalizePath(element.relativePath || ''));
+                if (folder !== '.') {
+                    element.description = [element.description, folder].filter(Boolean).join(' · ');
+                }
             }
             
             element.command = {
@@ -161,7 +166,68 @@ export class ChroniclesProvider implements vscode.TreeDataProvider<ChronicleTree
             };
         }
 
+        // VS Code asks resolveTreeItem for every item without a tooltip. Only deleted files need that,
+        // so the rest get explicitly what VS Code would have shown by default.
+        if (element.tooltip === undefined && element.itemType !== 'trackfile-deleted') {
+            element.tooltip = element.resourceUri?.scheme === 'file' ? element.resourceUri.fsPath : String(element.label ?? '');
+        }
+
         return element;
+    }
+
+    /** Builds the deleted file tooltip on hover only: it reads history and checks the disk. */
+    public async resolveTreeItem(item: vscode.TreeItem, element: ChronicleTreeItem, token: vscode.CancellationToken): Promise<vscode.TreeItem> {
+        if (element.itemType === 'trackfile-deleted' && element.relativePath) {
+            const tooltip = await this.createDeletedFileTooltip(element, element.relativePath);
+            if (!token.isCancellationRequested) { item.tooltip = tooltip; }
+        }
+        return item;
+    }
+
+    private async createDeletedFileTooltip(element: ChronicleTreeItem, relativePath: string): Promise<vscode.MarkdownString> {
+        const t = vscode.l10n.t;
+        const code = (text: string) => '`' + text.replace(/[`\r\n]/g, ' ') + '`';
+        const workspaceRoot = this.trackService.getWorkspaceRoot();
+        const track = this.trackService.findTrackById(this.trackService.getRootTrack(), element.entityId);
+        const file = track?.files.find(f => f.path === relativePath);
+        const location = resolveDeletedFileLocation(workspaceRoot, relativePath);
+
+        const md = new vscode.MarkdownString('', true);
+        md.isTrusted = false;
+        const row = (icon: string, label: string, value: string) => md.appendMarkdown(`$(${icon}) **${label}:** ${value}\n\n`);
+
+        md.appendMarkdown(`$(trash) ${code(path.basename(relativePath))}\n\n`);
+        if (element.lastModified) {
+            row('clock', t('Deleted on'), `${new Date(element.lastModified).toLocaleString()} (${this.formatTimeAgo(element.lastModified)})`);
+        }
+        const folder = path.posix.dirname(normalizePath(relativePath));
+        row('folder', t('Location'), (folder === '.' ? t('project root') : code(folder))
+            + (location && !location.folderExists ? ` — *${t('folder no longer exists')}*` : ''));
+        row('file', t('Full path'), code(path.join(workspaceRoot, relativePath)));
+        if (track) { row('git-branch', t('Track'), code(track.name)); }
+        if (file?.firstCommitTimestamp && file.firstCommitTimestamp < file.lastCommitTimestamp) {
+            row('history', t('Tracked since'), new Date(file.firstCommitTimestamp).toLocaleString());
+        }
+
+        const last = await this.historyService.getLastSavedVersion(element.entityId, relativePath);
+        if (last) {
+            const lines = last.content === '' ? 0 : last.content.replace(/\r?\n$/, '').split('\n').length;
+            const sizeKb = (Buffer.byteLength(last.content, 'utf8') / 1024).toFixed(1);
+            row('note', t('Last version'), t('{0} lines, {1} KB', lines, sizeKb));
+        } else {
+            row('note', t('Last version'), t('no saved content'));
+        }
+        if (location && fs.existsSync(path.join(workspaceRoot, relativePath))) {
+            md.appendMarkdown(`$(info) *${t('A file with this path exists on disk again.')}*`);
+        }
+        return md;
+    }
+
+    private formatTimeAgo(timestamp: number): string {
+        const seconds = Math.min(0, Math.round((timestamp - Date.now()) / 1000));
+        const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60]];
+        const [unit, size] = units.find(([, unitSize]) => -seconds >= unitSize) ?? ['second', 1];
+        return new Intl.RelativeTimeFormat(vscode.env.language || 'en', { numeric: 'auto' }).format(Math.trunc(seconds / size), unit as Intl.RelativeTimeFormatUnit);
     }
 
     public async getChildren(element?: ChronicleTreeItem): Promise<ChronicleTreeItem[]> {

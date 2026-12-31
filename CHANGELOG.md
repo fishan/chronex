@@ -2,6 +2,31 @@
 
 All notable changes to the "Chronex" extension will be documented in this file.
 
+## [0.1.4] - 2026-12-31
+
+### Added
+- **AI Mode Burst Guard, Ephemeral Churn Detector & History Purge (`ChronicleService.ts`, `TrackService.ts`, `IndexingService.ts`, `extension.ts`, `package.json`)**:
+  - **Configurable Burst Threshold (`chronex.aiMode.burstThreshold`, default `10`)**: When AI Mode sees `≥ 10` brand-new untracked files appearing simultaneously in one folder, it pauses auto-tracking for that folder and prompts to **Exclude Folder**, **Track Anyway**, or **Ignore This Session**.
+  - **Ephemeral File Churn Detector**: Detects folders where files are repeatedly created and quickly deleted (e.g. runtime/temp folders) and prompts to **Exclude & Purge History** or **Exclude Folder Only**.
+  - **History Purge Command (`Chronex: Purge Excluded or Noisy Folder from History`)**: Available in the Command Palette and on the `Deleted` folder context menu — safely removes matching files from `.chronexed`, daily logs, `.chronicles/deltas`, AST index shards, and episode caches without touching files on disk.
+- **Deleted files in the Chronicle panel**:
+  - Hovering a deleted file shows when it was deleted, the folder it was in, its full path, track, and the size of the last saved version. It also tells when the folder no longer exists or a file with the same path is on disk again.
+  - The original folder is shown next to the deletion time in the list.
+  - New context menu items: open the last version, open the deletion location in the system file manager, show it in the VS Code Explorer, save the last version as a file, and copy the file name, relative path or full path. If the folder is gone, the nearest existing one opens.
+
+### Changed
+- **More default exclusions (`chronex.exclude`)**: logs (`*.log`, `*.log.*`), temporary (`*.tmp`) and lock (`*.lock`) files, `.data`, all `.env*` files, key stores (`*.p12`, `*.pfx`), Terraform state, tool caches, Python virtual environments, minified files and source maps. A project that already has its own `chronex.exclude` keeps its list.
+
+### Fixed
+- **Batched AI Mode Deletions (`ChronicleService.ts`, `TrackService.ts`)**: Mass deletions on disk are now recorded in a **single batched DELETE commit**, single manifest write, single episode, and single refresh — preventing Extension Host hangs/crashes when hundreds or thousands of ephemeral files are deleted at once.
+- **Comment-Aware AST Parsing & Call Flow Variable Filtering (`utils.ts`, `ParserService.ts`, `disk-reader.ts`, `IndexingService.ts`, `EvolutionMapManager.ts`, `callGraph.ts`)**:
+  - Single-line, JSDoc, and multi-line comments are now stripped before matching code rules so comments (e.g. `/** ... the others (Luhn rule) ... */` above a function) are never misparsed as functions/classes or swallow following code.
+  - Comments are excluded from AST shard indexing, Call Flow focus (`◎`), and version collection (display-only).
+  - Shadowed local variables (`const others = ...`, `others.map(...)`, `!others`, `const [others, setOthers] = useState(...)`) no longer create false Call Flow links to external functions.
+- Opening or comparing a deleted file shows its last content instead of a "not found" message.
+- Track switching and checkpoint restore no longer change files that match `chronex.exclude`. Before, a file excluded after it had been tracked could be overwritten with an old copy.
+- An edit made while another commit was running is now recorded. Before, it stayed out of history until the next edit or manual save.
+
 ## [0.1.3] - 2026-12-27
 
 ### Added

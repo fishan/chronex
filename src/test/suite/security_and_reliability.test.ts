@@ -13,7 +13,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { ChronexDiskReader } from '../../mcp/disk-reader';
 import { buildCallFlowGraph } from '../../webview/evolution-map/callGraph';
-import { resolveSafeWorkspacePath, resolveSafeWorkshopNotePath, resolveSafeSubpath, writeFileAtomic, isSafeRegexPattern, safeRegexMatch, matchBuiltinParserRegex, precomputeCustomRuleMatches, BUILTIN_PARSER_REGEXES, getDisabledCustomRegexPatterns, withChroniclesLock, validateImportedTrackArchive, getProtectedControlPathReason, isSensitiveSecretPath, isChronexInternalPath, isUncOrNetworkPath, isTrustedExternalStorage, trustExternalStorage } from '../../utils';
+import { resolveSafeWorkspacePath, resolveSafeWorkshopNotePath, resolveSafeSubpath, writeFileAtomic, isSafeRegexPattern, safeRegexMatch, matchBuiltinParserRegex, precomputeCustomRuleMatches, BUILTIN_PARSER_REGEXES, getDisabledCustomRegexPatterns, withChroniclesLock, validateImportedTrackArchive, getProtectedControlPathReason, isSensitiveSecretPath, isChronexInternalPath, analyzeSourceComments, isUncOrNetworkPath, isTrustedExternalStorage, trustExternalStorage } from '../../utils';
 
 function createTempChronexWorkspace(): { baseDir: string; workspaceRoot: string; outsideDir: string; chroniclesDir: string } {
     const baseDir = fs.mkdtempSync(path.join(os.tmpdir(), 'chronex-sec-test-'));
@@ -1627,5 +1627,83 @@ suite('Chronex Security & Reliability Suite', () => {
         } finally {
             fs.rmSync(env.baseDir, { recursive: true, force: true });
         }
+    });
+
+    test('Parser never treats JSDoc/block/line comments as functions, and Call Flow ignores comments and shadowed local variables', () => {
+        const cardSource = [
+            '/** The last digit follows from the others (the Luhn rule), as on bank cards */',
+            'function checkDigit(digits: string) {',
+            '    let sum = 0;',
+            '    for (let i = 0; i < digits.length; i++) {',
+            '        const n = Number(digits[digits.length - 1 - i]) * (i % 2 === 0 ? 2 : 1);',
+            '        sum += n > 9 ? n - 9 : n;',
+            '    }',
+            '    return String((10 - (sum % 10)) % 10);',
+            '}',
+            '/*',
+            ' * Multi-line comment mentioning fakeCall(x) and class FakeClass',
+            ' */',
+            'export const cardPrefix = "4242"; // trailing comment mentions anotherFake(y)'
+        ].join('\n');
+
+        const commentMeta = analyzeSourceComments(cardSource.split('\n'), 'app/server/card.ts');
+        assert.strictEqual(commentMeta[0].isPureComment, true);
+        assert.strictEqual(commentMeta[1].isPureComment, false);
+        assert.strictEqual(commentMeta[9].isPureComment, true);
+        assert.strictEqual(commentMeta[9].commentBlockEnd, 11);
+        assert.ok(!commentMeta[12].codeOnlyLine.includes('anotherFake'));
+
+        const env = createTempChronexWorkspace();
+        try {
+            // Write full default parser config (including java-method which previously matched `the others (` inside JSDoc!)
+            fs.writeFileSync(path.join(env.chroniclesDir, 'chronex.parsers.json'), JSON.stringify({
+                classes: { rules: [{ id: 'js-class', regex: 'class\\s+([\\w$]+)(?:\\s+extends\\s+[\\w$.]+)?', labelCaptureGroup: 1 }] },
+                functions: {
+                    rules: [
+                        { id: 'js-function-keyword', regex: '^\\s*(?:export\\s+)?(?:default\\s+)?(async\\s+)?function\\s*\\*?\\s+([a-zA-Z_$][a-zA-Z0-9_$]*)\\s*\\(', labelCaptureGroup: 2 },
+                        { id: 'java-method', regex: '(?:public|private|protected)?\\s*(?:static|final|abstract|synchronized)?\\s*[\\w<>\\[\\].,?]+\\s+([a-zA-Z_][a-zA-Z0-9_]*)\\s*\\(', labelCaptureGroup: 1 }
+                    ]
+                },
+                variables: { rules: [{ id: 'js-assignment', regex: '(const|let|var)\\s+([\\w${}, \\[\\]]+)\\s*=', labelCaptureGroup: 2 }] },
+                comments: { rules: [{ id: 'block-comment-start', regex: '/\\*\\*?\\s*(.*)', labelCaptureGroup: 1 }] }
+            }), 'utf8');
+
+            const parsed = ChronexDiskReader.parseEntitiesFromContent(env.chroniclesDir, cardSource, 'app/server/card.ts');
+            const fnLabels = parsed.filter(e => e.type === 'function').map(e => e.label);
+            assert.deepStrictEqual(fnLabels, ['checkDigit'], 'Only checkDigit should be parsed as function, never "others" or "fakeCall"');
+            assert.strictEqual(parsed.some(e => e.label === 'FakeClass' || e.label === 'anotherFake'), false);
+        } finally {
+            fs.rmSync(env.baseDir, { recursive: true, force: true });
+        }
+
+        // Call Flow must return null for comments and must NOT link shadowed local variables / destructuring to an external function
+        const flowFiles = [
+            {
+                filePath: 'app/server/card.ts',
+                entities: [
+                    { label: 'The last digit follows from the others', type: 'comment', content: '/** The last digit follows from the others */' },
+                    { label: 'others', type: 'function', content: 'function others(x: number) { return x + 1; }' }
+                ]
+            },
+            {
+                filePath: 'app/server/routes.ts',
+                entities: [
+                    { label: './card', type: 'import', content: "import { others } from './card';" },
+                    { label: 'runShadowed', type: 'function', content: 'async runShadowed(s) {\n  const others = await s.db.find();\n  const mapped = others.map(i => i.id);\n  if (!others) return [];\n  return mapped;\n}' },
+                    { label: 'realCaller', type: 'function', content: 'function realCaller() { return others(42); }' }
+                ]
+            },
+            {
+                filePath: 'app/web/src/main.tsx',
+                entities: [
+                    { label: '[others, setOthers]', type: 'variable', content: 'const [others, setOthers] = useState([]);' }
+                ]
+            }
+        ];
+
+        assert.strictEqual(buildCallFlowGraph(flowFiles, 'app/server/card.ts', '0'), null, 'Comments must never produce a Call Flow graph');
+        const g = buildCallFlowGraph(flowFiles, 'app/server/card.ts', '1', { direction: 'callers', maxDepth: 1 });
+        assert.ok(g !== null);
+        assert.deepStrictEqual(g!.callers.map(c => c.name), ['realCaller'], 'Only realCaller() should match — never shadowed local variables or destructuring');
     });
 });

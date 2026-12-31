@@ -32,7 +32,10 @@ export class ReadOnlyContentProvider implements vscode.TextDocumentContentProvid
                 const timestamp = parseInt(timestampStr, 10);
                 content = await this.historyService.reconstructFileAtTime(trackId, relativePath, timestamp);
             } else {
-                content = await this.historyService.reconstructFileState(trackId, relativePath);
+                // A deleted file has no current state: show what it held right before deletion.
+                content = await this.historyService.reconstructFileState(trackId, relativePath)
+                    ?? (await this.historyService.getLastSavedVersion(trackId, relativePath))?.content
+                    ?? null;
             }
             
             if (content === null) {

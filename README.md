@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/website-chronexplorer.dev-007ACC.svg" alt="Website" />
   </a>
   <a href="https://marketplace.visualstudio.com/items?itemName=fishan.chronex" target="_blank">
-    <img src="https://img.shields.io/badge/VS_Code_Marketplace-0.1.3-007ACC.svg" alt="VS Code Marketplace" />
+    <img src="https://img.shields.io/badge/VS_Code_Marketplace-0.1.4-007ACC.svg" alt="VS Code Marketplace" />
   </a>
   <a href="https://open-vsx.org/extension/fishan/chronex" target="_blank">
     <img src="https://img.shields.io/badge/Open_VSX-Cursor_%2F_Windsurf-6f42c1.svg" alt="Open VSX" />
@@ -277,10 +277,12 @@ Agents usually edit files from the console, not in the VS Code editor. Without A
 
 | Setting | Default | Meaning |
 |---|---|---|
+| `chronex.exclude` | dependencies, VCS and IDE folders, build output, caches, `*.log`, `*.tmp`, `*.lock`, `.env*`, keys | Glob patterns Chronex never tracks. A project's own list replaces the default one. |
 | `chronex.aiMode.enabled` | `true` | AI mode on/off (enabled by default; toggleable from the Chronicle toolbar). |
 | `chronex.aiMode.exclude` | `_backup_deleted_*`, `_wip_*`, `_check`, `graphify-out`, `__pycache__`, `holo_data` | Glob patterns AI mode ignores, in addition to `chronex.exclude`. |
 | `chronex.aiMode.include` | `[]` | If not empty, only matching paths are watched (e.g. `src/**`). Empty = whole workspace. |
 | `chronex.aiMode.debounce` | `1500` | Milliseconds of quiet before the batch commit. |
+| `chronex.aiMode.burstThreshold` | `10` | Pause AI Mode and offer to exclude a folder when this many new files appear at once (or cycle create → quick delete). `0` = disabled. |
 
 Binary files and files over 5 MB are skipped, and exclusion patterns match dot-folders and dot-files inside excluded directories (e.g. `node_modules/.cache/**`, `dist/.htaccess`). A rename on disk is recorded as delete + create. Changes made while AI mode was off are not scanned; they are picked up on the next change or when the file is opened. `chronex_status` reports `aiModeActive`, so an agent can check whether it still needs `chronex_commit_changes`.
 

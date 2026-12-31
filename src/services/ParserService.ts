@@ -11,7 +11,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { ICodeEntity } from '../models/chronicle.models';
 import { IParserConfiguration } from '../models/parsing.models';
-import { isBuiltinParserRegex, matchBuiltinParserRegex, precomputeCustomRuleMatches } from '../utils';
+import { isBuiltinParserRegex, matchBuiltinParserRegex, precomputeCustomRuleMatches, analyzeSourceComments } from '../utils';
 
 export class ParserService {
     private config: IParserConfiguration = {};
@@ -255,10 +255,13 @@ export class ParserService {
 
         const effectiveDeadline = deadlineMs ?? (Date.now() + 500);
         const entityTypes = Object.keys(this.config);
+        const commentInfo = analyzeSourceComments(lines, filePath);
+        const codeLines = commentInfo.map(ci => ci.codeOnlyLine);
         let customMatches = precomputedCustom;
         if (!customMatches) {
             const allPatterns: string[] = [];
             for (const et of entityTypes) {
+                if (et === 'comments') { continue; }
                 const group = this.config[et];
                 if (!group || !Array.isArray(group.rules)) { continue; }
                 for (const rule of group.rules) {
@@ -267,7 +270,7 @@ export class ParserService {
                     }
                 }
             }
-            customMatches = precomputeCustomRuleMatches(allPatterns, lines);
+            customMatches = precomputeCustomRuleMatches(allPatterns, codeLines);
         }
 
         let i = 0;
@@ -275,16 +278,45 @@ export class ParserService {
             if (Date.now() > effectiveDeadline) {
                 break;
             }
-            const line = lines[i].trimEnd();
-            if (line.length > 4096) {
+            const rawLine = lines[i].trimEnd();
+            if (rawLine.length > 4096) {
                 i++;
                 continue;
             }
             const currentLineNumber = startLineNumber + i;
             const globalLineIdx = currentLineNumber - 1;
+            const cInfo = commentInfo[i];
+
+            // Pure comment lines (//, #, /* ... */, /** ... */, Python docstrings) MUST NEVER
+            // be matched as functions, classes, imports, or variables, and MUST NEVER swallow following code.
+            if (cInfo && cInfo.isPureComment) {
+                const endIdx = Math.max(i, Math.min(lines.length - 1, cInfo.commentBlockEnd));
+                if (this.config['comments'] && rawLine.trim().length > 0) {
+                    const commentText = lines.slice(i, endIdx + 1).join('\n');
+                    rootEntities.push({
+                        id: `${filePrefix}comments_${currentLineNumber}`,
+                        label: cInfo.commentLabel.slice(0, 120),
+                        type: 'comment',
+                        signature: rawLine.trim(),
+                        content: commentText,
+                        startLine: currentLineNumber,
+                        endLine: startLineNumber + endIdx,
+                        children: []
+                    });
+                }
+                i = endIdx + 1;
+                continue;
+            }
+
+            const line = cInfo ? cInfo.codeOnlyLine : rawLine;
+            if (!line.trim()) {
+                i++;
+                continue;
+            }
             let entityFound = false;
 
             for (const currentEntityType of entityTypes) {
+                if (currentEntityType === 'comments') { continue; }
                 const group = this.config[currentEntityType];
                 if (!group) { continue; }
 
@@ -306,8 +338,15 @@ export class ParserService {
 
                         if (['classes', 'functions'].includes(currentEntityType)) {
                             if (!isIndentBased) {
-                                for (let k = i; k < lines.length; k++) {
-                                    if (lines[k].includes('{')) {
+                                const scanLimit = Math.min(lines.length, i + 8);
+                                for (let k = i; k < scanLimit; k++) {
+                                    const scanCode = commentInfo[k] ? commentInfo[k].codeOnlyLine : lines[k];
+                                    const bracePos = scanCode.indexOf('{');
+                                    const semiPos = scanCode.indexOf(';');
+                                    if (semiPos !== -1 && (bracePos === -1 || semiPos < bracePos)) {
+                                        break;
+                                    }
+                                    if (bracePos !== -1) {
                                         openingBraceIndex = k;
                                         signatureEndIndex = k;
                                         closingIndex = findEntityEnd(k, 0);

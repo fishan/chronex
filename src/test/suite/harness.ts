@@ -74,9 +74,19 @@ export class TestHarness {
 
         const items = fs.readdirSync(this.workspaceRoot);
         for (const item of items) {
-            if (item !== '.gitkeep') {
-                fs.rmSync(path.join(this.workspaceRoot, item), { recursive: true, force: true });
+            if (item === '.gitkeep') { continue; }
+            if (item === '.vscode') {
+                // Reset settings.json through VS Code's filesystem API so ConfigurationService's
+                // cached etag stays in sync across suites (raw fs.rmSync causes "File Modified Since").
+                const settingsFile = path.join(this.workspaceRoot, '.vscode', 'settings.json');
+                if (fs.existsSync(settingsFile)) {
+                    try {
+                        await vscode.workspace.fs.writeFile(vscode.Uri.file(settingsFile), Buffer.from('{}\n', 'utf8'));
+                    } catch { /* ignore */ }
+                }
+                continue;
             }
+            fs.rmSync(path.join(this.workspaceRoot, item), { recursive: true, force: true });
         }
     }
 
@@ -105,13 +115,24 @@ export class TestHarness {
         
         await vscode.window.showTextDocument(document); 
 
-        const edit = new vscode.WorkspaceEdit();
-        const fullRange = new vscode.Range(
-            document.positionAt(0),
-            document.positionAt(document.getText().length)
-        );
-        edit.replace(fileUri, fullRange, content);
-        await vscode.workspace.applyEdit(edit);
+        // VS Code may still hold the text of a same-named file from the previous suite and reload it from disk
+        // a moment later. An edit computed from that stale text is dropped or garbled, so wait for the reload first.
+        const onDisk = (await fs.promises.readFile(fullPath, 'utf8')).replace(/^\uFEFF/, '');
+        for (let i = 0; i < 100 && document.getText() !== onDisk; i++) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+        }
+
+        for (let attempt = 0; attempt < 5 && document.getText() !== content; attempt++) {
+            const edit = new vscode.WorkspaceEdit();
+            const fullRange = new vscode.Range(
+                document.positionAt(0),
+                document.positionAt(document.getText().length)
+            );
+            edit.replace(fileUri, fullRange, content);
+            if (!await vscode.workspace.applyEdit(edit)) {
+                await new Promise(resolve => setTimeout(resolve, 100));
+            }
+        }
 
         let isSaved = await document.save();
         if (!isSaved) {
@@ -127,6 +148,10 @@ export class TestHarness {
         }
         if (!isSaved) {
             throw new Error(`Test failed: Could not save document ${relativePath}`);
+        }
+        const normalizeEol = (text: string) => text.replace(/\r\n/g, '\n');
+        if (normalizeEol(document.getText()) !== normalizeEol(content)) {
+            throw new Error(`Test failed: ${relativePath} does not contain the written text`);
         }
         
         const activeTrackId = this.services.trackService.getActiveTrackId();

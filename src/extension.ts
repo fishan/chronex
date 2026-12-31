@@ -17,6 +17,7 @@ import { ChroniclesProvider } from './providers/ChronicleProvider';
 import { NotesEditorViewProvider } from './providers/NotesEditorViewProvider';
 import { OpenEditorsProvider, OpenEditorItem } from './providers/OpenEditorsProvider';
 import { ReadOnlyContentProvider } from './providers/ReadOnlyContentProvider';
+import { registerDeletedFileCommands } from './providers/deletedFileActions';
 import { NotesContentProvider } from './providers/NotesContentProvider';
 import { NotesFileSystemProvider } from './providers/NotesFileSystemProvider';
 import { ChronicleService } from './services/ChronicleService';
@@ -270,6 +271,126 @@ export function initializeExtension(context: vscode.ExtensionContext) {
             treeDataProvider: openEditorsProvider
         });
         // console.log('[Chronicle Explorer] Open Editors tree view created.');
+
+        registerDeletedFileCommands(context, trackService, historyService);
+
+        context.subscriptions.push(
+            vscode.commands.registerCommand('chronex.purgeHistory', async () => {
+                if (!chronicleService.chroniclesDir) {
+                    vscode.window.showInformationMessage(vscode.l10n.t('No .chronicles storage found in this workspace.'));
+                    return;
+                }
+
+                const allFiles = trackService.getAllTrackedFilePathsWithStatus();
+                if (allFiles.length === 0) {
+                    vscode.window.showInformationMessage(vscode.l10n.t('No recorded files found in Chronex history.'));
+                    return;
+                }
+
+                const excludedFiles = allFiles.filter(f => chronicleService.isExcluded(f.path));
+                const excludedDeleted = excludedFiles.filter(f => f.hasDeleted).length;
+                const excludedActive = excludedFiles.filter(f => f.hasPresent).length;
+
+                // Aggregate files by folder (immediate parent + top-level folder)
+                const folderStats = new Map<string, { deleted: number; active: number }>();
+                const addFolderCount = (dir: string, hasDeleted: boolean, hasPresent: boolean) => {
+                    if (!dir || dir === '.') { return; }
+                    let rec = folderStats.get(dir);
+                    if (!rec) { rec = { deleted: 0, active: 0 }; folderStats.set(dir, rec); }
+                    if (hasDeleted) { rec.deleted++; }
+                    if (hasPresent) { rec.active++; }
+                };
+                for (const f of allFiles) {
+                    const immediate = path.posix.dirname(f.path);
+                    addFolderCount(immediate, f.hasDeleted, f.hasPresent);
+                    const slashIdx = f.path.indexOf('/');
+                    if (slashIdx > 0) {
+                        const top = f.path.slice(0, slashIdx);
+                        if (top !== immediate) {
+                            addFolderCount(top, f.hasDeleted, f.hasPresent);
+                        }
+                    }
+                }
+
+                interface IPurgePick extends vscode.QuickPickItem {
+                    kindType: 'excluded' | 'folder';
+                    folder?: string;
+                    matchCount: number;
+                }
+
+                const picks: IPurgePick[] = [];
+                if (excludedFiles.length > 0) {
+                    picks.push({
+                        label: `$(trash) ${vscode.l10n.t('Purge all files matching chronex.exclude')}`,
+                        description: vscode.l10n.t('{0} file(s)', excludedFiles.length),
+                        detail: vscode.l10n.t('{0} deleted, {1} active', excludedDeleted, excludedActive),
+                        kindType: 'excluded',
+                        matchCount: excludedFiles.length
+                    });
+                }
+
+                const sortedFolders = Array.from(folderStats.entries())
+                    .sort((a, b) => (b[1].deleted - a[1].deleted) || ((b[1].deleted + b[1].active) - (a[1].deleted + a[1].active)))
+                    .slice(0, 25);
+
+                for (const [folder, st] of sortedFolders) {
+                    const total = st.deleted + st.active;
+                    picks.push({
+                        label: `$(folder) ${vscode.l10n.t('Exclude & purge "{0}"', `${folder}/**`)}`,
+                        description: vscode.l10n.t('{0} deleted, {1} active', st.deleted, st.active),
+                        detail: vscode.l10n.t('Adds "{0}" to chronex.exclude and removes all recorded history for this folder.', `${folder}/**`),
+                        kindType: 'folder',
+                        folder,
+                        matchCount: total
+                    });
+                }
+
+                if (picks.length === 0) {
+                    vscode.window.showInformationMessage(vscode.l10n.t('No excluded files or subfolders found to purge.'));
+                    return;
+                }
+
+                const chosen = await vscode.window.showQuickPick(picks, {
+                    placeHolder: vscode.l10n.t('Select excluded files or a noisy folder to permanently purge from Chronex history'),
+                    matchOnDescription: true,
+                    matchOnDetail: true
+                });
+                if (!chosen) { return; }
+
+                const confirmBtn = vscode.l10n.t('Purge');
+                const confirmMsg = chosen.kindType === 'excluded'
+                    ? vscode.l10n.t('Permanently remove {0} excluded file(s) from Chronex history? Files on disk will NOT be deleted.', chosen.matchCount)
+                    : vscode.l10n.t('Exclude "{0}" and permanently remove {1} file(s) from Chronex history? Files on disk will NOT be deleted.', `${chosen.folder}/**`, chosen.matchCount);
+
+                const confirmed = await vscode.window.showWarningMessage(confirmMsg, { modal: true }, confirmBtn);
+                if (confirmed !== confirmBtn) { return; }
+
+                if (chosen.kindType === 'folder' && chosen.folder) {
+                    await chronicleService.addExcludePattern(`${chosen.folder}/**`);
+                    const targetFolder = chosen.folder;
+                    const stats = await chronicleService.purgeHistoryByFilter(p => p === targetFolder || p.startsWith(targetFolder + '/'));
+                    vscode.window.showInformationMessage(
+                        vscode.l10n.t(
+                            'Excluded "{0}" and purged {1} file(s), {2} delta folder(s), and {3} index shard(s) from history.',
+                            `${targetFolder}/**`,
+                            stats.purgedFiles,
+                            stats.removedDeltas,
+                            stats.removedShards
+                        )
+                    );
+                } else {
+                    const stats = await chronicleService.purgeHistoryByFilter(p => chronicleService.isExcluded(p));
+                    vscode.window.showInformationMessage(
+                        vscode.l10n.t(
+                            'Purged {0} file(s), {1} delta folder(s), and {2} index shard(s) from Chronex history.',
+                            stats.purgedFiles,
+                            stats.removedDeltas,
+                            stats.removedShards
+                        )
+                    );
+                }
+            })
+        );
 
         const chronicleTreeView = vscode.window.createTreeView('chronex.chronicle', {
             treeDataProvider: chroniclesProvider

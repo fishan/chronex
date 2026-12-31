@@ -8,7 +8,7 @@ This document describes all automated tests in Chronex, how to run them locally 
 
 | Command | Runtime Required | What It Runs |
 |---|---|---|
-| `npm run test:security` | **Node.js only** (no VS Code, no network) | Compiles TypeScript and runs **58 standalone security, storage reliability, track import security, headless MCP E2E, and billing API tests** (`security_and_reliability.test.ts` + `billing_security.test.mjs`). |
+| `npm run test:security` | **Node.js only** (no VS Code, no network) | Compiles TypeScript and runs **62 standalone security, storage reliability, track import security, headless MCP E2E, and billing API tests** (`security_and_reliability.test.ts` + `billing_security.test.mjs`). |
 | `npm test` | VS Code Extension Host (`@vscode/test-cli`) | Runs all suites in `src/test/suite/*.test.ts` inside a real headless VS Code instance (tracks, switching, AI mode, Evolution Map, Workshop, MCP bridge, security). |
 | `npm run build` | Node.js | Strict TypeScript type-check and compilation (`tsc -p ./`). |
 | `npm run lint` | Node.js | ESLint static analysis across `src/`. |
@@ -20,7 +20,7 @@ This document describes all automated tests in Chronex, how to run them locally 
 
 ## Test Suites Overview
 
-### 1. Security, Concurrency & Storage Reliability Suite (`src/test/suite/security_and_reliability.test.ts` — 45 tests)
+### 1. Security, Concurrency & Storage Reliability Suite (`src/test/suite/security_and_reliability.test.ts` — 49 tests)
 
 Runs directly on Node.js + Mocha (`--ui tdd`) with isolated temporary workspaces (`os.tmpdir()`). Covers:
 
@@ -61,7 +61,10 @@ Executed inside a real VS Code instance via `npm test` (`.vscode-test.mjs`, Moch
 | Test File | Scope |
 |---|---|
 | `ai_mode.test.ts` | AI Mode disk watcher batching, debounce, `source: "ai"` commits, and external edit suppression. |
+| `burst_churn_purge.test.ts` | Batched AI Mode mass deletions, configurable burst guard (`chronex.aiMode.burstThreshold`), ephemeral create→delete churn detection, and `chronex.purgeHistory` QuickPick + modal cleanup without deleting disk files. |
 | `chronex_workshop_notes.test.ts` | Workshop Workbenches, Markdown notes, checklist parsing/toggling, and note file management. |
+| `deleted_files.test.ts` | Deleted-file lazy tooltips (`resolveTreeItem`, `isTrusted = false`, ThemeIcons, root/missing/recreated/no-content/cancelled states), all deleted-file context menu actions, default exclusion patterns, and 10-locale l10n & menu parity. |
+| `edit_during_commit.test.ts` | Guarantees user edits arriving while another commit is in flight are queued and never dropped. |
 | `evolution_map.test.ts` | Evolution Map episode generation, ordering, manifest building, and element version collection. |
 | `history_chain.test.ts` | Sequential delta chains (`@fishan/cdiff`), commit reconstruction, and rollback integrity. |
 | `indexing_refactor.test.ts` | AST entity indexing, shard persistence, and body-similarity rename vs. modify detection. |

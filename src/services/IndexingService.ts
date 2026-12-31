@@ -274,7 +274,9 @@ export class IndexingService {
 
             const contentAfter = await this.historyService.reconstructFileAtTime(trackId, filePath, timestamp);
             const oldTopologyIds = shard.topology || [];
-            const newEntities = contentAfter ? this.parserService.getEntities(contentAfter, filePath) : [];
+            const newEntities = contentAfter
+                ? this.parserService.getEntities(contentAfter, filePath).filter(e => e.type !== 'comment')
+                : [];
             
             if (!contentAfter && oldTopologyIds.length > 0) {
                 console.log(`[Idx] File deleted: ${filePath}`);
@@ -541,6 +543,53 @@ export class IndexingService {
     public async getRecordsForFile(filePath: string): Promise<IEntityRecord[]> {
         const shard = this._loadShard(filePath);
         return Object.values(shard.entities);
+    }
+
+    public purgePaths(filePaths: Iterable<string>): number {
+        const hashesToRemove = new Set<string>();
+        let removedShards = 0;
+
+        for (const fp of filePaths) {
+            const hash = this._computePathHash(fp);
+            hashesToRemove.add(hash);
+            if (this.shardsDir) {
+                const shardPath = path.join(this.shardsDir, `${hash}.json`);
+                if (fs.existsSync(shardPath)) {
+                    try {
+                        fs.unlinkSync(shardPath);
+                        removedShards++;
+                    } catch (e) {
+                        console.error(`[IndexingService] Failed to remove shard ${shardPath}:`, e);
+                    }
+                }
+            }
+        }
+
+        if (hashesToRemove.size === 0) { return 0; }
+
+        let indexDirty = false;
+        for (const hash of hashesToRemove) {
+            if (hash in this.globalIndex.files) {
+                delete this.globalIndex.files[hash];
+                indexDirty = true;
+            }
+        }
+        for (const sym of Object.keys(this.globalIndex.keys)) {
+            const arr = this.globalIndex.keys[sym];
+            const filtered = arr.filter(h => !hashesToRemove.has(h));
+            if (filtered.length !== arr.length) {
+                indexDirty = true;
+                if (filtered.length === 0) {
+                    delete this.globalIndex.keys[sym];
+                } else {
+                    this.globalIndex.keys[sym] = filtered;
+                }
+            }
+        }
+        if (indexDirty) {
+            this._saveGlobalIndex();
+        }
+        return removedShards;
     }
 
     public async buildFullIndex(): Promise<void> {

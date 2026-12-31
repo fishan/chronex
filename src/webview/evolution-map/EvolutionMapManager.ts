@@ -3064,6 +3064,17 @@ export class EvolutionMapManager {
                         </div>\`
                         : '';
 
+                    const isPassiveComment = entity.type === 'comment' || entity.type === 'plaintext';
+                    const focusBtnHtml = isPassiveComment ? '' : \`
+                                <div class="settings-menu-container">
+                                    <div class="menu-icon entity-focus-btn" title="${i18n.focusRelated}" data-entity-label="\${escapeAttr(entity.label)}">
+                                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM1.5 8a6.5 6.5 0 1 1 13 0 6.5 6.5 0 0 1-13 0Z"></path><path d="M8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"></path></svg>
+                                    </div>
+                                </div>\`;
+                    const collectVersionsMenuItemHtml = isPassiveComment ? '' : \`
+                                        <div class="menu-separator"></div>
+                                        <div class="menu-item" data-action="collect-versions">${i18n.collectVersions}</div>\`;
+
                     const contentToShow = entity.changeType === 'deleted' ? (entity.contentBefore || entity.content) : (entity.content || '');
                     const headerHtml = entity.type === 'plaintext' ? '' :
                         \`<div class="entity-header \${entity.changeType === 'deleted' ? 'deleted' : ''}">
@@ -3078,11 +3089,7 @@ export class EvolutionMapManager {
                                 \${diffButton} 
                                 <span class="entity-type">\${entity.type}</span>
 
-                                <div class="settings-menu-container">
-                                    <div class="menu-icon entity-focus-btn" title="${i18n.focusRelated}" data-entity-label="\${escapeAttr(entity.label)}">
-                                        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M8 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM1.5 8a6.5 6.5 0 1 1 13 0 6.5 6.5 0 0 1-13 0Z"></path><path d="M8 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z"></path></svg>
-                                    </div>
-                                </div>
+                                \${focusBtnHtml}
 
                                 <div class="settings-menu-container">
                                     <div class="menu-icon element-actions-btn" title="${i18n.elementActions}">
@@ -3092,8 +3099,7 @@ export class EvolutionMapManager {
                                         <div class="menu-item" data-action="copy-element-content">${i18n.copyContent}</div>
                                         <div class="menu-separator"></div>
                                         <div class="menu-item" data-action="open-at-element">${i18n.openAtElement}</div>
-                                        <div class="menu-separator"></div>
-                                        <div class="menu-item" data-action="collect-versions">${i18n.collectVersions}</div>
+                                        \${collectVersionsMenuItemHtml}
                                     </div>
                                 </div>
                             </div>

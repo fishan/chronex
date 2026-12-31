@@ -89,6 +89,15 @@ export class ChronicleService {
      * texts: recent saved texts; willSaveAt: when the last save started (the disk write may precede onDidSave).
      */
     private aiEditorSaves = new Map<string, { texts: Array<{ text: string; at: number }>; willSaveAt: number }>();
+    /** Per-session folder allow/mute lists for AI Mode burst & ephemeral churn guards. */
+    private aiAllowedBurstFolders = new Set<string>();
+    private aiMutedBurstFolders = new Set<string>();
+    private aiActiveBurstPrompts = new Set<string>();
+    private aiRecentCreatedAt = new Map<string, number>();
+    private aiChurnByFolder = new Map<string, number[]>();
+    private aiChurnPromptedFolders = new Set<string>();
+    private static readonly AI_CHURN_LIFETIME_MS = 3 * 60 * 1000;
+    private static readonly AI_CHURN_WINDOW_MS = 5 * 60 * 1000;
     private static readonly AI_EDITOR_SAVE_TTL_MS = 60000;
     private static readonly AI_SAVE_IN_FLIGHT_MS = 5000;
     private static readonly AI_SUPPRESS_MS = 5000;
@@ -341,7 +350,7 @@ export class ChronicleService {
         return this._isTrackingActive;
     }
 
-    private isExcluded(relativePath: string): boolean {
+    public isExcluded(relativePath: string): boolean {
         if (isChronexInternalPath(relativePath)) {
             return true;
         }
@@ -693,7 +702,9 @@ export class ChronicleService {
     }
 
     public handleChangeTextDocument(event: vscode.TextDocumentChangeEvent): void {
-        if (this.isApplyingProgrammaticChange || this.isCommitting || this.trackService.getIsSwitchingTrack()) {
+        // Do not skip edits while a commit is running: commits never change documents, so the edit is the user's
+        // (often in another file) and without a timer it would stay out of history until the next edit.
+        if (this.isApplyingProgrammaticChange || this.trackService.getIsSwitchingTrack()) {
             return;
         }
         const document = event.document;
@@ -2274,11 +2285,19 @@ export class ChronicleService {
             if (!activeTrackId) { return; }
 
             const toCheck = new Set(changed);
+            const missingDeleted: string[] = [];
             for (const rel of deleted) {
                 if (fs.existsSync(path.join(this.workspaceRoot, rel))) {
                     toCheck.add(rel); // deleted and written again (editors and scripts often do this)
                 } else {
-                    await this.commitAiDelete(activeTrackId, rel);
+                    missingDeleted.push(rel);
+                }
+            }
+
+            if (missingDeleted.length > 0) {
+                const actuallyDeleted = await this.commitAiDeletesBatch(activeTrackId, missingDeleted);
+                if (actuallyDeleted.length > 0) {
+                    this.recordAndCheckEphemeralChurn(actuallyDeleted);
                 }
             }
 
@@ -2298,11 +2317,21 @@ export class ChronicleService {
             }
             if (toCommit.length === 0) { return; }
 
+            const { allowedPaths, brandNewPaths } = this.filterAiBurstNewFiles(activeTrackId, toCommit);
+            if (allowedPaths.length === 0) { return; }
+
             const result = await this.commitChanges({
-                paths: toCommit,
+                paths: allowedPaths,
                 source: 'ai',
-                message: `AI mode: ${toCommit.length} file(s) changed on disk`
+                message: `AI mode: ${allowedPaths.length} file(s) changed on disk`
             });
+            const now = Date.now();
+            this.pruneAiRecentCreated(now);
+            for (const committed of result.committed) {
+                if (brandNewPaths.has(committed.path)) {
+                    this.aiRecentCreatedAt.set(committed.path, now);
+                }
+            }
             const realSkips = result.skipped.filter(s => s.reason !== 'no_changes');
             if (realSkips.length > 0) {
                 console.warn('[Chronex AI mode] Skipped:', realSkips);
@@ -2396,30 +2425,404 @@ export class ChronicleService {
     }
 
     /**
-     * Records the deletion of a file, or of every tracked file under a deleted folder.
-     * Uses handleFileDelete so that the DELETE entry keeps delta params and the file can be restored.
+     * Records the deletion of all deleted files/folders in a single batched commit,
+     * single manifest update, single episode save, and single UI/index notification
+     * so mass deletions never lock up or crash VS Code.
      */
-    private async commitAiDelete(activeTrackId: string, relativePath: string): Promise<void> {
+    private async commitAiDeletesBatch(activeTrackId: string, deletedPaths: string[]): Promise<string[]> {
         const activeTrack = this.trackService.findTrackById(this.trackService.getRootTrack(), activeTrackId);
-        if (!activeTrack) { return; }
+        if (!activeTrack) { return []; }
 
+        const lineage = this.trackService.getTrackLineage(activeTrackId);
         const candidates = new Set<string>();
-        for (const track of this.trackService.getTrackLineage(activeTrackId)) {
-            for (const f of track.files || []) {
-                if (f.path === relativePath || f.path.startsWith(relativePath + '/')) {
-                    candidates.add(f.path);
+        const activeEntryByPath = new Map((activeTrack.files || []).map(f => [normalizePath(f.path), f]));
+
+        for (const rawDel of deletedPaths) {
+            const relDel = normalizePath(rawDel);
+            for (const track of lineage) {
+                for (const f of track.files || []) {
+                    const normPath = normalizePath(f.path);
+                    if (normPath === relDel || normPath.startsWith(relDel + '/')) {
+                        candidates.add(normPath);
+                    }
                 }
             }
         }
 
+        const changes: TChangeTuple[] = [];
+        const actuallyDeleted: string[] = [];
+
         for (const filePath of candidates) {
             if (fs.existsSync(path.join(this.workspaceRoot, filePath))) { continue; }
             if (this.isExcludedForAiMode(filePath)) { continue; }
-            const entry = (activeTrack.files || []).find(f => f.path === filePath);
-            if (entry && entry.status === 'deleted') { continue; } // already recorded (e.g. deleted from VS Code UI)
-            await this.handleFileDelete(vscode.Uri.file(path.join(this.workspaceRoot, filePath)));
+            const activeEntry = activeEntryByPath.get(filePath);
+            if (activeEntry && activeEntry.status === 'deleted') { continue; }
+
+            const currentState = await this.historyService.reconstructFileState(activeTrackId, filePath);
+            if (currentState === null) { continue; }
+
+            const lastDeltaParams = await this.getLastDeltaParams(activeTrackId, filePath);
+            if (lastDeltaParams) {
+                changes.push(['DELETE', filePath, lastDeltaParams.chunkNum, lastDeltaParams.offset, lastDeltaParams.length]);
+            } else {
+                changes.push(['DELETE', filePath, 1, 0, 0]);
+            }
+            actuallyDeleted.push(filePath);
             this.lastKnownFileStates.delete(filePath);
         }
+
+        if (changes.length === 0) {
+            return [];
+        }
+
+        const timestamp = Date.now();
+        const commit: TCommitTuple = [timestamp, activeTrackId, changes];
+        this.appendCommitToLog(commit);
+        await this.historyService.finalizeAndSaveEpisode(activeTrackId, true);
+        this.trackService.updateFilesDeletedInManifest(activeTrackId, actuallyDeleted, timestamp);
+        this._onDidCommit.fire();
+        return actuallyDeleted;
+    }
+
+    private isPathUnderFolderSet(relativePath: string, folderSet: Set<string>): boolean {
+        if (folderSet.size === 0) { return false; }
+        let dir = path.posix.dirname(normalizePath(relativePath));
+        while (true) {
+            if (folderSet.has(dir)) { return true; }
+            if (dir === '.' || dir === '' || dir === '/') { break; }
+            const parent = path.posix.dirname(dir);
+            if (parent === dir) { break; }
+            dir = parent;
+        }
+        return false;
+    }
+
+    private pruneAiRecentCreated(now: number): void {
+        for (const [p, ts] of this.aiRecentCreatedAt) {
+            if (now - ts > ChronicleService.AI_CHURN_LIFETIME_MS) {
+                this.aiRecentCreatedAt.delete(p);
+            }
+        }
+    }
+
+    private filterAiBurstNewFiles(activeTrackId: string, toCommit: string[]): { allowedPaths: string[]; brandNewPaths: Set<string> } {
+        const lineage = this.trackService.getTrackLineage(activeTrackId);
+        const alreadyPresent = new Set<string>();
+        for (const track of lineage) {
+            for (const f of track.files || []) {
+                if (f.status !== 'deleted') {
+                    alreadyPresent.add(normalizePath(f.path));
+                }
+            }
+        }
+
+        const brandNewPaths = new Set<string>();
+        const existingPaths: string[] = [];
+        const newByFolder = new Map<string, string[]>();
+
+        for (const rawPath of toCommit) {
+            const norm = normalizePath(rawPath);
+            if (alreadyPresent.has(norm)) {
+                existingPaths.push(norm);
+                continue;
+            }
+            brandNewPaths.add(norm);
+            if (this.isPathUnderFolderSet(norm, this.aiMutedBurstFolders)) {
+                continue;
+            }
+            const folder = path.posix.dirname(norm);
+            let arr = newByFolder.get(folder);
+            if (!arr) { arr = []; newByFolder.set(folder, arr); }
+            arr.push(norm);
+        }
+
+        const threshold = Math.max(0, vscode.workspace.getConfiguration('chronex').get<number>('aiMode.burstThreshold', 10));
+        const allowedPaths: string[] = [...existingPaths];
+
+        for (const [folder, pathsInFolder] of newByFolder) {
+            const shouldHold = threshold > 0
+                && !this.externalEditMode
+                && !this.isPathUnderFolderSet(pathsInFolder[0], this.aiAllowedBurstFolders)
+                && pathsInFolder.length >= threshold;
+
+            if (shouldHold) {
+                this.promptBurstFolder(folder, pathsInFolder);
+            } else {
+                allowedPaths.push(...pathsInFolder);
+            }
+        }
+
+        return { allowedPaths, brandNewPaths };
+    }
+
+    private promptBurstFolder(folder: string, heldPaths: string[]): void {
+        if (this.aiActiveBurstPrompts.has(folder)) { return; }
+        this.aiActiveBurstPrompts.add(folder);
+
+        const displayFolder = folder === '.' ? vscode.l10n.t('project root') : folder;
+        const excludeBtn = vscode.l10n.t('Exclude Folder');
+        const trackBtn = vscode.l10n.t('Track Anyway');
+        const ignoreBtn = vscode.l10n.t('Ignore This Session');
+
+        const buttons = folder === '.' ? [trackBtn, ignoreBtn] : [excludeBtn, trackBtn, ignoreBtn];
+        const msg = vscode.l10n.t(
+            'Chronex AI Mode paused tracking {0} new files appearing at once in "{1}". Exclude this folder to prevent history bloat?',
+            heldPaths.length,
+            displayFolder
+        );
+
+        void vscode.window.showWarningMessage(msg, ...buttons).then(async choice => {
+            this.aiActiveBurstPrompts.delete(folder);
+            if (choice === excludeBtn && folder !== '.') {
+                this.aiMutedBurstFolders.add(folder);
+                await this.addExcludePattern(`${folder}/**`);
+                vscode.window.showInformationMessage(vscode.l10n.t('Added "{0}" to chronex.exclude.', `${folder}/**`));
+            } else if (choice === trackBtn) {
+                this.aiAllowedBurstFolders.add(folder);
+                const stillExisting = heldPaths.filter(p => fs.existsSync(path.join(this.workspaceRoot, p)));
+                if (stillExisting.length > 0) {
+                    const now = Date.now();
+                    const res = await this.commitChanges({
+                        paths: stillExisting,
+                        source: 'ai',
+                        message: `AI mode: ${stillExisting.length} file(s) tracked after burst confirmation`
+                    });
+                    for (const c of res.committed) {
+                        this.aiRecentCreatedAt.set(c.path, now);
+                    }
+                }
+            } else if (choice === ignoreBtn) {
+                this.aiMutedBurstFolders.add(folder);
+            }
+        });
+    }
+
+    private recordAndCheckEphemeralChurn(deletedPaths: string[]): void {
+        const threshold = Math.max(0, vscode.workspace.getConfiguration('chronex').get<number>('aiMode.burstThreshold', 10));
+        if (threshold === 0) { return; }
+        const churnTrigger = Math.max(3, threshold);
+        const now = Date.now();
+        const touchedFolders = new Set<string>();
+
+        for (const rel of deletedPaths) {
+            const norm = normalizePath(rel);
+            const createdAt = this.aiRecentCreatedAt.get(norm);
+            if (createdAt === undefined) { continue; }
+            this.aiRecentCreatedAt.delete(norm);
+            if (now - createdAt > ChronicleService.AI_CHURN_LIFETIME_MS) { continue; }
+
+            const folder = path.posix.dirname(norm);
+            if (folder === '.') { continue; }
+            let times = this.aiChurnByFolder.get(folder);
+            if (!times) { times = []; this.aiChurnByFolder.set(folder, times); }
+            times.push(now);
+            touchedFolders.add(folder);
+        }
+
+        for (const folder of touchedFolders) {
+            const times = (this.aiChurnByFolder.get(folder) || []).filter(t => now - t <= ChronicleService.AI_CHURN_WINDOW_MS);
+            this.aiChurnByFolder.set(folder, times);
+            if (times.length >= churnTrigger && !this.aiChurnPromptedFolders.has(folder)) {
+                this.aiChurnPromptedFolders.add(folder);
+                this.promptChurnFolder(folder, times.length);
+            }
+        }
+    }
+
+    private promptChurnFolder(folder: string, count: number): void {
+        const excludeAndPurgeBtn = vscode.l10n.t('Exclude & Purge History');
+        const excludeOnlyBtn = vscode.l10n.t('Exclude Folder Only');
+        const keepBtn = vscode.l10n.t('Keep Tracking');
+
+        const msg = vscode.l10n.t(
+            'Chronex detected {0} temporary files created and quickly deleted in "{1}". Exclude this folder and clean its records from history?',
+            count,
+            folder
+        );
+
+        void vscode.window.showWarningMessage(msg, excludeAndPurgeBtn, excludeOnlyBtn, keepBtn).then(async choice => {
+            if (choice === excludeAndPurgeBtn) {
+                this.aiMutedBurstFolders.add(folder);
+                await this.addExcludePattern(`${folder}/**`);
+                const stats = await this.purgeHistoryByFilter(p => p === folder || p.startsWith(folder + '/'));
+                vscode.window.showInformationMessage(
+                    vscode.l10n.t(
+                        'Excluded "{0}" and purged {1} file(s), {2} delta folder(s), and {3} index shard(s) from history.',
+                        `${folder}/**`,
+                        stats.purgedFiles,
+                        stats.removedDeltas,
+                        stats.removedShards
+                    )
+                );
+            } else if (choice === excludeOnlyBtn) {
+                this.aiMutedBurstFolders.add(folder);
+                await this.addExcludePattern(`${folder}/**`);
+                vscode.window.showInformationMessage(vscode.l10n.t('Added "{0}" to chronex.exclude.', `${folder}/**`));
+            }
+        });
+    }
+
+    public async addExcludePattern(pattern: string): Promise<void> {
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const config = vscode.workspace.getConfiguration('chronex');
+            const current = config.get<string[]>('exclude', []);
+            if (current.includes(pattern)) { return; }
+            try {
+                await config.update('exclude', [...current, pattern], vscode.ConfigurationTarget.Workspace);
+                return;
+            } catch (err) {
+                if (attempt === 1) { throw err; }
+                await new Promise(resolve => setTimeout(resolve, 150));
+            }
+        }
+    }
+
+    /**
+     * Safely removes all history records (manifest entries, daily log ops, delta folders,
+     * AST index shards, and cached episodes) matching `predicate`.
+     */
+    public async purgeHistoryByFilter(
+        predicate: (normalizedRelativePath: string) => boolean
+    ): Promise<{ purgedFiles: number; removedCommits: number; removedDeltas: number; removedShards: number }> {
+        if (!this.chroniclesDir) {
+            return { purgedFiles: 0, removedCommits: 0, removedDeltas: 0, removedShards: 0 };
+        }
+
+        let result = { purgedFiles: 0, removedCommits: 0, removedDeltas: 0, removedShards: 0 };
+
+        const run = async () => {
+            result = withChroniclesLock(this.chroniclesDir!, () => {
+                const purgedPaths = this.trackService.purgeMatchingFilesFromManifest(predicate);
+                let removedCommits = 0;
+
+                // 1. Strip matching operations from daily logs
+                if (this.logsDir && fs.existsSync(this.logsDir)) {
+                    const logFiles = fs.readdirSync(this.logsDir).filter(f => f.endsWith('.json'));
+                    for (const lf of logFiles) {
+                        const logPath = path.join(this.logsDir, lf);
+                        try {
+                            const raw = fs.readFileSync(logPath, 'utf8');
+                            if (!raw.trim()) { continue; }
+                            const commits = JSON.parse(raw);
+                            if (!Array.isArray(commits)) { continue; }
+
+                            let modified = false;
+                            const nextCommits: any[] = [];
+                            for (const commit of commits) {
+                                if (!Array.isArray(commit) || commit.length < 3 || !Array.isArray(commit[2])) {
+                                    nextCommits.push(commit);
+                                    continue;
+                                }
+                                const ops = commit[2];
+                                const keptOps: any[] = [];
+                                for (const op of ops) {
+                                    const p1 = typeof op?.[1] === 'string' ? normalizePath(op[1]) : '';
+                                    const p2 = op?.[0] === 'RENAME' && typeof op?.[2] === 'string' ? normalizePath(op[2]) : '';
+                                    const match1 = p1 !== '' && predicate(p1);
+                                    const match2 = p2 !== '' && predicate(p2);
+                                    if (match1 || match2) {
+                                        if (match1) { purgedPaths.add(p1); }
+                                        if (match2) { purgedPaths.add(p2); }
+                                        modified = true;
+                                    } else {
+                                        keptOps.push(op);
+                                    }
+                                }
+                                if (keptOps.length > 0) {
+                                    if (keptOps.length !== ops.length) {
+                                        const updatedCommit = commit.slice();
+                                        updatedCommit[2] = keptOps;
+                                        nextCommits.push(updatedCommit);
+                                    } else {
+                                        nextCommits.push(commit);
+                                    }
+                                } else {
+                                    removedCommits++;
+                                    modified = true;
+                                }
+                            }
+
+                            if (modified) {
+                                writeFileAtomic(logPath, JSON.stringify(nextCommits, null, 2), 'utf8');
+                            }
+                        } catch (err) {
+                            console.error(`[ChronicleService.purgeHistoryByFilter] Failed cleaning log ${lf}:`, err);
+                        }
+                    }
+                }
+
+                // 2. Remove delta folders safely inside .chronicles/deltas
+                let removedDeltas = 0;
+                if (this.deltasDir && fs.existsSync(this.deltasDir)) {
+                    for (const rel of purgedPaths) {
+                        const safeDeltaDir = resolveSafeSubpath(this.deltasDir, rel);
+                        if (safeDeltaDir && fs.existsSync(safeDeltaDir)) {
+                            try {
+                                fs.rmSync(safeDeltaDir, { recursive: true, force: true });
+                                removedDeltas++;
+                                // Prune now-empty ancestor directories up to deltasDir
+                                let parent = path.dirname(safeDeltaDir);
+                                const rootResolved = path.resolve(this.deltasDir);
+                                while (parent && path.resolve(parent) !== rootResolved && path.resolve(parent).startsWith(rootResolved + path.sep)) {
+                                    if (fs.existsSync(parent) && fs.readdirSync(parent).length === 0) {
+                                        fs.rmdirSync(parent);
+                                        parent = path.dirname(parent);
+                                    } else {
+                                        break;
+                                    }
+                                }
+                            } catch (err) {
+                                console.error(`[ChronicleService.purgeHistoryByFilter] Failed removing delta ${rel}:`, err);
+                            }
+                        }
+                    }
+                }
+
+                // 3. Remove AST index shards & clear global index references
+                const removedShards = this.indexingService.purgePaths(purgedPaths);
+
+                // 4. Clear cached episode snapshots so Evolution Map rebuilds cleanly without purged files
+                if (this.episodesDir && fs.existsSync(this.episodesDir)) {
+                    try {
+                        for (const entry of fs.readdirSync(this.episodesDir)) {
+                            fs.rmSync(path.join(this.episodesDir, entry), { recursive: true, force: true });
+                        }
+                    } catch (err) {
+                        console.error('[ChronicleService.purgeHistoryByFilter] Failed clearing episodes cache:', err);
+                    }
+                }
+
+                for (const rel of purgedPaths) {
+                    this.lastKnownFileStates.delete(rel);
+                    this.aiRecentCreatedAt.delete(rel);
+                }
+
+                return {
+                    purgedFiles: purgedPaths.size,
+                    removedCommits,
+                    removedDeltas,
+                    removedShards
+                };
+            });
+
+            this.historyService.clearBranchDeltaCache();
+            this._onDidCommit.fire();
+        };
+
+        this.commitLock = this.commitLock.then(run).catch(err => {
+            console.error('[ChronicleService] purgeHistoryByFilter failed:', err);
+        });
+        await this.commitLock;
+        return result;
+    }
+
+    public resetAiBurstSessionState(): void {
+        this.aiAllowedBurstFolders.clear();
+        this.aiMutedBurstFolders.clear();
+        this.aiActiveBurstPrompts.clear();
+        this.aiRecentCreatedAt.clear();
+        this.aiChurnByFolder.clear();
+        this.aiChurnPromptedFolders.clear();
     }
 
     public beginExternalEdit(paths?: string[]): { active: boolean; paths: string[] | null; timeoutMinutes: number } {

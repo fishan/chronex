@@ -28,11 +28,19 @@ export function normalizePath(p: string): string {
 // Matches a workspace-relative path against exclusion globs.
 // dot: true is required: without it a globstar does not cross folders or files whose names start with a dot,
 // so `**/node_modules/**` misses `node_modules/.cache/...` and `**/build/**` misses `build/.htaccess`.
+// Compiled matchers are kept for the last used pattern list: compiling ~50 globs per checked path is about 10x slower.
+let compiledExclude: { key: string; matchers: Array<(p: string) => boolean> } | null = null;
+
 export function matchesExclude(relativePath: string, patterns: string[]): boolean {
     if (!patterns || patterns.length === 0) {
         return false;
     }
-    return micromatch.isMatch(normalizePath(relativePath), patterns, { dot: true });
+    const key = patterns.join('\n');
+    if (compiledExclude?.key !== key) {
+        compiledExclude = { key, matchers: patterns.map(p => micromatch.matcher(p, { dot: true })) };
+    }
+    const normalized = normalizePath(relativePath);
+    return compiledExclude.matchers.some(matches => matches(normalized));
 }
 
 /**
@@ -139,6 +147,41 @@ export function resolveSafeWorkspacePath(
     }
 
     return { absPath, relPath: normalizePath(lexRel), realRelPath: resolvedRealRel };
+}
+
+export interface IDeletedFileLocation {
+    /** Workspace-relative folder the file was in ('' = project root). */
+    folderRelPath: string;
+    folderExists: boolean;
+    /** The folder itself or, if it is gone, its nearest parent that still exists. */
+    nearestFolderAbsPath: string;
+    nearestFolderRelPath: string;
+}
+
+/**
+ * Finds the folder a deleted file used to be in. Returns `null` if the path recorded
+ * in history points outside the workspace.
+ */
+export function resolveDeletedFileLocation(workspaceRoot: string, relativePath: string): IDeletedFileLocation | null {
+    const safe = resolveSafeWorkspacePath(workspaceRoot, relativePath);
+    if (!safe || !safe.relPath) {
+        return null;
+    }
+    const isDirectory = (p: string): boolean => {
+        try { return fs.statSync(p).isDirectory(); } catch { return false; }
+    };
+    const root = path.resolve(workspaceRoot);
+    const folder = path.dirname(safe.absPath);
+    let nearest = folder;
+    while (nearest !== root && !isDirectory(nearest)) {
+        nearest = path.dirname(nearest);
+    }
+    return {
+        folderRelPath: normalizePath(path.relative(root, folder)),
+        folderExists: nearest === folder,
+        nearestFolderAbsPath: nearest,
+        nearestFolderRelPath: normalizePath(path.relative(root, nearest))
+    };
 }
 
 /**
@@ -1391,6 +1434,230 @@ export function isChronexInternalPath(relativePath: string): boolean {
     const parts = norm.split('/');
     return parts.some(p => p === '.chronex' || p === '.chronicles' || p === '.workshop');
 }
+
+export interface ISourceLineCommentInfo {
+    /** True when the entire line (outside whitespace) consists solely of comment text. */
+    isPureComment: boolean;
+    /** The line with all comment spans replaced by spaces (preserving string literals). */
+    codeOnlyLine: string;
+    /** Inclusive ending line index if a multi-line comment starts on this line; otherwise this line's index. */
+    commentBlockEnd: number;
+    /** Clean display label for pure comment lines (stripped of comment delimiters). */
+    commentLabel: string;
+}
+
+/**
+ * Analyzes single-line and multi-line comments across source lines so parser rules
+ * NEVER match functions, classes, imports, or variables inside comment text
+ * (e.g. `/** ... the others (Luhn rule) ... *\/` before `function checkDigit()`).
+ */
+export function analyzeSourceComments(lines: string[], filePath: string = ''): ISourceLineCommentInfo[] {
+    const lower = (filePath || '').toLowerCase();
+    const base = path.basename(lower);
+    const ext = path.extname(lower);
+
+    const isMarkdown = ext === '.md' || ext === '.markdown';
+    const isHtmlLike = ext === '.html' || ext === '.htm' || ext === '.xml' || ext === '.svg' || ext === '.vue' || ext === '.svelte';
+    const isPython = ext === '.py' || ext === '.pyi';
+    const isHashCommentLang = isPython
+        || ext === '.sh' || ext === '.bash' || ext === '.zsh'
+        || ext === '.rb' || ext === '.pl' || ext === '.r'
+        || ext === '.yaml' || ext === '.yml' || ext === '.toml'
+        || ext === '.ini' || ext === '.conf' || ext === '.ps1'
+        || base === 'dockerfile' || base === 'makefile';
+    const isCLike = !isMarkdown && !isPython && !isHashCommentLang;
+
+    const results: ISourceLineCommentInfo[] = new Array(lines.length);
+    let inCBlock = false;
+    let inHtmlBlock = false;
+    let inPyTriple: '"""' | "'''" | null = null;
+    const blockStartStack: Array<{ startIdx: number; kind: 'c' | 'html' | 'py' }> = [];
+
+    for (let idx = 0; idx < lines.length; idx++) {
+        const raw = lines[idx];
+        const trimmed = raw.trim();
+
+        if (isMarkdown) {
+            results[idx] = { isPureComment: false, codeOnlyLine: raw, commentBlockEnd: idx, commentLabel: '' };
+            continue;
+        }
+
+        if (trimmed.length === 0) {
+            results[idx] = {
+                isPureComment: inCBlock || inHtmlBlock || inPyTriple !== null,
+                codeOnlyLine: '',
+                commentBlockEnd: idx,
+                commentLabel: ''
+            };
+            continue;
+        }
+
+        // Python standalone triple-quoted docstring/comment block
+        if (isPython) {
+            if (inPyTriple !== null) {
+                const closePos = raw.indexOf(inPyTriple);
+                if (closePos !== -1) {
+                    const startRec = blockStartStack.pop();
+                    if (startRec) { results[startRec.startIdx].commentBlockEnd = idx; }
+                    inPyTriple = null;
+                }
+                results[idx] = {
+                    isPureComment: true,
+                    codeOnlyLine: '',
+                    commentBlockEnd: idx,
+                    commentLabel: trimmed.replace(/^['"]{3}|['"]{3}$/g, '').trim()
+                };
+                continue;
+            }
+            if (trimmed.startsWith('"""') || trimmed.startsWith("'''")) {
+                const delim: '"""' | "'''" = trimmed.startsWith('"""') ? '"""' : "'''";
+                const afterOpen = trimmed.slice(3);
+                const closeSameLine = afterOpen.indexOf(delim);
+                const label = closeSameLine !== -1
+                    ? afterOpen.slice(0, closeSameLine).trim()
+                    : afterOpen.trim();
+                results[idx] = {
+                    isPureComment: true,
+                    codeOnlyLine: '',
+                    commentBlockEnd: idx,
+                    commentLabel: label || trimmed
+                };
+                if (closeSameLine === -1) {
+                    inPyTriple = delim;
+                    blockStartStack.push({ startIdx: idx, kind: 'py' });
+                }
+                continue;
+            }
+        }
+
+        const out = new Array<string>(raw.length);
+        let i = 0;
+        let inString: string | null = null;
+        let sawComment = inCBlock || inHtmlBlock;
+        let startedBlockHere = false;
+
+        while (i < raw.length) {
+            const ch = raw[i];
+            const next = i + 1 < raw.length ? raw[i + 1] : '';
+
+            if (inCBlock) {
+                sawComment = true;
+                if (ch === '*' && next === '/') {
+                    out[i] = ' '; out[i + 1] = ' ';
+                    inCBlock = false;
+                    const startRec = blockStartStack.pop();
+                    if (startRec) { results[startRec.startIdx].commentBlockEnd = idx; }
+                    i += 2;
+                    continue;
+                }
+                out[i] = ' ';
+                i++;
+                continue;
+            }
+
+            if (inHtmlBlock) {
+                sawComment = true;
+                if (ch === '-' && next === '-' && raw[i + 2] === '>') {
+                    out[i] = ' '; out[i + 1] = ' '; out[i + 2] = ' ';
+                    inHtmlBlock = false;
+                    const startRec = blockStartStack.pop();
+                    if (startRec) { results[startRec.startIdx].commentBlockEnd = idx; }
+                    i += 3;
+                    continue;
+                }
+                out[i] = ' ';
+                i++;
+                continue;
+            }
+
+            if (inString) {
+                out[i] = ch;
+                if (ch === '\\' && i + 1 < raw.length) {
+                    out[i + 1] = raw[i + 1];
+                    i += 2;
+                    continue;
+                }
+                if (ch === inString) { inString = null; }
+                i++;
+                continue;
+            }
+
+            if (ch === '"' || ch === '\'' || (isCLike && ch === '`')) {
+                inString = ch;
+                out[i] = ch;
+                i++;
+                continue;
+            }
+
+            if (isHtmlLike && ch === '<' && raw.slice(i, i + 4) === '<!--') {
+                sawComment = true;
+                inHtmlBlock = true;
+                startedBlockHere = true;
+                out[i] = ' '; out[i + 1] = ' '; out[i + 2] = ' '; out[i + 3] = ' ';
+                i += 4;
+                continue;
+            }
+
+            if (isCLike && ch === '/' && next === '/') {
+                sawComment = true;
+                for (let k = i; k < raw.length; k++) { out[k] = ' '; }
+                break;
+            }
+
+            if (isCLike && ch === '/' && next === '*') {
+                sawComment = true;
+                inCBlock = true;
+                startedBlockHere = true;
+                out[i] = ' '; out[i + 1] = ' ';
+                i += 2;
+                continue;
+            }
+
+            if (isHashCommentLang && ch === '#') {
+                sawComment = true;
+                for (let k = i; k < raw.length; k++) { out[k] = ' '; }
+                break;
+            }
+
+            out[i] = ch;
+            i++;
+        }
+
+        const codeOnlyLine = out.join('').trimEnd();
+        const isPureComment = sawComment && codeOnlyLine.trim().length === 0;
+        const commentLabel = isPureComment
+            ? trimmed
+                .replace(/^\/\*\*?/, '')
+                .replace(/\*\/$/, '')
+                .replace(/^<!--/, '')
+                .replace(/-->$/, '')
+                .replace(/^\/\//, '')
+                .replace(/^#/, '')
+                .replace(/^\*/, '')
+                .trim()
+            : '';
+
+        results[idx] = {
+            isPureComment,
+            codeOnlyLine,
+            commentBlockEnd: idx,
+            commentLabel: commentLabel || trimmed
+        };
+
+        if (startedBlockHere && (inCBlock || inHtmlBlock)) {
+            blockStartStack.push({ startIdx: idx, kind: inCBlock ? 'c' : 'html' });
+        }
+    }
+
+    // Close any unclosed block comment cleanly at EOF
+    while (blockStartStack.length > 0) {
+        const startRec = blockStartStack.pop()!;
+        results[startRec.startIdx].commentBlockEnd = lines.length - 1;
+    }
+
+    return results;
+}
+
 
 
 

@@ -282,6 +282,106 @@ export class TrackService {
         this.saveIndex();
     }
 
+    public updateFilesDeletedInManifest(trackId: string, filePaths: string[], timestamp: number): void {
+        if (filePaths.length === 0) { return; }
+        const track = this.findTrackById(this.rootTrack, trackId);
+        if (!track) {
+            console.error(`[TrackService] Cannot batch-update manifest: Track not found.`);
+            return;
+        }
+        const byPath = new Map(track.files.map(f => [normalizePath(f.path), f]));
+        for (const rawPath of filePaths) {
+            const normalizedFilePath = normalizePath(rawPath);
+            const fileEntry = byPath.get(normalizedFilePath);
+            if (fileEntry) {
+                fileEntry.status = 'deleted';
+                fileEntry.lastCommitTimestamp = timestamp;
+            } else {
+                const entry = {
+                    path: normalizedFilePath,
+                    status: 'deleted' as const,
+                    firstCommitTimestamp: timestamp,
+                    lastCommitTimestamp: timestamp,
+                    commitCount: 0
+                };
+                track.files.push(entry);
+                byPath.set(normalizedFilePath, entry);
+            }
+            this.addHistoryEvent(track, 'file_delete', { path: normalizedFilePath });
+        }
+        this.saveIndex();
+    }
+
+    public purgeMatchingFilesFromManifest(predicate: (normalizedPath: string) => boolean): Set<string> {
+        const purgedPaths = new Set<string>();
+        if (!this.rootTrack) { return purgedPaths; }
+        let changed = false;
+
+        const visit = (track: ITrack) => {
+            if (Array.isArray(track.files)) {
+                const kept: typeof track.files = [];
+                for (const f of track.files) {
+                    const norm = normalizePath(f.path);
+                    if (predicate(norm)) {
+                        purgedPaths.add(norm);
+                        changed = true;
+                    } else {
+                        kept.push(f);
+                    }
+                }
+                track.files = kept;
+            }
+            if (Array.isArray(track.events)) {
+                const prevLen = track.events.length;
+                track.events = track.events.filter(ev => {
+                    const p = ev?.details?.path;
+                    const p2 = ev?.details?.newPath;
+                    if (typeof p === 'string' && predicate(normalizePath(p))) {
+                        return false;
+                    }
+                    if (typeof p2 === 'string' && predicate(normalizePath(p2))) {
+                        return false;
+                    }
+                    return true;
+                });
+                if (track.events.length !== prevLen) {
+                    changed = true;
+                }
+            }
+            for (const child of track.tracks || []) {
+                visit(child);
+            }
+        };
+
+        visit(this.rootTrack);
+        if (changed) {
+            this.saveIndex();
+        }
+        return purgedPaths;
+    }
+
+    public getAllTrackedFilePathsWithStatus(): Array<{ path: string; hasPresent: boolean; hasDeleted: boolean }> {
+        const map = new Map<string, { hasPresent: boolean; hasDeleted: boolean }>();
+        if (!this.rootTrack) { return []; }
+        const visit = (track: ITrack) => {
+            for (const f of track.files || []) {
+                const norm = normalizePath(f.path);
+                let rec = map.get(norm);
+                if (!rec) {
+                    rec = { hasPresent: false, hasDeleted: false };
+                    map.set(norm, rec);
+                }
+                if (f.status === 'deleted') { rec.hasDeleted = true; }
+                else { rec.hasPresent = true; }
+            }
+            for (const child of track.tracks || []) {
+                visit(child);
+            }
+        };
+        visit(this.rootTrack);
+        return Array.from(map.entries()).map(([p, st]) => ({ path: p, ...st }));
+    }
+
     public untrackFile(trackId: string, filePath: string): boolean {
         const track = this.findTrackById(this.rootTrack, trackId);
         if (!track || !track.files) { return false; }
@@ -554,6 +654,7 @@ export class TrackService {
                         || getProtectedControlPathReason(safeTarget.realRelPath, { blockIdeConfig: false })
                         || isSensitiveSecretPath(safeTarget.relPath)
                         || isSensitiveSecretPath(safeTarget.realRelPath)
+                        || this.chronicleService.isExcluded(safeTarget.relPath)
                     ) {
                         console.warn(`[TrackService] Skipping unsafe, protected, or excluded secret path during switchTrack: ${relativePath}`);
                         continue;
@@ -657,6 +758,7 @@ export class TrackService {
                 || getProtectedControlPathReason(safeOp.realRelPath, { blockIdeConfig: false })
                 || isSensitiveSecretPath(safeOp.relPath)
                 || isSensitiveSecretPath(safeOp.realRelPath)
+                || this.chronicleService.isExcluded(safeOp.relPath)
             ) {
                 console.warn(`[Chronex] Blocked unsafe, protected, or excluded secret operation path: ${op.path}`);
                 continue;
@@ -714,6 +816,7 @@ export class TrackService {
                                 || getProtectedControlPathReason(safeRenameTarget.realRelPath, { blockIdeConfig: false })
                                 || isSensitiveSecretPath(safeRenameTarget.relPath)
                                 || isSensitiveSecretPath(safeRenameTarget.realRelPath)
+                                || this.chronicleService.isExcluded(safeRenameTarget.relPath)
                             ) {
                                 console.warn(`[Chronex] Blocked unsafe, protected, or excluded secret RENAME target path: ${op.content}`);
                                 break;
@@ -1481,6 +1584,7 @@ export class TrackService {
                             || getProtectedControlPathReason(safeDel.realRelPath, { blockIdeConfig: false })
                             || isSensitiveSecretPath(safeDel.relPath)
                             || isSensitiveSecretPath(safeDel.realRelPath)
+                            || this.chronicleService.isExcluded(safeDel.relPath)
                         ) {
                             console.warn(`[TrackService] Skipping unsafe, protected, or excluded secret checkpoint delete path: ${delPath}`);
                             continue;
@@ -1502,6 +1606,7 @@ export class TrackService {
                     || getProtectedControlPathReason(safeRestore.realRelPath, { blockIdeConfig: false })
                     || isSensitiveSecretPath(safeRestore.relPath)
                     || isSensitiveSecretPath(safeRestore.realRelPath)
+                    || this.chronicleService.isExcluded(safeRestore.relPath)
                 ) {
                     console.warn(`[TrackService] Skipping unsafe, protected, or excluded secret checkpoint restore path: ${relativePath}`);
                     continue;

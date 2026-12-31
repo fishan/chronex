@@ -4,7 +4,7 @@
     "license": "PolyForm-Noncommercial-1.0.0",
     "displayName": "Chronex — Code Time Machine",
     "description": "100% local Code Time Machine for VS Code & AI agents (AI Mode + 35 MCP tools), visual Evolution Map, inline Margin Notes, Workshop & Pro Explorer.",
-    "version": "0.1.3",
+    "version": "0.1.4",
     "icon": "media/chronex_logo_clear.png",
     "homepage": "https://chronexplorer.dev",
     "repository": {
@@ -171,16 +171,54 @@
                     "default": [
                         "**/node_modules/**",
                         "**/.git/**",
+                        "**/.svn/**",
+                        "**/.hg/**",
                         "**/.vscode/**",
-                        "**/.chronex",
+                        "**/.vscode-test/**",
+                        "**/.idea/**",
+                        "**/.vs/**",
+                        "**/.chronex*",
                         "**/.chronicles/**",
                         "**/.workshop/**",
+                        "**/.data/**",
                         "**/dist/**",
+                        "**/.cache/**",
+                        "**/.next/**",
+                        "**/.nuxt/**",
+                        "**/.svelte-kit/**",
+                        "**/.turbo/**",
+                        "**/.parcel-cache/**",
+                        "**/.nyc_output/**",
+                        "**/__pycache__/**",
+                        "**/.pytest_cache/**",
+                        "**/.mypy_cache/**",
+                        "**/.ruff_cache/**",
+                        "**/.tox/**",
+                        "**/.venv/**",
+                        "**/venv/**",
+                        "**/.gradle/**",
+                        "**/.terraform/**",
                         "**/*.log",
-                        "**/.env",
-                        "**/.env.*",
+                        "**/*.log.*",
+                        "**/*.tmp",
+                        "**/*.turtle*",
+                        "**/*.lock",
+                        "**/package-lock.json",
+                        "**/pnpm-lock.yaml",
+                        "**/*.min.js",
+                        "**/*.min.css",
+                        "**/*.js.map",
+                        "**/*.css.map",
+                        "**/*.swp",
+                        "**/*.bak",
+                        "**/.DS_Store",
+                        "**/Thumbs.db",
+                        "**/.env*",
                         "**/*.pem",
                         "**/*.key",
+                        "**/*.p12",
+                        "**/*.pfx",
+                        "**/*.tfstate*",
                         "**/.npmrc",
                         "**/.pypirc",
                         "**/.netrc"
@@ -263,6 +301,13 @@
                     "minimum": 200,
                     "description": "%chronex.config.chronex.aiMode.debounce.description%",
                     "scope": "window"
+                },
+                "chronex.aiMode.burstThreshold": {
+                    "type": "number",
+                    "default": 10,
+                    "minimum": 0,
+                    "description": "%chronex.config.chronex.aiMode.burstThreshold.description%",
+                    "scope": "resource"
                 }
             }
         },
@@ -553,6 +598,34 @@
                 "title": "%chronex.command.chronex.trackfile.restore.title%"
             },
             {
+                "command": "chronex.trackfile.openLastVersion",
+                "title": "%chronex.command.chronex.trackfile.openLastVersion.title%"
+            },
+            {
+                "command": "chronex.trackfile.openDeletedLocation",
+                "title": "%chronex.command.chronex.trackfile.openDeletedLocation.title%"
+            },
+            {
+                "command": "chronex.trackfile.revealDeletedLocation",
+                "title": "%chronex.command.chronex.trackfile.revealDeletedLocation.title%"
+            },
+            {
+                "command": "chronex.trackfile.saveLastVersionAs",
+                "title": "%chronex.command.chronex.trackfile.saveLastVersionAs.title%"
+            },
+            {
+                "command": "chronex.trackfile.copyName",
+                "title": "%chronex.command.chronex.trackfile.copyName.title%"
+            },
+            {
+                "command": "chronex.trackfile.copyRelativePath",
+                "title": "%chronex.command.chronex.trackfile.copyRelativePath.title%"
+            },
+            {
+                "command": "chronex.trackfile.copyPath",
+                "title": "%chronex.command.chronex.trackfile.copyPath.title%"
+            },
+            {
                 "command": "chronex.chronicle.toggleSortOrder",
                 "title": "%chronex.command.chronex.chronicle.toggleSortOrder.title%",
                 "icon": "./media/sort.svg"
@@ -671,6 +744,12 @@
                 "title": "%chronex.command.chronex.verifyStorage.title%",
                 "category": "Chronex",
                 "icon": "$(shield)"
+            },
+            {
+                "command": "chronex.purgeHistory",
+                "title": "%chronex.command.chronex.purgeHistory.title%",
+                "category": "Chronex",
+                "icon": "$(trash)"
             },
             {
                 "command": "chronex.openWalkthrough",
@@ -1005,6 +1084,11 @@
                     "group": "011_chronicles@4"
                 },
                 {
+                    "command": "chronex.purgeHistory",
+                    "when": "(view == 'chronex.chronicle' || view == 'chronex.chronicle.native') && viewItem == 'deleted-files-folder'",
+                    "group": "01_cleanup@1"
+                },
+                {
                     "command": "chronex.resolveAndOpenFile",
                     "when": "view == chronex && viewItem == 'resolvedLink'",
                     "group": "0101_resolved@1"
@@ -1215,6 +1299,41 @@
                     "group": "02_actions@1"
                 },
                 {
+                    "command": "chronex.trackfile.openLastVersion",
+                    "when": "(view == 'chronex.chronicle' || view == 'chronex.chronicle.native') && (viewItem == 'trackfile-deleted-active' || viewItem == 'trackfile-deleted-inactive')",
+                    "group": "00_open@1"
+                },
+                {
+                    "command": "chronex.trackfile.openDeletedLocation",
+                    "when": "(view == 'chronex.chronicle' || view == 'chronex.chronicle.native') && (viewItem == 'trackfile-deleted-active' || viewItem == 'trackfile-deleted-inactive')",
+                    "group": "00_open@2"
+                },
+                {
+                    "command": "chronex.trackfile.revealDeletedLocation",
+                    "when": "(view == 'chronex.chronicle' || view == 'chronex.chronicle.native') && (viewItem == 'trackfile-deleted-active' || viewItem == 'trackfile-deleted-inactive')",
+                    "group": "00_open@3"
+                },
+                {
+                    "command": "chronex.trackfile.saveLastVersionAs",
+                    "when": "(view == 'chronex.chronicle' || view == 'chronex.chronicle.native') && (viewItem == 'trackfile-deleted-active' || viewItem == 'trackfile-deleted-inactive')",
+                    "group": "02_actions@2"
+                },
+                {
+                    "command": "chronex.trackfile.copyName",
+                    "when": "(view == 'chronex.chronicle' || view == 'chronex.chronicle.native') && (viewItem == 'trackfile-deleted-active' || viewItem == 'trackfile-deleted-inactive')",
+                    "group": "03_copy@1"
+                },
+                {
+                    "command": "chronex.trackfile.copyRelativePath",
+                    "when": "(view == 'chronex.chronicle' || view == 'chronex.chronicle.native') && (viewItem == 'trackfile-deleted-active' || viewItem == 'trackfile-deleted-inactive')",
+                    "group": "03_copy@2"
+                },
+                {
+                    "command": "chronex.trackfile.copyPath",
+                    "when": "(view == 'chronex.chronicle' || view == 'chronex.chronicle.native') && (viewItem == 'trackfile-deleted-active' || viewItem == 'trackfile-deleted-inactive')",
+                    "group": "03_copy@3"
+                },
+                {
                     "command": "chronex.deleteCheckpoint",
                     "when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && viewItem == 'checkpoint-active' || viewItem == 'checkpoint-inactive'",
                     "group": "03_actions@1"
@@ -1321,6 +1440,36 @@
                     "command": "chronex.marginNotes.cancelEdit",
                     "when": "commentController == chronex-margin-notes && comment == chronexMarginNote",
                     "group": "inline@2"
+                }
+            ],
+            "commandPalette": [
+                {
+                    "command": "chronex.trackfile.openLastVersion",
+                    "when": "false"
+                },
+                {
+                    "command": "chronex.trackfile.openDeletedLocation",
+                    "when": "false"
+                },
+                {
+                    "command": "chronex.trackfile.revealDeletedLocation",
+                    "when": "false"
+                },
+                {
+                    "command": "chronex.trackfile.saveLastVersionAs",
+                    "when": "false"
+                },
+                {
+                    "command": "chronex.trackfile.copyName",
+                    "when": "false"
+                },
+                {
+                    "command": "chronex.trackfile.copyRelativePath",
+                    "when": "false"
+                },
+                {
+                    "command": "chronex.trackfile.copyPath",
+                    "when": "false"
                 }
             ]
         },

@@ -355,7 +355,7 @@ export function buildCallFlowGraph(
     const targetPathStr = String(targetEntityRef);
     const targetKey = `${targetFilePath}::${targetPathStr}`;
     const targetNode = allNodes.get(targetKey);
-    if (!targetNode || !targetNode.name) {
+    if (!targetNode || !targetNode.name || targetNode.type === 'comment' || targetNode.type === 'plaintext') {
         return null;
     }
 
@@ -413,6 +413,29 @@ export function buildCallFlowGraph(
 
     const tokenRegex = /[A-Za-z_$][A-Za-z0-9_$]*/g;
 
+    // Extract locally declared variable names (`const x =`, `const [a, b] =`, `const { a, b } =`)
+    // so local variables with the same name as an external function never produce false caller links.
+    const collectLocalVarDecls = (src: string): Set<string> => {
+        const locals = new Set<string>();
+        if (!src) { return locals; }
+        const simpleRe = /\b(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\b/g;
+        let sm: RegExpExecArray | null;
+        while ((sm = simpleRe.exec(src)) !== null) {
+            locals.add(sm[1]);
+        }
+        const destructRe = /\b(?:const|let|var)\s*[\[{]([^\]}=]+)[\]}]\s*=/g;
+        let dm: RegExpExecArray | null;
+        while ((dm = destructRe.exec(src)) !== null) {
+            const inner = dm[1];
+            const idRe = /\b([A-Za-z_$][A-Za-z0-9_$]*)\b/g;
+            let im: RegExpExecArray | null;
+            while ((im = idRe.exec(inner)) !== null) {
+                locals.add(im[1]);
+            }
+        }
+        return locals;
+    };
+
     for (const node of allNodes.values()) {
         if (node.type === 'comment' || node.type === 'plaintext' || node.type === 'import' || node.type === 'log') { continue; }
         // Container classes with child methods are pure folder headers — all calls belong strictly
@@ -420,6 +443,7 @@ export function buildCallFlowGraph(
         if (isClassType(node.type) && node.hasChildren && node.key !== targetKey) { continue; }
         const body = node.strippedBody;
         if (!body) { continue; }
+        const localVars = collectLocalVarDecls(node.strippedFull);
 
         const refsByTarget = new Map<string, { firstOffset: number; count: number; kind: 'call' | 'ref' }>();
         tokenRegex.lastIndex = 0;
@@ -449,9 +473,16 @@ export function buildCallFlowGraph(
             if (!isCall && (prevCh === ':' || (prevCh === '>' && prevIdx > 0 && body[prevIdx - 1] === '-'))) {
                 continue;
             }
-            // Skip plain variable assignment LHS (`foo = ...`, not `==`)
+            // Skip plain variable assignment LHS (`foo = ...`, not `==`) and destructuring LHS (`const [foo, bar] = ...`)
             if (!isCall && nextCh === '=' && body[afterIdx + 1] !== '=') {
                 continue;
+            }
+            if (!isCall && (prevCh === '[' || prevCh === '{') && (nextCh === ',' || nextCh === ']' || nextCh === '}')) {
+                const lineStart = body.lastIndexOf('\n', m.index) + 1;
+                const linePrefix = body.slice(lineStart, m.index);
+                if (/\b(?:const|let|var)\s*[\[{][^\]}\n]*$/.test(linePrefix)) {
+                    continue;
+                }
             }
 
             let qualifier: string | null = null;
@@ -470,9 +501,24 @@ export function buildCallFlowGraph(
                 if (!destNode) { continue; }
 
                 // If the destination is a function/method and this isn't a direct `name(` call:
+                // - Ignore local variable shadows (`const others = ...; others.map(...)`, `!others`)
+                // - Ignore member access on a value (`others.map(...)`) except `.call`/`.apply`/`.bind`
+                // - Ignore boolean negation (`!others`)
                 // - Ignore short 2-char names unless member/same-file
-                // - Ignore non-call references on class methods accessed without `qualifier` from another file
+                // - Ignore bare identifier tokens inside unrelated files unless direct call or explicitly imported
                 if ((destNode.type === 'function' || destNode.type === 'method') && !isCall) {
+                    if (!qualifier && localVars.has(tok) && destNode.filePath !== node.filePath) {
+                        continue;
+                    }
+                    if (prevCh === '!') {
+                        continue;
+                    }
+                    if (nextCh === '.') {
+                        const afterDot = body.slice(afterIdx + 1, afterIdx + 10);
+                        if (!/^(?:call|apply|bind)\b/.test(afterDot)) {
+                            continue;
+                        }
+                    }
                     if (tok.length <= 2 && !qualifier && destNode.filePath !== node.filePath) {
                         continue;
                     }
