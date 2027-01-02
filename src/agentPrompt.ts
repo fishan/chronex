@@ -22,14 +22,26 @@ function shellQuote(text: string, platform: NodeJS.Platform): string {
     return platform === 'win32' ? `"${text}"` : `'${text.replace(/'/g, `'\\''`)}'`;
 }
 
+/** " in Russian" for a localized editor. Empty for English or an unknown locale: the agent then picks the language itself. */
+function replyLanguage(locale: string): string {
+    if (!/^[a-z]{2,3}(-[a-z0-9]+)*$/i.test(locale) || /^(en|qps)\b/i.test(locale)) { return ''; }
+    try {
+        const name = new Intl.DisplayNames(['en'], { type: 'language' }).of(locale);
+        return name && name.toLowerCase() !== locale.toLowerCase() ? ` in ${name}` : '';
+    } catch {
+        return '';
+    }
+}
+
 /** The prompt that lets any AI agent connect itself to the Chronex MCP server of one project. */
-export function buildAgentPrompt(extensionPath: string, workspaceRoot: string, platform: NodeJS.Platform = process.platform): string {
+export function buildAgentPrompt(extensionPath: string, workspaceRoot: string, locale = 'en', platform: NodeJS.Platform = process.platform): string {
     const server = toPromptPath(path.join(extensionPath, 'out', 'mcp', 'server.js'), platform);
     const project = toPromptPath(workspaceRoot, platform);
     const config = JSON.stringify({ mcpServers: { chronex: { command: 'node', args: [server, '--workspace', project] } } }, null, 2);
 
     return `Connect yourself to the Chronex MCP server for THIS project and keep using it in every session.
-Chronex is a VS Code extension: a local time machine for files, a code index and private notes.
+Chronex is an IDE extension (VS Code, Cursor, Windsurf, Antigravity): a local time machine for files,
+a code index and private notes.
 
 Project: ${project}
 Server:  ${server}
@@ -40,18 +52,21 @@ Server:  ${server}
    (0.1.10 is newer than 0.1.9). If there is none, stop and tell me.
 
 2. Connect the server for this project only, not globally:
-   - Claude Code: claude mcp add -s local chronex -- node ${shellQuote(server, platform)} --workspace ${shellQuote(project, platform)}
+   - Claude Code: claude mcp add -s local chronex "--" node ${shellQuote(server, platform)} --workspace ${shellQuote(project, platform)}
      If the claude command is not available, use .mcp.json in the project root instead.
    - Antigravity: .agents/mcp_config.json in the project root.
    - Cursor: .cursor/mcp.json in the project root.
-   - Any other agent: your project-level MCP settings, see your own documentation.
+   - VS Code Copilot: .vscode/mcp.json in the project root, with the root key "servers" instead of "mcpServers".
+   - Any other agent: your project-level MCP settings. Check the file and its root key in your own documentation.
    Configuration for the JSON files:
 \`\`\`json
 ${config}
 \`\`\`
    If chronex is already set up for this project, correct that entry instead of adding a second one.
-   Keep all other servers and global settings as they are. These files contain local paths:
-   do not commit them, add a new one to .git/info/exclude.
+   Keep all other servers and global settings as they are.
+   If you created an MCP config file inside the project, it contains local paths: do not commit it.
+   If the project is in a git repository, add the path of that one file, from the repository root, to the file
+   that "git rev-parse --git-path info/exclude" prints. Without git skip this and do not create .git yourself.
 
 3. So that you do not forget about Chronex, add the block below to the project instruction file
    you read in every session (CLAUDE.md for Claude Code, usually AGENTS.md or a rules folder for others).
@@ -68,12 +83,17 @@ ${config}
   to server.js: find the newest fishan.chronex-<version> folder and offer to correct the path.
 \`\`\`
 
-4. Call chronex_status to check the result.
+4. Call chronex_status and verify that workspaceRoot is ${project}
+   (slash direction and letter case of a Windows path do not matter).
+   - If it is a parent folder of the project, tracking is not started here: ask me to press
+     Start Chronicle Tracking in the Chronicle panel.
+   - If it is another project, a different chronex entry is used, usually a global one. Do not work with it
+     and do not change it: tell me where that entry is.
    - If you do not see the chronex_* tools yet, ask me to restart you or open a new chat, and check there.
    - If it says "No .chronicles directory found", ask me to press Start Chronicle Tracking in the Chronicle panel.
      Do not create the .chronicles folder yourself.
 
-Finish with a short summary in my language: the Chronex version, the files you changed and what chronex_status returned.
+Finish with a short summary${replyLanguage(locale)}: the Chronex version, the files you changed and what chronex_status returned.
 `;
 }
 
@@ -83,7 +103,7 @@ export async function copyAgentPrompt(context: vscode.ExtensionContext, clipboar
         vscode.window.showWarningMessage(vscode.l10n.t('Open a project folder first: the prompt is made for a specific project.'));
         return;
     }
-    await clipboard.writeText(buildAgentPrompt(context.extensionPath, workspaceRoot));
+    await clipboard.writeText(buildAgentPrompt(context.extensionPath, workspaceRoot, vscode.env.language));
     await context.workspaceState.update(OFFER_DONE_KEY, true);
     vscode.window.showInformationMessage(vscode.l10n.t('Prompt copied. Paste it into the chat of your AI agent opened in this project.'));
 }
