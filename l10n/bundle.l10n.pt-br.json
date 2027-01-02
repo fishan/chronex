@@ -400,5 +400,12 @@
     "Purge": "Limpar",
     "Permanently remove {0} excluded file(s) from Chronex history? Files on disk will NOT be deleted.": "Remover permanentemente {0} arquivo(s) excluído(s) do histórico do Chronex? Os arquivos no disco NÃO serão apagados.",
     "Exclude \"{0}\" and permanently remove {1} file(s) from Chronex history? Files on disk will NOT be deleted.": "Excluir \"{0}\" e remover permanentemente {1} arquivo(s) do histórico do Chronex? Os arquivos no disco NÃO serão apagados.",
-    "Purged {0} file(s), {1} delta folder(s), and {2} index shard(s) from Chronex history.": "Removidos {0} arquivo(s), {1} pasta(s) de delta e {2} shard(s) de índice do histórico do Chronex."
+    "Purged {0} file(s), {1} delta folder(s), and {2} index shard(s) from Chronex history.": "Removidos {0} arquivo(s), {1} pasta(s) de delta e {2} shard(s) de índice do histórico do Chronex.",
+    "Copy Prompt for AI Agent": "Copiar prompt para o agente AI",
+    "Chronicle tracking started.": "Rastreamento do Chronicle iniciado.",
+    "Connect your AI agent?": "Conectar seu agente AI?",
+    "Don't Show Again": "Não mostrar novamente",
+    "Copy the prompt and paste it into the chat of Claude Code, Antigravity, Cursor or another agent opened in this project. The agent will connect to Chronex itself and remember to use it.\n\nYou can copy the prompt later with the plug button in the Chronicle panel.": "Copie o prompt e cole-o no chat do Claude Code, Antigravity, Cursor ou de outro agente aberto neste projeto. O agente se conectará sozinho ao Chronex e se lembrará de usá-lo.\n\nVocê pode copiar o prompt mais tarde com o botão de tomada no painel Chronicle.",
+    "Prompt copied. Paste it into the chat of your AI agent opened in this project.": "Prompt copiado. Cole-o no chat do seu agente AI aberto neste projeto.",
+    "Open a project folder first: the prompt is made for a specific project.": "Abra primeiro uma pasta de projeto: o prompt é criado para um projeto específico."
 }

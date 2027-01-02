@@ -60,6 +60,7 @@ Executed inside a real VS Code instance via `npm test` (`.vscode-test.mjs`, Moch
 
 | Test File | Scope |
 |---|---|
+| `agent_prompt.test.ts` | Prompt for AI agents: valid project configuration, safe path quoting, only existing MCP tools, and when the connect window or the notification is shown. |
 | `ai_mode.test.ts` | AI Mode disk watcher batching, debounce, `source: "ai"` commits, and external edit suppression. |
 | `burst_churn_purge.test.ts` | Batched AI Mode mass deletions, configurable burst guard (`chronex.aiMode.burstThreshold`), ephemeral create→delete churn detection, and `chronex.purgeHistory` QuickPick + modal cleanup without deleting disk files. |
 | `chronex_workshop_notes.test.ts` | Workshop Workbenches, Markdown notes, checklist parsing/toggling, and note file management. |

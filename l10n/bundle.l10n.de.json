@@ -400,5 +400,12 @@
     "Purge": "Bereinigen",
     "Permanently remove {0} excluded file(s) from Chronex history? Files on disk will NOT be deleted.": "{0} ausgeschlossene Datei(en) dauerhaft aus dem Chronex-Verlauf entfernen? Dateien auf der Festplatte werden NICHT gelöscht.",
     "Exclude \"{0}\" and permanently remove {1} file(s) from Chronex history? Files on disk will NOT be deleted.": "„{0}“ ausschließen und {1} Datei(en) dauerhaft aus dem Chronex-Verlauf entfernen? Dateien auf der Festplatte werden NICHT gelöscht.",
-    "Purged {0} file(s), {1} delta folder(s), and {2} index shard(s) from Chronex history.": "{0} Datei(en), {1} Delta-Ordner und {2} Index-Shard(s) aus dem Chronex-Verlauf entfernt."
+    "Purged {0} file(s), {1} delta folder(s), and {2} index shard(s) from Chronex history.": "{0} Datei(en), {1} Delta-Ordner und {2} Index-Shard(s) aus dem Chronex-Verlauf entfernt.",
+    "Copy Prompt for AI Agent": "Prompt für AI-Agenten kopieren",
+    "Chronicle tracking started.": "Chronicle-Aufzeichnung gestartet.",
+    "Connect your AI agent?": "AI-Agenten verbinden?",
+    "Don't Show Again": "Nicht mehr anzeigen",
+    "Copy the prompt and paste it into the chat of Claude Code, Antigravity, Cursor or another agent opened in this project. The agent will connect to Chronex itself and remember to use it.\n\nYou can copy the prompt later with the plug button in the Chronicle panel.": "Kopieren Sie den Prompt und fügen Sie ihn in den Chat von Claude Code, Antigravity, Cursor oder einem anderen in diesem Projekt geöffneten Agenten ein. Der Agent verbindet sich selbst mit Chronex und denkt daran, es zu verwenden.\n\nSie können den Prompt später über die Stecker-Schaltfläche im Chronicle-Bereich kopieren.",
+    "Prompt copied. Paste it into the chat of your AI agent opened in this project.": "Prompt kopiert. Fügen Sie ihn in den Chat Ihres in diesem Projekt geöffneten AI-Agenten ein.",
+    "Open a project folder first: the prompt is made for a specific project.": "Öffnen Sie zuerst einen Projektordner: Der Prompt wird für ein bestimmtes Projekt erstellt."
 }

@@ -12,7 +12,7 @@
     <img src="https://img.shields.io/badge/website-chronexplorer.dev-007ACC.svg" alt="Website" />
   </a>
   <a href="https://marketplace.visualstudio.com/items?itemName=fishan.chronex" target="_blank">
-    <img src="https://img.shields.io/badge/VS_Code_Marketplace-0.1.4-007ACC.svg" alt="VS Code Marketplace" />
+    <img src="https://img.shields.io/badge/VS_Code_Marketplace-0.1.5-007ACC.svg" alt="VS Code Marketplace" />
   </a>
   <a href="https://open-vsx.org/extension/fishan/chronex" target="_blank">
     <img src="https://img.shields.io/badge/Open_VSX-Cursor_%2F_Windsurf-6f42c1.svg" alt="Open VSX" />
@@ -302,6 +302,11 @@ Or install the official Agent Skill directly so your agents automatically use to
 ```bash
 npx skills add fishan/chronex
 ```
+
+#### Connect an Agent with a Copied Prompt
+Press **Start Chronicle Tracking** (`▶`) and choose **Copy Prompt for AI Agent** in the window that opens, or click the plug button in the Chronicle panel at any time. Paste the prompt into the chat of Claude Code, Antigravity, Cursor or another agent opened in the same project.
+
+The prompt already contains the path to the server and to your project. The agent connects Chronex for this project only, adds a short Chronex block to its project instruction file so that it keeps using the tools in later sessions, and checks the connection with `chronex_status`.
 
 #### One-Click Configuration in VS Code
 Inside VS Code, open the Command Palette (`Ctrl+Shift+P` / `Cmd+Shift+P`) and run:  

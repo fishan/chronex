@@ -400,5 +400,12 @@
     "Purge": "清除",
     "Permanently remove {0} excluded file(s) from Chronex history? Files on disk will NOT be deleted.": "确定从 Chronex 历史中永久移除 {0} 个已排除文件吗？磁盘上的文件不会被删除。",
     "Exclude \"{0}\" and permanently remove {1} file(s) from Chronex history? Files on disk will NOT be deleted.": "确定排除“{0}”并从 Chronex 历史中永久移除 {1} 个文件吗？磁盘上的文件不会被删除。",
-    "Purged {0} file(s), {1} delta folder(s), and {2} index shard(s) from Chronex history.": "已从 Chronex 历史中清除 {0} 个文件、{1} 个增量目录和 {2} 个索引分片。"
+    "Purged {0} file(s), {1} delta folder(s), and {2} index shard(s) from Chronex history.": "已从 Chronex 历史中清除 {0} 个文件、{1} 个增量目录和 {2} 个索引分片。",
+    "Copy Prompt for AI Agent": "复制 AI Agent 提示词",
+    "Chronicle tracking started.": "Chronicle 已开始记录。",
+    "Connect your AI agent?": "要连接您的 AI Agent 吗？",
+    "Don't Show Again": "不再显示",
+    "Copy the prompt and paste it into the chat of Claude Code, Antigravity, Cursor or another agent opened in this project. The agent will connect to Chronex itself and remember to use it.\n\nYou can copy the prompt later with the plug button in the Chronicle panel.": "复制提示词，并粘贴到在此项目中打开的 Claude Code、Antigravity、Cursor 或其他 Agent 的聊天中。Agent 会自行连接 Chronex，并记住使用它。\n\n以后也可以通过 Chronicle 面板中的插头按钮复制提示词。",
+    "Prompt copied. Paste it into the chat of your AI agent opened in this project.": "提示词已复制。请粘贴到在此项目中打开的 AI Agent 聊天中。",
+    "Open a project folder first: the prompt is made for a specific project.": "请先打开项目文件夹：提示词是为特定项目生成的。"
 }

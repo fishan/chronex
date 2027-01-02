@@ -400,5 +400,12 @@
     "Purge": "साफ़ करें",
     "Permanently remove {0} excluded file(s) from Chronex history? Files on disk will NOT be deleted.": "Chronex इतिहास से {0} बहिष्कृत फ़ाइल(ें) स्थायी रूप से हटाएँ? डिस्क की फ़ाइलें नहीं हटेंगी।",
     "Exclude \"{0}\" and permanently remove {1} file(s) from Chronex history? Files on disk will NOT be deleted.": "\"{0}\" को बाहर करें और Chronex इतिहास से {1} फ़ाइल(ें) स्थायी रूप से हटाएँ? डिस्क की फ़ाइलें नहीं हटेंगी।",
-    "Purged {0} file(s), {1} delta folder(s), and {2} index shard(s) from Chronex history.": "Chronex इतिहास से {0} फ़ाइल(ें), {1} डेल्टा फ़ोल्डर और {2} इंडेक्स शार्ड हटाए गए।"
+    "Purged {0} file(s), {1} delta folder(s), and {2} index shard(s) from Chronex history.": "Chronex इतिहास से {0} फ़ाइल(ें), {1} डेल्टा फ़ोल्डर और {2} इंडेक्स शार्ड हटाए गए।",
+    "Copy Prompt for AI Agent": "AI एजेंट के लिए प्रॉम्प्ट कॉपी करें",
+    "Chronicle tracking started.": "Chronicle ट्रैकिंग शुरू हो गई।",
+    "Connect your AI agent?": "अपना AI एजेंट कनेक्ट करें?",
+    "Don't Show Again": "फिर न दिखाएं",
+    "Copy the prompt and paste it into the chat of Claude Code, Antigravity, Cursor or another agent opened in this project. The agent will connect to Chronex itself and remember to use it.\n\nYou can copy the prompt later with the plug button in the Chronicle panel.": "प्रॉम्प्ट कॉपी करें और इसे इस प्रोजेक्ट में खुले Claude Code, Antigravity, Cursor या किसी अन्य एजेंट की चैट में पेस्ट करें। एजेंट खुद Chronex से कनेक्ट होगा और इसका उपयोग करना याद रखेगा।\n\nआप बाद में Chronicle पैनल के प्लग बटन से प्रॉम्प्ट कॉपी कर सकते हैं।",
+    "Prompt copied. Paste it into the chat of your AI agent opened in this project.": "प्रॉम्प्ट कॉपी हो गया। इसे इस प्रोजेक्ट में खुले अपने AI एजेंट की चैट में पेस्ट करें।",
+    "Open a project folder first: the prompt is made for a specific project.": "पहले प्रोजेक्ट फ़ोल्डर खोलें: प्रॉम्प्ट किसी विशिष्ट प्रोजेक्ट के लिए बनाया जाता है।"
 }

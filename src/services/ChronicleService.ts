@@ -17,6 +17,7 @@ import { TrackService } from './TrackService';
 import { HistoryService } from './HistoryService';
 import { ParserService } from './ParserService';
 import { IndexingService } from './IndexingService';
+import { offerAgentPrompt } from '../agentPrompt';
 import { normalizePath, matchesExclude, resolveSafeWorkspacePath, resolveSafeSubpath, writeFileAtomic, withChroniclesLock, getProtectedControlPathReason, isSensitiveSecretPath, isChronexInternalPath, isUncOrNetworkPath, isTrustedExternalStorage, trustExternalStorage, MAX_TRACKED_FILE_BYTES } from '../utils';
 
 type FileForCompare =
@@ -368,7 +369,7 @@ export class ChronicleService {
         return false;
     }
 
-    public async startTracking(): Promise<void> {
+    public async startTracking(startedByUser = false): Promise<void> {
         if (this._isTrackingActive) { return; }
 
         let isFirstSetup = false;
@@ -447,7 +448,8 @@ export class ChronicleService {
 
         this.syncAiModeWithConfig();
 
-        vscode.window.showInformationMessage('Chronicle Tracking Started.');
+        // Not awaited: the message stays open until the user answers, and tracking is already running.
+        offerAgentPrompt(this.context, startedByUser).catch(error => console.error('[Chronex] Could not show the agent prompt:', error));
         // console.log('[Chronex] Tracking started with new 3-level commit system.');
     }
 

@@ -20,6 +20,7 @@ import { ReadOnlyContentProvider } from './providers/ReadOnlyContentProvider';
 import { registerDeletedFileCommands } from './providers/deletedFileActions';
 import { NotesContentProvider } from './providers/NotesContentProvider';
 import { NotesFileSystemProvider } from './providers/NotesFileSystemProvider';
+import { copyAgentPrompt } from './agentPrompt';
 import { ChronicleService } from './services/ChronicleService';
 import { HistoryService } from './services/HistoryService';
 import { TrackService } from './services/TrackService';
@@ -73,6 +74,7 @@ export function activate(context: vscode.ExtensionContext) {
                 vscode.window.showWarningMessage(`Chronex storage verification found ${report.issues.length} issue(s). See "Chronex Verify Storage" output.`);
             }
         }),
+        vscode.commands.registerCommand('chronex.copyAgentPrompt', () => copyAgentPrompt(context)),
         vscode.commands.registerCommand('chronex.copyMcpConfig', async () => {
             const serverPath = path.join(context.extensionPath, 'out', 'mcp', 'server.js');
             const workspaceRoot = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '${workspaceFolder}';
@@ -1102,7 +1104,7 @@ export function initializeExtension(context: vscode.ExtensionContext) {
 
             vscode.commands.registerCommand('chronex.chronicle.startTracking', async () => {
                 try {
-                    await chronicleService.startTracking();
+                    await chronicleService.startTracking(true);
 
                     if (chronicleService.isTrackingActive) {
                         openListener = vscode.workspace.onDidOpenTextDocument(document => {

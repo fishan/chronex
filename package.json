@@ -4,7 +4,7 @@
     "license": "PolyForm-Noncommercial-1.0.0",
     "displayName": "Chronex — Code Time Machine",
     "description": "100% local Code Time Machine for VS Code & AI agents (AI Mode + 35 MCP tools), visual Evolution Map, inline Margin Notes, Workshop & Pro Explorer.",
-    "version": "0.1.4",
+    "version": "0.1.5",
     "icon": "media/chronex_logo_clear.png",
     "homepage": "https://chronexplorer.dev",
     "repository": {
@@ -734,6 +734,12 @@
                 "icon": "$(cloud-download)"
             },
             {
+                "command": "chronex.copyAgentPrompt",
+                "title": "%chronex.command.chronex.copyAgentPrompt.title%",
+                "category": "Chronex",
+                "icon": "$(plug)"
+            },
+            {
                 "command": "chronex.copyMcpConfig",
                 "title": "%chronex.command.chronex.copyMcpConfig.title%",
                 "category": "Chronex",
@@ -905,6 +911,11 @@
                     "command": "chronex.aiMode.disable",
                     "when": "(view == chronex.chronicle || view == 'chronex.chronicle.native') && chronex.aiModeActive",
                     "group": "navigation@003"
+                },
+                {
+                    "command": "chronex.copyAgentPrompt",
+                    "when": "view == chronex.chronicle || view == 'chronex.chronicle.native'",
+                    "group": "navigation@3.5"
                 },
                 {
                     "command": "chronex.showEvolutionMap",

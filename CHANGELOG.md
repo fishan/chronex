@@ -2,6 +2,12 @@
 
 All notable changes to the "Chronex" extension will be documented in this file.
 
+## [0.1.5] - 2027-01-02
+
+### Added
+- **Copy Prompt for AI Agent (`chronex.copyAgentPrompt`)**: copies a ready prompt with the paths to the MCP server and the current project. Paste it into Claude Code, Antigravity, Cursor or another agent: it connects itself to Chronex for this project and adds a short reminder to its project instruction file. Available in the Command Palette, as a plug button in the Chronicle panel and in the walkthrough.
+- Pressing **Start Chronicle Tracking** opens a window that offers to copy the prompt, until it is copied or the window is turned off for the project. When tracking resumes by itself, the usual notification has the same button.
+
 ## [0.1.4] - 2026-12-31
 
 ### Added
