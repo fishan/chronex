@@ -66,7 +66,7 @@ ${config}
    Keep all other servers and global settings as they are.
    If you created an MCP config file inside the project, it contains local paths: do not commit it.
    If the project is in a git repository, add the path of that one file, from the repository root, to the file
-   that "git rev-parse --git-path info/exclude" prints. Without git skip this and do not create .git yourself.
+   that "git rev-parse --git-path info/exclude" prints, if it is not listed there yet. Without git skip this and do not create .git yourself.
 
 3. So that you do not forget about Chronex, add the block below to the project instruction file
    you read in every session (CLAUDE.md for Claude Code, usually AGENTS.md or a rules folder for others).
@@ -85,11 +85,11 @@ ${config}
 
 4. Call chronex_status and verify that workspaceRoot is ${project}
    (slash direction and letter case of a Windows path do not matter).
+   - If you do not see the chronex_* tools yet, ask me to restart you or open a new chat, and check there.
    - If it is a parent folder of the project, tracking is not started here: ask me to press
      Start Chronicle Tracking in the Chronicle panel.
    - If it is another project, a different chronex entry is used, usually a global one. Do not work with it
      and do not change it: tell me where that entry is.
-   - If you do not see the chronex_* tools yet, ask me to restart you or open a new chat, and check there.
    - If it says "No .chronicles directory found", ask me to press Start Chronicle Tracking in the Chronicle panel.
      Do not create the .chronicles folder yourself.
 
